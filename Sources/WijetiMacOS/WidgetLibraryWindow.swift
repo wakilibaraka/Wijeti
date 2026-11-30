@@ -317,6 +317,8 @@ public final class WidgetLibraryModel: ObservableObject {
     private var lastSeenAt: [String: Date] = [:]
 
     let previewController: WidgetPreviewController
+    /// The desktop-picture controls the main window shows; Settings used to own them.
+    let desktopPicture: DesktopPictureModel
     private let host: HostApp
     private let presetsDirectory: URL
     /// The folder the catalog is actually read from. Normally the app's own presets folder,
@@ -335,6 +337,7 @@ public final class WidgetLibraryModel: ObservableObject {
         self.host = host
         self.presetsDirectory = presetsDirectory
         self.libraryDirectory = Self.rememberedLibraryDirectory() ?? presetsDirectory
+        desktopPicture = DesktopPictureModel(host: host)
         previewController = WidgetPreviewController(
             platform: host.platform,
             loginShell: { host.loginShell }

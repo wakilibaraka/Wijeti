@@ -1,0 +1,201 @@
+import AppKit
+import AVFoundation
+import CoreGraphics
+import WijetiCore
+
+/// One display's video picture: a borderless window at the desktop level, holding two player
+/// layers so a change can cross-fade, and nothing else. No clicks, no focus, no shadow.
+@MainActor
+final class VideoWallpaperSurface {
+    let displayID: String
+    private let screen: NSScreen
+    private let window: NSWindow
+    private let container: NSView
+    private var slots: [Slot] = []
+    private var activeSlot = 0
+    private(set) var currentVideo: WallpaperVideo?
+    private(set) var isPaused = false
+    private var rate: Double = 1
+
+    /// A player/layer pair. Two of them alternate so a new video can fade in over the old one.
+    private final class Slot {
+        let view: NSView
+        let player: AVQueuePlayer
+        let layer: AVPlayerLayer
+        var looper: AVPlayerLooper?
+
+        init(frame: CGRect) {
+            view = NSView(frame: frame)
+            view.wantsLayer = true
+            player = AVQueuePlayer()
+            player.isMuted = true
+            player.actionAtItemEnd = .none
+            layer = AVPlayerLayer(player: player)
+            layer.videoGravity = .resizeAspectFill
+            layer.frame = view.bounds
+            layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            view.layer?.addSublayer(layer)
+        }
+    }
+
+    init(screen: NSScreen, displayID: String) {
+        self.screen = screen
+        self.displayID = displayID
+        window = NSWindow(
+            contentRect: screen.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false,
+            screen: screen
+        )
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        window.isOpaque = true
+        window.backgroundColor = .black
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.isMovable = false
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.setFrame(screen.frame, display: false)
+        container = NSView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.black.cgColor
+        container.layer?.masksToBounds = true
+        window.contentView = container
+        slots = [Slot(frame: container.bounds), Slot(frame: container.bounds)]
+        for slot in slots {
+            slot.view.alphaValue = 0
+            container.addSubview(slot.view)
+        }
+    }
+
+    func show() {
+        window.setFrame(screen.frame, display: true)
+        window.orderFrontRegardless()
+    }
+
+    /// Shows a video, cross-fading from the previous one when asked. Repeating the same video
+    /// only restarts it, so a guard-driven resume never fades for no reason.
+    func present(
+        _ video: WallpaperVideo,
+        rate: Double,
+        rotation: Int,
+        slice: DisplaySlice,
+        transition: DesktopVideoSettings.Transition,
+        transitionDuration: TimeInterval,
+        paused: Bool
+    ) {
+        self.rate = rate
+        layout(slice: slice)
+        guard currentVideo?.id != video.id || isPaused else {
+            applyRate()
+            return
+        }
+
+        let outgoing = slots[activeSlot]
+        activeSlot = (activeSlot + 1) % slots.count
+        let incoming = slots[activeSlot]
+
+        incoming.looper?.disableLooping()
+        incoming.looper = nil
+        incoming.player.pause()
+        incoming.player.removeAllItems()
+
+        let item = AVPlayerItem(url: video.url)
+        incoming.looper = AVPlayerLooper(player: incoming.player, templateItem: item)
+        incoming.player.play()
+        // `play()` resets the rate to 1, so the chosen speed is applied after it.
+        incoming.player.rate = Float(rate)
+        applyRotation(to: incoming, degrees: rotation + video.rotation)
+        incoming.view.alphaValue = transition == .crossfade && currentVideo != nil ? 0 : 1
+
+        if transition == .crossfade, currentVideo != nil {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = max(transitionDuration, 0.05)
+                incoming.view.animator().alphaValue = 1
+                outgoing.view.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                // The outgoing slot is torn down once it is invisible, so a stream does not
+                // keep downloading behind the picture the user is watching.
+                Task { @MainActor in self?.retire(outgoing) }
+            }
+        } else {
+            outgoing.view.alphaValue = 0
+            retire(outgoing)
+        }
+
+        currentVideo = video
+        isPaused = paused
+        if paused { incoming.player.pause() }
+    }
+
+    /// Pauses or resumes without rebuilding the player, so resuming is instant.
+    func setPaused(_ paused: Bool) {
+        guard isPaused != paused else { return }
+        isPaused = paused
+        for slot in slots {
+            if paused {
+                slot.player.pause()
+            } else if slot === slots[activeSlot] {
+                slot.player.rate = Float(rate)
+            }
+        }
+    }
+
+    func setRate(_ rate: Double) {
+        self.rate = rate
+        guard !isPaused else { return }
+        slots[activeSlot].player.rate = Float(rate)
+    }
+
+    func teardown() {
+        for slot in slots { retire(slot) }
+        window.orderOut(nil)
+        window.contentView = nil
+        window.close()
+    }
+
+    // MARK: - Geometry
+
+    /// Places the video inside the window. For `spanned`, the layer is the whole desktop's
+    /// size and is offset so this display shows its own slice of one continuous picture.
+    private func layout(slice: DisplaySlice) {
+        let origin = CGPoint(x: -slice.slice.minX, y: -slice.slice.minY)
+        let frame = CGRect(origin: origin, size: slice.canvas.size)
+        for slot in slots {
+            slot.view.frame = frame
+            slot.layer.frame = CGRect(origin: .zero, size: frame.size)
+            slot.view.layer?.transform = slice.isFlipped
+                ? CATransform3DMakeScale(-1, 1, 1)
+                : CATransform3DIdentity
+        }
+    }
+
+    private func applyRotation(to slot: Slot, degrees: Int) {
+        let mirrored = slot.view.layer?.transform ?? CATransform3DIdentity
+        guard degrees % 360 != 0 else {
+            slot.layer.transform = CATransform3DIdentity
+            return
+        }
+        let radians = CGFloat(degrees % 360) * .pi / 180
+        // Rotate about the layer's centre, then let the mirror transform stay on the view.
+        slot.layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        slot.layer.position = CGPoint(x: slot.view.bounds.midX, y: slot.view.bounds.midY)
+        slot.layer.transform = CATransform3DRotate(CATransform3DIdentity, radians, 0, 0, 1)
+        _ = mirrored
+    }
+
+    private func applyRate() {
+        guard !isPaused else { return }
+        slots[activeSlot].player.rate = Float(rate)
+    }
+
+    private func retire(_ slot: Slot) {
+        slot.player.pause()
+        slot.looper?.disableLooping()
+        slot.looper = nil
+        slot.player.removeAllItems()
+        slot.view.alphaValue = 0
+    }
+}

@@ -15,6 +15,7 @@ struct WidgetLibraryView: View {
     private enum Source: Hashable {
         case all
         case installed
+        case wallpaper
         case category(String)
     }
 
@@ -32,6 +33,9 @@ struct WidgetLibraryView: View {
     /// True while the sidebar was folded away by the narrow layout rather than by the user, so
     /// widening the window restores it without overruling a manual choice.
     @State private var autoCollapsedSidebar = false
+    /// True while the sidebar's Wallpaper row is the selection. The desktop picture is part of
+    /// the main window, not a hidden preference: it sits behind every widget the gallery lists.
+    @State private var showingWallpaper = false
 
     private var showsInspector: Bool {
         model.selectMode || model.selectedPreset != nil || model.selectedCustomFolder != nil
@@ -109,6 +113,11 @@ struct WidgetLibraryView: View {
                             Button(category) { model.selectedCategory = category; model.showRecentFirst = false }
                         }
                         Divider()
+                    }
+                    Button("Wallpaper") {
+                        model.selectedCategory = nil
+                        model.showRecentFirst = false
+                        showingWallpaper = true
                     }
                     Button("Select All") { selectAll(items) }
                         .keyboardShortcut("a", modifiers: .command)
@@ -188,7 +197,10 @@ struct WidgetLibraryView: View {
     private func detailContent(in size: CGSize) -> some View {
         let width = max(size.width, 1)
         let height = max(size.height, 1)
-        if isCompact {
+        if showingWallpaper {
+            DesktopPicturePane(model: model.desktopPicture)
+                .frame(width: width, height: height)
+        } else if isCompact {
             if showsInspector {
                 inspector
                     .frame(width: width, height: height)
@@ -225,12 +237,17 @@ struct WidgetLibraryView: View {
     private var source: Binding<Source?> {
         Binding(
             get: {
+                if showingWallpaper { return .wallpaper }
                 if model.showRecentFirst { return .installed }
                 if let category = model.selectedCategory { return .category(category) }
                 return .all
             },
             set: { item in
+                showingWallpaper = (item == .wallpaper)
                 switch item {
+                case .wallpaper:
+                    model.selectedPreset = nil
+                    model.selectedCustomFolder = nil
                 case .installed:
                     model.selectedCategory = nil
                     model.showRecentFirst = true
@@ -262,6 +279,11 @@ struct WidgetLibraryView: View {
                     Image(systemName: "checkmark.circle")
                 }
                 .tag(Source.installed)
+            }
+            Section("Desktop") {
+                Label("Wallpaper", systemImage: "photo.on.rectangle.angled")
+                    .tag(Source.wallpaper)
+                    .help("Choose the picture pack behind your widgets")
             }
             Section("Browse by category") {
                 // Counts on every category: twelve rows with no indication of how many sit
@@ -466,6 +488,7 @@ struct WidgetLibraryView: View {
     }
 
     private func selectAll(_ items: [LibraryItem]) {
+        showingWallpaper = false
         model.selectedPreset = nil
         model.selectedCustomFolder = nil
         model.selectMode = true
@@ -477,6 +500,7 @@ struct WidgetLibraryView: View {
     /// Click behaviour shared by cards and rows: ⌘ toggles, ⇧ extends a range, and in select
     /// mode every click toggles. Otherwise a click opens the single-item inspector.
     private func handleTap(_ item: LibraryItem, in items: [LibraryItem]) {
+        showingWallpaper = false
         let flags = NSEvent.modifierFlags
         if flags.contains(.shift), model.selectMode || !model.selection.isEmpty {
             model.selectMode = true

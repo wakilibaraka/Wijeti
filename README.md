@@ -38,6 +38,19 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
 
 ## Features
 
+### Live video wallpapers
+- **Video behind your widgets.** A hardware-decoded `AVPlayer` loop on a desktop-level window for
+  every display, with cross-fades, playback speed from 0.25× to 2×, per-video rotation, and four
+  display arrangements: Independent, Cloned, Mirrored and Spanned.
+- **Aerial catalogues.** Import an Apple or community Aerial manifest (`videos.json` or a pack's
+  `entries.json`), or point Wijeti at a folder of `.mp4`/`.mov` files. 4K/240 fps renditions are
+  preferred so slowed-down playback stays smooth.
+- **Guards that protect the machine.** Auto-pause when windows cover the desktop (with a
+  threshold), on battery, in Low Power Mode, under thermal pressure, or while a camera is in use —
+  all configurable, with a session **Play Anyway**.
+- **One engine at a time.** Turning live video on turns the still picture pack off, and the other
+  way round; neither fights the other for the desktop.
+
 - **Widget Library (⌘L).** Grid or list, foldable category sidebar with a count per category,
   search across names and descriptions, an **All / On Desktop / Free to Add** filter, a live
   preview with a state badge, and multi-select with bulk show / hide, placement, category and

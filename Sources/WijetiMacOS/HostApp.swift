@@ -31,6 +31,9 @@ public final class HostApp {
     public let wallpaper: WallpaperEngine
     /// The lock-screen card stack. Off unless `LockScreen.json` says otherwise.
     public let lockScreen: LockScreenController
+    /// Live video wallpapers. Its own settings file and its own desktop windows; enabling it
+    /// turns the still-picture engine off, and vice versa.
+    let videoWallpaper: VideoWallpaperController
 
     public private(set) var state = WidgetStateResponse(widgets: [:], settings: [:], screens: [])
     public private(set) var loginShell: Bool
@@ -50,6 +53,7 @@ public final class HostApp {
     private var pollInFlight = false
     private var lastLocalChange = Date.distantPast
 
+    @MainActor
     public init(
         platform: AppKitPlatform,
         widgetDirectory: URL,
@@ -79,6 +83,9 @@ public final class HostApp {
         lockScreen = LockScreenController(
             bridge: bridge,
             settingsURL: settingsDirectory.appendingPathComponent("LockScreen.json")
+        )
+        videoWallpaper = VideoWallpaperController(
+            store: DesktopVideoSettingsStore(url: settingsDirectory.appendingPathComponent("DesktopVideo.json"))
         )
 
         let serverResources = platform
@@ -115,12 +122,14 @@ public final class HostApp {
 
     // MARK: - Lifecycle
 
+    @MainActor
     public func start() {
         _ = try? platform.migrateLegacyWidgetsIfNeeded()
         _ = try? FileManager.default.createDirectory(at: widgetDirectory, withIntermediateDirectories: true)
         // Before the server launches, so its first directory scan already sees the widget.
         installStarterWidgetIfNeeded()
         wallpaper.start()
+        videoWallpaper.start()
         lockScreen.start()
         _ = supervisor.start()
     }
@@ -166,7 +175,9 @@ public final class HostApp {
         supervisor.restart()
     }
 
+    @MainActor
     public func stop() {
+        videoWallpaper.stop()
         pollTimer?.invalidate()
         pollTimer = nil
         socket.close()

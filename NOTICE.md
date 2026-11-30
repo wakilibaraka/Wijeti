@@ -11,6 +11,14 @@ repository (`server/` is the unmodified engine source).
 | [Sparkle](https://sparkle-project.org) | Automatic updates | MIT, Copyright (c) 2006-2013 Andy Matuschak and others |
 | Bundled widgets (`Resources/presets/`) | Example widgets | Per widget; `liquid-glass-calendar.widget/LICENSE` applies to that widget |
 | npm dependencies of the widget engine (`server/node_modules`) | Engine dependencies | Each package's own license, included in its folder |
+| [Aerial](https://github.com/AerialScreensaver/Aerial) by Guillaume Louel and contributors | Aerial catalogue format, expansion manifests, and the auto-pause/guard feature set that this app reimplements | MIT |
+| [WallpaperMachine](https://github.com/MMFoundation/WallpaperMachine) | Architectural reference only: per-display desktop surfaces and a single media/state session feeding every surface | GPL-3.0 — no source copied |
+| [hazel](https://github.com/harryfrzz/hazel) | Architectural reference only: desktop-level video `NSWindow` and looping playback | GPL-3.0 — no source copied |
+
+Wijeti itself is GPL-3.0, so the GPL references above are licence-compatible; they are listed
+because the design was studied, not because their code is bundled. The live-wallpaper engine,
+display topology, occlusion measurement and catalogue parser in `Sources/` are original to this
+repository.
 
 The MIT license requires this notice to accompany copies of the software:
 
