@@ -1,0 +1,201 @@
+import XCTest
+@testable import WijetiCore
+
+/// Phase 1b: the native preset renderer. These fail if a kind stops being routed or drawn.
+final class NativeWidgetTests: XCTestCase {
+    /// The presets `Resources/presets` actually ships. `GettingStarted` is onboarding, not a widget.
+    private let shipped = [
+        "WeatherNow.widget", "NowPlaying.widget", "DigitalClock.widget",
+        "liquid-glass-calendar.widget", "BatteryAndCpuRam.widget", "DiskLoad.widget",
+        "DayProgress.widget", "SongLyrics.widget", "CryptoTicker.widget",
+        "QuoteOfTheDay.widget", "Magic8Ball.widget"
+    ]
+
+    // MARK: - Routing
+
+    func testEveryShippedPresetHasANativeKind() {
+        for id in shipped {
+            XCTAssertNotNil(NativeWidgetRouting.kind(forPresetID: id), "\(id) lost its native renderer")
+        }
+        // Every routed preset must also be drawable, not just mapped.
+        for id in shipped {
+            let kind = NativeWidgetRouting.kind(forPresetID: id)!
+            XCTAssertFalse(NativeWidgetStyle.style(for: kind).accentHex.isEmpty)
+            XCTAssertGreaterThan(NativeWidgetLayout.size(for: kind).width, 0)
+        }
+    }
+
+    func testGettingStartedIsNotAWidget() {
+        XCTAssertNil(NativeWidgetRouting.kind(forPresetID: "GettingStarted.jsx"))
+        XCTAssertNil(NativeWidgetRouting.kind(forPresetID: "GettingStarted"))
+    }
+
+    func testInstalledWidgetPathsResolve() {
+        XCTAssertEqual(NativeWidgetRouting.kind(for: "WeatherNow.widget/index.jsx"), .weather)
+        XCTAssertEqual(NativeWidgetRouting.kind(for: "/Users/x/widgets/WeatherNow.widget/index"), .weather)
+        XCTAssertEqual(NativeWidgetRouting.kind(for: "NowPlaying.widget"), .nowPlaying)
+        XCTAssertNil(NativeWidgetRouting.kind(for: "my-imported-thing.jsx"))
+    }
+
+    // MARK: - Tokens
+
+    func testEveryKindHasItsOwnAestheticTokens() {
+        let looks = NativeWidgetKind.allCases.map {
+            let style = NativeWidgetStyle.style(for: $0)
+            return "\(style.accentHex)-\(style.surfaceHex)-\(style.cornerRadius)-\(style.usesBlur)"
+        }
+        XCTAssertEqual(Set(looks).count, looks.count, "two kinds share a look, so the pack is not a pack")
+        for kind in NativeWidgetKind.allCases {
+            XCTAssertTrue(NativeWidgetStyle.style(for: kind).accentHex.hasPrefix("#"))
+        }
+    }
+
+    // MARK: - Content
+
+    func testEveryKindProducesItsOwnContent() {
+        let data = NativeWidgetData(
+            cityName: "Lisbon", temperatureCelsius: 21, condition: "Clear",
+            highCelsius: 24, lowCelsius: 15, trackTitle: "Nightcall", artist: "Kavinsky",
+            album: "OutRun", isPlaying: true, nextEventTitle: "Standup",
+            nextEventStart: Date(timeIntervalSince1970: 1_800_000_000),
+            batteryLevel: 0.5, cpuLoad: 0.25, diskFreeGigabytes: 120,
+            quote: "Stay hungry", eightBallAnswer: "Yes", lyricLine: "I'm giving you a night call",
+            cryptoPrice: "$68,000"
+        )
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+        for kind in NativeWidgetKind.allCases {
+            let content = NativeWidgetModel.content(for: kind, data: data, at: date)
+            switch (kind, content) {
+            case (.weather, .weather(let city, let temp, _, _)):
+                XCTAssertEqual(city, "Lisbon")
+                XCTAssertEqual(temp, "21°")
+            case (.nowPlaying, .nowPlaying(let title, let artist, let playing)):
+                XCTAssertEqual(title, "Nightcall")
+                XCTAssertEqual(artist, "Kavinsky")
+                XCTAssertTrue(playing)
+            case (.digitalClock, .clock(let time, let day)):
+                XCTAssertFalse(time.isEmpty)
+                XCTAssertFalse(day.isEmpty)
+            case (.calendar, .calendar(_, _, let next, _)):
+                XCTAssertEqual(next, "Standup")
+            case (.battery, .battery(let percent, let cpu, let level)):
+                XCTAssertEqual(percent, "50%")
+                XCTAssertEqual(cpu, "25%")
+                XCTAssertEqual(level, 0.5, accuracy: 0.0001)
+            case (.diskLoad, .disk(let free, _)):
+                XCTAssertEqual(free, "120.0 GB free")
+            case (.dayProgress, .dayProgress(_, let fraction, _)):
+                XCTAssertTrue((0...1).contains(fraction))
+            case (.lyrics, .lyrics(let line, _)):
+                XCTAssertEqual(line, "I'm giving you a night call")
+            case (.crypto, .crypto(let price, _)):
+                XCTAssertEqual(price, "$68,000")
+            case (.quote, .quote(let text, _)):
+                XCTAssertEqual(text, "Stay hungry")
+            case (.magic8Ball, .magic8Ball(let answer)):
+                XCTAssertEqual(answer, "Yes")
+            default:
+                XCTFail("\(kind) returned \(content) — the wrong card for its kind")
+            }
+        }
+    }
+
+    func testEmptyDataStillDrawsSomethingReadable() {
+        let content = NativeWidgetModel.content(for: .nowPlaying, data: NativeWidgetData(), at: Date())
+        guard case .nowPlaying(let title, _, let playing) = content else {
+            return XCTFail("wrong content for nowPlaying")
+        }
+        XCTAssertEqual(title, "Nothing playing")
+        XCTAssertFalse(playing)
+    }
+
+    // MARK: - Layout
+
+    func testLayoutIsDeterministicAndInsideTheCanvas() {
+        let kinds: [NativeWidgetKind] = [.weather, .nowPlaying, .calendar]
+        let canvas = NativeWidgetSize(width: 1440, height: 900)
+        let first = NativeWidgetLayout.placements(for: kinds, canvas: canvas)
+        let second = NativeWidgetLayout.placements(for: kinds, canvas: canvas)
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(first.map(\.kind), kinds)
+        for placement in first {
+            XCTAssertGreaterThanOrEqual(placement.x, NativeWidgetLayout.margin)
+            XCTAssertLessThanOrEqual(placement.x + placement.width, canvas.width)
+        }
+        // Cards never overlap.
+        for (a, b) in zip(first, first.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(b.y, a.y + a.height)
+        }
+    }
+
+    // MARK: - Render plan
+
+    func testAllNativeLayerPlansNatively() {
+        let ids = ["WeatherNow.widget", "NowPlaying.widget"]
+        let plan = NativeRenderPlan.plan(
+            widgetIDs: ids,
+            settings: { _ in WidgetSettings() },
+            screen: 1,
+            layer: .foreground
+        )
+        XCTAssertEqual(plan, .native(kinds: [.nowPlaying, .weather]))
+    }
+
+    func testImportedWidgetForcesTheWebFallback() {
+        let plan = NativeRenderPlan.plan(
+            widgetIDs: ["WeatherNow.widget", "mine.jsx"],
+            settings: { _ in WidgetSettings() },
+            screen: 1,
+            layer: .foreground
+        )
+        XCTAssertEqual(plan, .web(reason: "mine.jsx"))
+    }
+
+    func testHiddenOrOtherLayerWidgetsAreNotCounted() {
+        let settings: [String: WidgetSettings] = [
+            "WeatherNow.widget": WidgetSettings(hidden: true),
+            "NowPlaying.widget": WidgetSettings(inBackground: true)
+        ]
+        let plan = NativeRenderPlan.plan(
+            widgetIDs: Array(settings.keys),
+            settings: { settings[$0] ?? WidgetSettings() },
+            screen: 1,
+            layer: .foreground
+        )
+        XCTAssertEqual(plan, .empty)
+    }
+
+    // MARK: - Shared data
+
+    func testSharedDataMapsIntoTheCards() throws {
+        let shared = SharedData(
+            weather: WeatherSnapshot(temperatureCelsius: 17, symbol: "cloud.fill", condition: "Cloudy", place: "Porto", units: "metric"),
+            nowPlaying: NowPlayingSnapshot(title: "Teardrop", artist: "Massive Attack", album: "Mezzanine", isPlaying: true, elapsed: 12, duration: 300),
+            calendarEvents: []
+        )
+        let data = NativeWidgetData.from(shared: shared, cpuLoad: 0.1)
+        XCTAssertEqual(data.cityName, "Porto")
+        XCTAssertEqual(data.temperatureCelsius, 17)
+        XCTAssertEqual(data.trackTitle, "Teardrop")
+        XCTAssertTrue(data.isPlaying)
+        XCTAssertEqual(data.cpuLoad, 0.1)
+
+        guard case .weather(let city, let temp, let condition, _) =
+            NativeWidgetModel.content(for: .weather, data: data, at: Date()) else {
+            return XCTFail("weather kind did not produce weather content")
+        }
+        XCTAssertEqual(city, "Porto")
+        XCTAssertEqual(temp, "17°")
+        XCTAssertEqual(condition, "Cloudy")
+    }
+
+    func testMissingSharedBlockLeavesPlaceholders() {
+        let data = NativeWidgetData.from(shared: nil)
+        guard case .weather(_, let temp, _, _) =
+            NativeWidgetModel.content(for: .weather, data: data, at: Date()) else {
+            return XCTFail("weather kind did not produce weather content")
+        }
+        XCTAssertEqual(temp, NativeWidgetModel.placeholder)
+    }
+}
