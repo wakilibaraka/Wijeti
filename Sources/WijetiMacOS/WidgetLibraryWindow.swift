@@ -87,6 +87,24 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
         model.chooseFilesToImport()
     }
 
+    /// Diagnostic entry point for `--dynamic-studio-samples`.
+    @MainActor
+    public func loadDynamicStudioSamples() {
+        model.dynamicStudio.addSampleFrames()
+    }
+
+    /// Opens the library on the Dynamic Creator studio. Used by `--show-dynamic-studio` and by
+    /// the window's own menu action.
+    @MainActor
+    public func showDynamicCreator() {
+        show()
+        model.showDynamicCreator = true
+        model.showRecentFirst = false
+        model.selectedCategory = nil
+        model.selectedPreset = nil
+        model.selectedCustomFolder = nil
+    }
+
     /// Public entry point used by the app delegate and the verification runner.
     /// Keeps the same shape as the v1 `show()` so callers do not need to change.
     @MainActor
@@ -319,12 +337,16 @@ public final class WidgetLibraryModel: ObservableObject {
     @Published public var popupAction: (() -> Void)?
     /// Which installed-widget view is currently shown: the full list, or newest first.
     @Published public var showRecentFirst = false
+    /// True while Desktop → Dynamic Creator is the selected pane.
+    @Published public var showDynamicCreator = false
     /// Last-seen timestamps used to sort the "recently installed" view.
     private var lastSeenAt: [String: Date] = [:]
 
     let previewController: WidgetPreviewController
     /// The desktop-picture controls the main window shows; Settings used to own them.
     let desktopPicture: DesktopPictureModel
+    /// Dynamic `.heic` pack creation and live playback, shown as Desktop → Dynamic Creator.
+    let dynamicStudio: DynamicStudioModel
     private let host: HostApp
     private let presetsDirectory: URL
     /// The folder the catalog is actually read from. Normally the app's own presets folder,
@@ -344,6 +366,7 @@ public final class WidgetLibraryModel: ObservableObject {
         self.presetsDirectory = presetsDirectory
         self.libraryDirectory = Self.rememberedLibraryDirectory() ?? presetsDirectory
         desktopPicture = DesktopPictureModel(host: host)
+        dynamicStudio = DynamicStudioModel(host: host)
         previewController = WidgetPreviewController(
             platform: host.platform,
             loginShell: { host.loginShell }

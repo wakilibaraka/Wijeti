@@ -14,11 +14,17 @@ repository (`server/` is the unmodified engine source).
 | [Aerial](https://github.com/AerialScreensaver/Aerial) by Guillaume Louel and contributors | Aerial catalogue format, expansion manifests, and the auto-pause/guard feature set that this app reimplements | MIT |
 | [WallpaperMachine](https://github.com/MMFoundation/WallpaperMachine) | Architectural reference only: per-display desktop surfaces and a single media/state session feeding every surface | GPL-3.0 — no source copied |
 | [hazel](https://github.com/harryfrzz/hazel) | Architectural reference only: desktop-level video `NSWindow` and looping playback | GPL-3.0 — no source copied |
+| [Equinox](https://github.com/rlxone/Equinox) by Roman Chistyakov (rlxone) | Dynamic wallpaper format reference: the `apple_desktop` solar / `h24` / `apr` metadata layout and the Solar / Time / Appearance studio workflow that this app reimplements | MIT with an additional restriction clause — no source copied |
 
 Wijeti itself is GPL-3.0, so the GPL references above are licence-compatible; they are listed
 because the design was studied, not because their code is bundled. The live-wallpaper engine,
 display topology, occlusion measurement and catalogue parser in `Sources/` are original to this
 repository.
+
+`SolarCalculator` implements the public-domain NOAA solar position equations directly; Equinox's
+`SolarNOAA` code is not copied. Equinox's own license adds a restriction clause beyond MIT, so it is
+cited as a format and workflow reference only, and the encoder, scheduler and studio here are
+original to this repository.
 
 The MIT license requires this notice to accompany copies of the software:
 

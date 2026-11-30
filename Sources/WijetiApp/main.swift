@@ -18,6 +18,10 @@ struct Options {
     /// `--show-takeover`: show the KatiKati hand-off prompt even without a live overlap, so the
     /// copy can be reviewed on a machine that is not running KatiKati.
     var showTakeover = false
+    /// `--show-dynamic-studio`: open the library on Desktop → Dynamic Creator, for UI review.
+    var showDynamicStudio = false
+    /// `--dynamic-studio-samples`: with the studio flag, seed four temporary gradient frames.
+    var dynamicStudioSamples = false
     /// `--verify-presets <dir>`: preview every bundled preset, write report + PNGs, exit.
     var verifyPresetsDirectory: URL?
     /// `--preview-preset <id>`: preselect a preset when the library opens.
@@ -83,6 +87,11 @@ struct Options {
                 showLibrary = true
             case "--show-takeover":
                 showTakeover = true
+            case "--show-dynamic-studio":
+                showDynamicStudio = true
+            case "--dynamic-studio-samples":
+                showDynamicStudio = true
+                dynamicStudioSamples = true
             default:
                 break
             }
@@ -271,6 +280,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // should be the first thing the user sees, and it clears itself on dismiss.
         onboarding.show()
 
+        if options.showDynamicStudio {
+            let seedSamples = options.dynamicStudioSamples
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.library.showDynamicCreator()
+                if seedSamples {
+                    self?.library.loadDynamicStudioSamples()
+                }
+            }
+        }
         if options.showTakeover {
             takeover.show(force: true)
         } else if UserDefaults.standard.bool(forKey: OnboardingWindowController.didCompleteKey) {

@@ -34,6 +34,8 @@ public final class HostApp {
     /// Live video wallpapers. Its own settings file and its own desktop windows; enabling it
     /// turns the still-picture engine off, and vice versa.
     let videoWallpaper: VideoWallpaperController
+    /// Dynamic `.heic` packs (Solar, Time, Appearance) played directly by Wijeti's scheduler.
+    let dynamicWallpaper: DynamicWallpaperController
     /// On-disk cache for downloaded aerial scenes, shared with the catalogue UI.
     let videoCache: VideoCacheManager
     /// The optional 7-zone HUD drawn above the wallpaper and below the desktop icons.
@@ -97,6 +99,10 @@ public final class HostApp {
         )
         videoCache = cache
         videoWallpaper = VideoWallpaperController(store: videoStore, cache: cache)
+        dynamicWallpaper = DynamicWallpaperController(
+            bridge: bridge, settingsDirectory: settingsDirectory
+        )
+        dynamicWallpaper.videoController = videoWallpaper
         overlay = OverlayController(
             store: OverlayLayoutStore(url: settingsDirectory.appendingPathComponent("Overlay.json"))
         )
@@ -143,6 +149,7 @@ public final class HostApp {
         installStarterWidgetIfNeeded()
         wallpaper.start()
         videoWallpaper.start()
+        dynamicWallpaper.start()
         overlay.start()
         lockScreen.start()
         _ = supervisor.start()
@@ -224,6 +231,7 @@ public final class HostApp {
 
     public func stop() {
         overlay.stop()
+        MainActor.assumeIsolated { dynamicWallpaper.stop() }
         MainActor.assumeIsolated { videoWallpaper.stop() }
         pollTimer?.invalidate()
         pollTimer = nil

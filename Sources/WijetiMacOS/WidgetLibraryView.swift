@@ -16,6 +16,7 @@ struct WidgetLibraryView: View {
         case all
         case installed
         case wallpaper
+        case dynamicCreator
         case category(String)
     }
 
@@ -36,6 +37,7 @@ struct WidgetLibraryView: View {
     /// True while the sidebar's Wallpaper row is the selection. The desktop picture is part of
     /// the main window, not a hidden preference: it sits behind every widget the gallery lists.
     @State private var showingWallpaper = false
+
 
     private var showsInspector: Bool {
         model.selectMode || model.selectedPreset != nil || model.selectedCustomFolder != nil
@@ -118,6 +120,13 @@ struct WidgetLibraryView: View {
                         model.selectedCategory = nil
                         model.showRecentFirst = false
                         showingWallpaper = true
+                        model.showDynamicCreator = false
+                    }
+                    Button("Dynamic Creator") {
+                        model.selectedCategory = nil
+                        model.showRecentFirst = false
+                        showingWallpaper = false
+                        model.showDynamicCreator = true
                     }
                     Button("Select All") { selectAll(items) }
                         .keyboardShortcut("a", modifiers: .command)
@@ -200,6 +209,9 @@ struct WidgetLibraryView: View {
         if showingWallpaper {
             DesktopPicturePane(model: model.desktopPicture)
                 .frame(width: width, height: height)
+        } else if model.showDynamicCreator {
+            DynamicStudioView(model: model.dynamicStudio)
+                .frame(width: width, height: height)
         } else if isCompact {
             if showsInspector {
                 inspector
@@ -238,14 +250,17 @@ struct WidgetLibraryView: View {
         Binding(
             get: {
                 if showingWallpaper { return .wallpaper }
+                if model.showDynamicCreator { return .dynamicCreator }
                 if model.showRecentFirst { return .installed }
                 if let category = model.selectedCategory { return .category(category) }
                 return .all
             },
             set: { item in
                 showingWallpaper = (item == .wallpaper)
+                model.showDynamicCreator = (item == .dynamicCreator)
                 switch item {
-                case .wallpaper:
+                case .wallpaper, .dynamicCreator:
+                    model.selectedCategory = nil
                     model.selectedPreset = nil
                     model.selectedCustomFolder = nil
                 case .installed:
@@ -284,6 +299,9 @@ struct WidgetLibraryView: View {
                 Label("Wallpaper", systemImage: "photo.on.rectangle.angled")
                     .tag(Source.wallpaper)
                     .help("Choose the picture pack behind your widgets")
+                Label("Dynamic Creator", systemImage: "sun.horizon")
+                    .tag(Source.dynamicCreator)
+                    .help("Build Solar, Time and Appearance dynamic wallpapers and play them in Wijeti")
             }
             Section("Browse by category") {
                 // Counts on every category: twelve rows with no indication of how many sit
@@ -489,6 +507,7 @@ struct WidgetLibraryView: View {
 
     private func selectAll(_ items: [LibraryItem]) {
         showingWallpaper = false
+        model.showDynamicCreator = false
         model.selectedPreset = nil
         model.selectedCustomFolder = nil
         model.selectMode = true
@@ -501,6 +520,7 @@ struct WidgetLibraryView: View {
     /// mode every click toggles. Otherwise a click opens the single-item inspector.
     private func handleTap(_ item: LibraryItem, in items: [LibraryItem]) {
         showingWallpaper = false
+        model.showDynamicCreator = false
         let flags = NSEvent.modifierFlags
         if flags.contains(.shift), model.selectMode || !model.selection.isEmpty {
             model.selectMode = true

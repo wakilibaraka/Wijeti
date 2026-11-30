@@ -96,6 +96,21 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
 - **Settings.** General, Widgets, Permissions, Advanced (engine health, restart, developer mode).
 - **AppleScript.** `refresh`, `reload`, `count widgets`, and `every widget` with properties.
 
+### Dynamic wallpapers
+- **Dynamic Creator (Widget Library → Desktop → Dynamic Creator).** Three macOS Dynamic Desktop
+  types: **Solar** (photos follow the sun), **Time** (24-hour schedule) and **Appearance**
+  (Light/Dark pair). Drop-in import also unpacks an existing dynamic `.heic` back into editable
+  frames.
+- **Solar studio.** Search a place or use the current location, pick the day, then scrub a Canvas
+  sun arc with sunrise/sunset ticks and live altitude/azimuth readouts. Dropped photos with EXIF GPS
+  and capture time get their sun angle automatically; every card can be placed by hand instead.
+- **Native `.heic` export.** Writes a standard macOS Dynamic Desktop file with `apple_desktop:solar`,
+  `apple_desktop:h24` or `apple_desktop:apr` XMP metadata, at Original, 5K or 4K resolution and
+  75–100% quality, plus a one-click **Set as macOS Wallpaper**.
+- **Play without System Settings.** The same pack can run inside Wijeti: solar matching every 60
+  seconds with a cross-fade, time stops, or an immediate Light/Dark switch when macOS appearance
+  changes. It shares the desktop with the video engine, so only one of the two is ever live.
+
 ## Screenshots
 
 | Library (list view) | Onboarding |

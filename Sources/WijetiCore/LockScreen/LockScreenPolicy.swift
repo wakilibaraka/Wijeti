@@ -59,7 +59,6 @@ public enum LockScreenPolicy {
             .prefix(limit)
             .map { event in
                 let start = Date(timeIntervalSince1970: event.start)
-                let end = Date(timeIntervalSince1970: event.end)
                 let isOngoing = event.start <= nowInterval && event.end > nowInterval
                 return LockScreenRow(
                     id: event.id,
