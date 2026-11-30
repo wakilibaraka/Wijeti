@@ -29,6 +29,8 @@ public final class HostApp {
     /// The desktop picture. Off unless `Wallpaper.json` says otherwise, so an existing install
     /// looks the same after this ships.
     public let wallpaper: WallpaperEngine
+    /// The lock-screen card stack. Off unless `LockScreen.json` says otherwise.
+    public let lockScreen: LockScreenController
 
     public private(set) var state = WidgetStateResponse(widgets: [:], settings: [:], screens: [])
     public private(set) var loginShell: Bool
@@ -68,10 +70,15 @@ public final class HostApp {
             argvPath: platform.serverExecutable.path,
             openExternal: { platform.openExternal($0) }
         )
+        let bridge = BridgeHost()
         wallpaper = WallpaperEngine(
-            bridge: BridgeHost(),
+            bridge: bridge,
             settingsURL: settingsDirectory.appendingPathComponent("Wallpaper.json"),
             captureURL: settingsDirectory.appendingPathComponent("WallpaperCapture.json")
+        )
+        lockScreen = LockScreenController(
+            bridge: bridge,
+            settingsURL: settingsDirectory.appendingPathComponent("LockScreen.json")
         )
 
         let serverResources = platform
@@ -114,6 +121,7 @@ public final class HostApp {
         // Before the server launches, so its first directory scan already sees the widget.
         installStarterWidgetIfNeeded()
         wallpaper.start()
+        lockScreen.start()
         _ = supervisor.start()
     }
 

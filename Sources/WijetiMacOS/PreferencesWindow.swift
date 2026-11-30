@@ -96,6 +96,8 @@ public final class PreferencesModel: ObservableObject {
     @Published public var wallpaperMode: WallpaperMode = .off
     @Published public var wallpaperFolder: String = ""
     @Published public var wallpaperSummary: String = ""
+    @Published public var lockScreenEnabled: Bool = false
+    @Published public var lockScreenDetail: LockScreenDetail = .busyOnly
 
     private let host: HostApp
 
@@ -168,7 +170,19 @@ public final class PreferencesModel: ObservableObject {
     /// What the pane shows under the picker: the folder, the picture the current mode resolves
     /// to, and the phase driving it. Reading it from the engine keeps the answer honest — the
     /// pane never claims a picture the engine would not paint.
+    public func setLockScreenEnabled(_ enabled: Bool) {
+        host.lockScreen.update { $0.enabled = enabled }
+        lockScreenEnabled = enabled
+    }
+
+    public func setLockScreenDetail(_ detail: LockScreenDetail) {
+        host.lockScreen.update { $0.detail = detail }
+        lockScreenDetail = detail
+    }
+
     public func syncWallpaper() {
+        lockScreenEnabled = host.lockScreen.settings.enabled
+        lockScreenDetail = host.lockScreen.settings.detail
         let settings = host.wallpaper.settings
         wallpaperMode = settings.mode
         wallpaperFolder = settings.folderPath ?? ""
@@ -434,6 +448,33 @@ struct WidgetSettingsView: View {
                             .help(model.wallpaperFolder)
                             .padding(.vertical, 2)
                     }
+                }
+
+                insetGroupedSection(
+                    badge: "lock.rectangle.on.rectangle",
+                    tone: .accent,
+                    title: "Lock screen",
+                    subtitle: "Show a clock, weather, what is playing and what is next while the screen is locked.",
+                    footer: "macOS has no third-party lock-screen widget API, so this is drawn over the lock window. It stays hidden when you are not on this Mac, during Fast User Switching, and before login."
+                ) {
+                    Toggle("Show the lock-screen cards", isOn: Binding(
+                        get: { model.lockScreenEnabled },
+                        set: { model.setLockScreenEnabled($0) }
+                    ))
+                    .padding(.vertical, 4)
+
+                    Picker("Event detail", selection: Binding(
+                        get: { model.lockScreenDetail },
+                        set: { model.setLockScreenDetail($0) }
+                    )) {
+                        Text("Busy only").tag(LockScreenDetail.busyOnly)
+                        Text("Titles").tag(LockScreenDetail.titles)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(!model.lockScreenEnabled)
+                    .help("Busy only hides event names until you are back in; Titles shows them on the lock surface.")
+                    .padding(.vertical, 4)
                 }
 
                 insetGroupedSection(
