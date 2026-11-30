@@ -69,10 +69,20 @@ enum AppTone {
 
 /// Semantic surfaces and strokes.
 enum AppColor {
-    /// The white sheen KatiKati's cards carry at their top edge.
-    static let cardSheenTop = Color.white.opacity(0.28)
-    /// The hairline a card wears when it is not selected (KatiKati: primary at 10 %).
-    static let cardRim = Color.primary.opacity(0.10)
+    /// The sheen a card carries at its top edge. Over a dark window 28 % white reads as glass;
+    /// over a light one the same value bleaches the card into a flat white slab, so light gets a
+    /// tenth of it.
+    static func cardSheen(isDark: Bool) -> Color { Color.white.opacity(isDark ? 0.28 : 0.10) }
+    /// The neutral wash over the material. Light needs a touch more so the card separates from a
+    /// white window instead of disappearing into it.
+    static func cardWash(isDark: Bool) -> Color { Color.primary.opacity(isDark ? 0.04 : 0.06) }
+    /// The hairline a card wears when it is not selected (KatiKati: primary at 10 %; light leans
+    /// stronger because a white card on white needs the edge).
+    static func cardRim(isDark: Bool) -> Color { Color.primary.opacity(isDark ? 0.10 : 0.16) }
+    /// The card's resting shadow: light cards need a little more to lift off the window.
+    static func cardShadow(isDark: Bool, hovered: Bool) -> Color {
+        .black.opacity(hovered ? (isDark ? 0.12 : 0.16) : (isDark ? 0.06 : 0.09))
+    }
     /// The window's own background.
     static let windowSurface = Color(nsColor: .windowBackgroundColor)
     /// A slightly stronger stroke for the selected item.
@@ -150,18 +160,20 @@ struct AppCardSurface: ViewModifier {
     var interactive: Bool = true
     var selected: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovered = false
 
     func body(content: Content) -> some View {
+        let isDark = colorScheme == .dark
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .background {
                 ZStack {
                     shape.fill(.ultraThinMaterial)
-                    shape.fill(Color.primary.opacity(AppMetrics.cardFillOpacity))
+                    shape.fill(AppColor.cardWash(isDark: isDark))
                     shape.fill(
                         LinearGradient(
-                            colors: [AppColor.cardSheenTop, .clear],
+                            colors: [AppColor.cardSheen(isDark: isDark), .clear],
                             startPoint: .top,
                             endPoint: .center
                         )
@@ -172,12 +184,14 @@ struct AppCardSurface: ViewModifier {
                 shape.strokeBorder(
                     selected
                         ? AnyShapeStyle(Color.accentColor)
-                        : AnyShapeStyle(hovered ? Color.white.opacity(0.35) : AppColor.cardRim),
+                        : AnyShapeStyle(hovered
+                            ? Color.white.opacity(isDark ? 0.35 : 0.55)
+                            : AppColor.cardRim(isDark: isDark)),
                     lineWidth: selected ? 1.5 : 1
                 )
             }
             .shadow(
-                color: .black.opacity(hovered ? 0.12 : 0.06),
+                color: AppColor.cardShadow(isDark: isDark, hovered: hovered),
                 radius: hovered ? 10 : 6,
                 x: 0,
                 y: hovered ? 3 : 2
