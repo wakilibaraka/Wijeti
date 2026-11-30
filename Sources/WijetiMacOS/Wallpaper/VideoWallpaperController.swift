@@ -30,7 +30,11 @@ final class VideoWallpaperController {
     private(set) var conditions = MachineConditions()
     private(set) var lastReasons: [PauseReason] = []
     private(set) var currentTitle: String?
+    /// True when the user paused by hand. Guard pauses do not set this.
     private(set) var isPaused = false
+    /// True whenever frames are stopped, whoever stopped them.
+    private(set) var playbackPaused = false
+    private var lastLoggedPaused: Bool?
 
     /// Called whenever the visible state changes, so the pane can redraw its status line.
     var onStateChange: (() -> Void)?
@@ -38,7 +42,7 @@ final class VideoWallpaperController {
     static let didChangeNotification = Notification.Name("com.wijeti.videoWallpaperDidChange")
 
     private func notifyChange() {
-        notifyChange()
+        onStateChange?()
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
@@ -63,8 +67,10 @@ final class VideoWallpaperController {
         guardTimer = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
+        NSLog("video wallpaper: stopping %d surface(s)", surfaces.count)
         surfaces.values.forEach { $0.teardown() }
         surfaces.removeAll()
+        NSLog("video wallpaper: stopped")
         currentTitle = nil
     }
 
@@ -165,6 +171,8 @@ final class VideoWallpaperController {
             guard let video = video(forDisplay: key) else { continue }
             present(video, on: key, slice: slice, animated: false)
         }
+        NSLog("video wallpaper: ready %d display(s), %d video(s), arrangement %@",
+              surfaces.count, resolvedPlaylist.count, settings.arrangement.rawValue)
         evaluateGuards()
     }
 
@@ -190,9 +198,10 @@ final class VideoWallpaperController {
             slice: slice,
             transition: animated ? settings.transition : .cut,
             transitionDuration: settings.transitionDuration,
-            paused: isPaused
+            paused: isPaused || playbackPaused
         )
         if key == surfaces.keys.sorted().first { currentTitle = video.title }
+        NSLog("video wallpaper: playing %@ on display %@", video.title, key)
     }
 
     private func applyCurrentVideo(animated: Bool) {
@@ -266,6 +275,7 @@ final class VideoWallpaperController {
             manuallyPaused: isPaused,
             overrideActive: overrideActive
         )
+        playbackPaused = !shouldPlay
         for surface in surfaces.values { surface.setPaused(!shouldPlay) }
     }
 
@@ -285,7 +295,17 @@ final class VideoWallpaperController {
             manuallyPaused: isPaused,
             overrideActive: overrideActive
         )
+        playbackPaused = !shouldPlay
         for surface in surfaces.values { surface.setPaused(!shouldPlay) }
+        if lastLoggedPaused != !shouldPlay {
+            lastLoggedPaused = !shouldPlay
+            if shouldPlay {
+                NSLog("video wallpaper: playing")
+            } else {
+                let reasons = lastReasons.map(\.title).joined(separator: ", ")
+                NSLog("video wallpaper: paused (%@)", reasons.isEmpty ? "manual" : reasons)
+            }
+        }
         notifyChange()
     }
 

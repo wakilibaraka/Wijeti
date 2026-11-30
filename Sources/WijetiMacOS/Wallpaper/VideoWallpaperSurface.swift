@@ -73,6 +73,10 @@ final class VideoWallpaperSurface {
     func show() {
         window.setFrame(screen.frame, display: true)
         window.orderFrontRegardless()
+        // Livecheck greps this: the surface must be a real window at the desktop level.
+        NSLog("video wallpaper: desktop window %d level %d frame %@ display %@",
+              window.windowNumber, window.level.rawValue,
+              NSStringFromRect(window.frame), displayID)
     }
 
     /// Shows a video, cross-fading from the previous one when asked. Repeating the same video
@@ -127,7 +131,15 @@ final class VideoWallpaperSurface {
 
         currentVideo = video
         isPaused = paused
-        if paused { incoming.player.pause() }
+        if paused {
+            // A guard can pause the moment a video is presented. Let the first frame decode
+            // before stopping, otherwise the desktop shows a black window instead of a still.
+            incoming.player.play()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak incoming] in
+                guard let self, let incoming, self.isPaused else { return }
+                incoming.player.pause()
+            }
+        }
     }
 
     /// Pauses or resumes without rebuilding the player, so resuming is instant.
@@ -150,10 +162,24 @@ final class VideoWallpaperSurface {
     }
 
     func teardown() {
-        for slot in slots { retire(slot) }
+        // Order matters at app termination: detach the layers, drop the loopers and items, and
+        // only then let the window go. Closing first leaves AVFoundation releasing a player
+        // whose layer is still on screen, which crashed on quit.
+        for slot in slots {
+            slot.player.pause()
+            slot.looper?.disableLooping()
+            slot.looper = nil
+            slot.player.removeAllItems()
+            slot.layer.removeFromSuperlayer()
+            slot.view.removeFromSuperview()
+        }
+        NSLog("video wallpaper: surface %@ detached", displayID)
+        slots.removeAll()
         window.orderOut(nil)
+        NSLog("video wallpaper: surface %@ ordered out", displayID)
         window.contentView = nil
         window.close()
+        NSLog("video wallpaper: surface %@ closed", displayID)
     }
 
     // MARK: - Geometry

@@ -132,7 +132,7 @@ final class DesktopPictureModel: ObservableObject {
         let controller = host.videoWallpaper
         video = controller.settings
         videoCount = controller.playlistCount
-        videoPaused = controller.isPaused
+        videoPaused = controller.playbackPaused
         pauseReasons = controller.lastReasons
         videoCoverage = controller.conditions.coverage
         isOverriding = controller.isOverriding
@@ -233,6 +233,16 @@ final class DesktopPictureModel: ObservableObject {
     func revealCatalogue() {
         guard let path = video.cataloguePath else { return }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    /// The single Play/Pause button: resuming a guard pause needs the session override, while
+    /// resuming a manual pause only needs the manual flag cleared.
+    func primaryPlaybackAction() {
+        if videoPaused, !pauseReasons.isEmpty, !isOverriding {
+            host.videoWallpaper.overrideGuards()
+        } else {
+            host.videoWallpaper.toggleManualPause()
+        }
     }
 
     func nextVideo() { host.videoWallpaper.next() }
@@ -435,8 +445,6 @@ struct DesktopPicturePane: View {
                     .disabled(!model.video.isEnabled || model.videoCount == 0)
                 if model.isOverriding {
                     Button("Let Guards Pause Again") { model.overrideGuards() }
-                } else if model.videoPaused, !model.pauseReasons.isEmpty {
-                    Button("Play Anyway") { model.overrideGuards() }
                 }
                 Spacer(minLength: 0)
             }
