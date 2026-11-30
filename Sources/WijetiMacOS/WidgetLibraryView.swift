@@ -574,7 +574,7 @@ struct WidgetLibraryView: View {
                     ForEach(bundled) { card($0, in: items) }
                 }
                 if !custom.isEmpty {
-                    Text("Your widgets").font(.headline).padding(.top, 4)
+                    AppSectionTitle(text: "Your widgets").padding(.top, 4)
                     LazyVGrid(columns: columns, spacing: Self.gutter) {
                         ForEach(custom) { card($0, in: items) }
                     }
@@ -650,15 +650,7 @@ struct WidgetLibraryView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 172, alignment: .topLeading)
-        .background(
-            RoundedRectangle(cornerRadius: Self.radius)
-                .fill(AppColor.surface)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: Self.radius)
-                .strokeBorder(selected ? AppColor.selectedBorder : AppColor.border,
-                              lineWidth: selected ? 1.5 : 1)
-        }
+        .appCardSurface(radius: Self.radius, selected: selected)
         .contentShape(RoundedRectangle(cornerRadius: Self.radius))
         .contextMenu { itemMenu(item) }
     }
@@ -673,8 +665,7 @@ struct WidgetLibraryView: View {
                     if index < items.count - 1 { Divider().padding(.leading, 58) }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: Self.radius).fill(AppColor.surface))
-            .overlay(RoundedRectangle(cornerRadius: Self.radius).strokeBorder(AppColor.border))
+            .appCardSurface(radius: Self.radius, interactive: false)
             .padding(Self.gutter)
         }
     }

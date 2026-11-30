@@ -12,16 +12,24 @@ import WijetiCore
 
 /// Shared spacing, radii and window minimums.
 public enum AppMetrics {
-    /// Outer margin of a window's content.
-    public static let windowGutter: CGFloat = 20
+    // KatiKati's Settings grid (`SettingsMetrics`) is the reference for these numbers: the two
+    // apps sit side by side on the same desktop, so the same margins, card padding and radius are
+    // what make Wijeti read as another KatiKati window rather than a second design language.
+    /// Outer margin of a window's content (`SettingsMetrics.paneMargin`).
+    public static let windowGutter: CGFloat = 28
     /// Margin between panes and between a pane's content and its heading.
-    public static let paneGutter: CGFloat = 16
-    /// Vertical rhythm between stacked sections.
-    public static let sectionSpacing: CGFloat = 12
+    public static let paneGutter: CGFloat = 20
+    /// Vertical rhythm between stacked sections (`SettingsMetrics.sectionSpacing`).
+    public static let sectionSpacing: CGFloat = 20
     /// Inside a card: heading padding and gap between rows.
     public static let cardPadding: CGFloat = 14
-    public static let cardRadius: CGFloat = 12
-    public static let smallRadius: CGFloat = 9
+    public static let cardHeaderSpacing: CGFloat = 10
+    /// A card's corner radius: KatiKati draws `cardCornerRadius + 4` (`SettingsCard`).
+    public static let cardRadius: CGFloat = 16
+    public static let smallRadius: CGFloat = 10
+    /// A card's neutral fill over its material, and its divider weight (`SettingsMetrics`).
+    public static let cardFillOpacity: Double = 0.04
+    public static let dividerOpacity: Double = 0.5
 
 
     /// Window minimums: small enough that a half-screen tile on a 1280-wide display still
@@ -61,8 +69,14 @@ enum AppTone {
 
 /// Semantic surfaces and strokes.
 enum AppColor {
-    /// A card or grouped section sitting on the window background.
+    /// A card or grouped section sitting on the window background. Kept for the few places that
+    /// need a flat fill (a quiet row, a table header); ordinary cards go through
+    /// `appCardSurface()`, which paints KatiKati's material-and-sheen card.
     static let surface = Color(nsColor: .controlBackgroundColor)
+    /// The white sheen KatiKati's cards carry at their top edge.
+    static let cardSheenTop = Color.white.opacity(0.28)
+    /// The hairline a card wears when it is not selected (KatiKati: primary at 10 %).
+    static let cardRim = Color.primary.opacity(0.10)
     /// The window's own background.
     static let windowSurface = Color(nsColor: .windowBackgroundColor)
     /// A surface for content that should recede (preview placeholders, empty states).
@@ -78,9 +92,15 @@ enum AppColor {
 /// Restrained gradients, used only for branded moments (the onboarding hero). Never behind
 /// functional controls or as a window wallpaper.
 enum AppGradient {
+    /// KatiKati's default card palette is its two-colour "Aurora Glow" ramp (mint → sky), so the
+    /// one branded gradient here uses the same hues instead of a single-accent ramp: the two
+    /// windows' accents then read as one family.
     static var brand: LinearGradient {
         LinearGradient(
-            colors: [Color.accentColor.opacity(0.95), Color.accentColor.opacity(0.55)],
+            colors: [
+                Color(red: 0.22, green: 0.86, blue: 0.68).opacity(0.92),
+                Color(red: 0.30, green: 0.66, blue: 0.96).opacity(0.55)
+            ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -130,18 +150,80 @@ public final class FixedSizedHostingController<Content: View>: NSHostingControll
 
 // MARK: - Shared surfaces
 
+/// KatiKati's card, ported: a `ultraThinMaterial` pane, a 4 % neutral wash, a white sheen at the
+/// top edge, a hairline rim and a soft shadow that lifts on hover. Tone and radius come from
+/// `AppMetrics`, so every Wijeti card matches a KatiKati `SettingsCard`.
+struct AppCardSurface: ViewModifier {
+    var radius: CGFloat = AppMetrics.cardRadius
+    var interactive: Bool = true
+    var selected: Bool = false
+
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(Color.primary.opacity(AppMetrics.cardFillOpacity))
+                    shape.fill(
+                        LinearGradient(
+                            colors: [AppColor.cardSheenTop, .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                }
+            }
+            .overlay {
+                shape.strokeBorder(
+                    selected
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(hovered ? Color.white.opacity(0.35) : AppColor.cardRim),
+                    lineWidth: selected ? 1.5 : 1
+                )
+            }
+            .shadow(
+                color: .black.opacity(hovered ? 0.12 : 0.06),
+                radius: hovered ? 10 : 6,
+                x: 0,
+                y: hovered ? 3 : 2
+            )
+            .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hovered)
+            .onHover { hovered = interactive ? $0 : false }
+    }
+}
+
 extension View {
-    /// Paints the standard card: system surface, hairline border, consistent radius.
+    /// Paints the standard card. `interactive` adds the hover lift; a selected card wears the
+    /// accent rim instead of the hairline, as KatiKati's chosen tiles do.
     func appCardSurface(
         radius: CGFloat = AppMetrics.cardRadius,
-        fill: Color = AppColor.surface,
-        border: Color = AppColor.border
+        interactive: Bool = true,
+        selected: Bool = false
     ) -> some View {
-        background(fill, in: RoundedRectangle(cornerRadius: radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(border, lineWidth: 1)
-            }
+        modifier(AppCardSurface(radius: radius, interactive: interactive, selected: selected))
+    }
+}
+
+/// A section heading in KatiKati's shape: a short accent capsule, then a 13.5 pt semibold label.
+struct AppSectionTitle: View {
+    let text: String
+    var accent: Color = .accentColor
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Capsule(style: .continuous)
+                .fill(accent)
+                .frame(width: 4, height: 15)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(Color.primary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
