@@ -18,11 +18,12 @@ public final class PreferencesModel: ObservableObject {
     @Published public var status: String = ""
 
     public enum Tab: String, CaseIterable, Identifiable {
-        case general, widgets, permissions, advanced
+        case general, wallpaper, widgets, permissions, advanced
         public var id: String { rawValue }
         public var title: String {
             switch self {
             case .general: return "General"
+            case .wallpaper: return "Wallpaper"
             case .widgets: return "Widgets"
             case .permissions: return "Permissions"
             case .advanced: return "Advanced"
@@ -31,6 +32,7 @@ public final class PreferencesModel: ObservableObject {
         public var symbol: String {
             switch self {
             case .general: return "gearshape"
+            case .wallpaper: return "photo.on.rectangle.angled"
             case .widgets: return "square.grid.2x2"
             case .permissions: return "hand.raised"
             case .advanced: return "slider.horizontal.3"
@@ -41,6 +43,7 @@ public final class PreferencesModel: ObservableObject {
         public var summary: String {
             switch self {
             case .general: return "Choose how Wijeti starts and keep widgets up to date."
+            case .wallpaper: return "Let the desktop picture follow the sun and the sky."
             case .widgets: return "See what is installed, then manage it in the Widget Library."
             case .permissions: return "Manage access granted to widgets on this Mac."
             case .advanced: return "Configure the widget engine and developer options."
@@ -50,6 +53,7 @@ public final class PreferencesModel: ObservableObject {
         var searchTerms: [String] {
             switch self {
             case .general: return ["updates", "version", "check now", "launch at login", "startup", "welcome tour", "onboarding"]
+            case .wallpaper: return ["desktop picture", "pack", "phase", "dawn", "day", "golden", "dusk", "night", "weather", "folder", "accent"]
             case .widgets: return ["installed", "library", "install", "show", "hide", "remove", "desktop"]
             case .permissions: return ["privacy", "access", "location", "weather", "data source", "units", "temperature"]
             case .advanced: return ["server", "engine", "restart", "folder", "directory", "login shell", "developer", "inspect", "web inspector"]
@@ -89,6 +93,10 @@ public final class PreferencesModel: ObservableObject {
     @Published public var serverStatus: String = ""
     @Published public var serverHealthy: Bool = false
 
+    @Published public var wallpaperMode: WallpaperMode = .off
+    @Published public var wallpaperFolder: String = ""
+    @Published public var wallpaperSummary: String = ""
+
     private let host: HostApp
 
     public init(host: HostApp) {
@@ -96,6 +104,7 @@ public final class PreferencesModel: ObservableObject {
         self.loginShell = host.loginShell
         self.widgetDirectory = host.widgetDirectoryURL.path
         reload()
+        syncWallpaper()
     }
 
     public func reload() {
@@ -121,6 +130,62 @@ public final class PreferencesModel: ObservableObject {
         developerMode = enabled
         UserDefaults.standard.set(enabled, forKey: DeveloperMode.defaultsKey)
         host.coordinator.setInspectable(enabled)
+    }
+
+    // MARK: - Wallpaper
+
+    public func setWallpaperMode(_ mode: WallpaperMode) {
+        host.wallpaper.setMode(mode)
+        syncWallpaper()
+    }
+
+    /// Asks for a folder of pictures. Cancelling keeps whatever was configured.
+    public func chooseWallpaperFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Use Folder"
+        panel.message = "Choose a folder of pictures. Wijeti looks for dawn.jpg, day.jpg, golden.jpg, dusk.jpg, night.jpg and default.jpg."
+        if let current = host.wallpaper.settings.folderURL {
+            panel.directoryURL = current
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        host.wallpaper.setFolder(url)
+        syncWallpaper()
+    }
+
+    public func clearWallpaperFolder() {
+        host.wallpaper.setFolder(nil)
+        syncWallpaper()
+    }
+
+    public func revealWallpaperFolder() {
+        guard let folder = host.wallpaper.settings.folderURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+
+    /// What the pane shows under the picker: the folder, the picture the current mode resolves
+    /// to, and the phase driving it. Reading it from the engine keeps the answer honest — the
+    /// pane never claims a picture the engine would not paint.
+    public func syncWallpaper() {
+        let settings = host.wallpaper.settings
+        wallpaperMode = settings.mode
+        wallpaperFolder = settings.folderPath ?? ""
+        guard settings.mode.isActive else {
+            wallpaperSummary = "Off — your desktop picture is untouched."
+            return
+        }
+        guard settings.folderURL != nil else {
+            wallpaperSummary = "Choose a folder of pictures to follow."
+            return
+        }
+        let pictures = host.wallpaper.packPictures.count
+        guard let picture = host.wallpaper.resolvedPictureName else {
+            wallpaperSummary = "\(pictures) picture(s) here, none for \(host.wallpaper.currentPhase.rawValue) yet."
+            return
+        }
+        wallpaperSummary = "\(host.wallpaper.currentPhase.rawValue.capitalized) · \(picture) · \(pictures) picture(s) in the folder"
     }
 
     public func refreshAll() { host.refreshWidgets() }
@@ -275,6 +340,7 @@ struct WidgetSettingsView: View {
         Group {
             switch model.selectedTab {
             case .general: generalTab
+            case .wallpaper: wallpaperTab
             case .widgets: widgetsTab
             case .permissions:
                 PermissionsView(probe: probe, sources: sources)
@@ -321,6 +387,72 @@ struct WidgetSettingsView: View {
         guard !model.rows.isEmpty else { return "Nothing installed yet." }
         let total = model.visibleCount
         return "\(model.rows.count) installed · \(total) shown on the desktop"
+    }
+
+    // MARK: - Wallpaper tab
+
+    private var wallpaperTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AppMetrics.sectionSpacing) {
+                insetGroupedSection(
+                    badge: "photo.on.rectangle.angled",
+                    tone: .accent,
+                    title: "Desktop picture",
+                    subtitle: model.wallpaperSummary,
+                    footer: "Off is the default and touches nothing. Turning it off again puts your own pictures back on every display."
+                ) {
+                    Picker("Follow", selection: Binding(
+                        get: { model.wallpaperMode },
+                        set: { model.setWallpaperMode($0) }
+                    )) {
+                        ForEach(WallpaperMode.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.vertical, 4)
+
+                    HStack(spacing: 10) {
+                        Button(model.wallpaperFolder.isEmpty ? "Choose Folder…" : "Change Folder…") {
+                            model.chooseWallpaperFolder()
+                        }
+                        .buttonStyle(.bordered)
+                        Button("Show in Finder") { model.revealWallpaperFolder() }
+                            .buttonStyle(.bordered)
+                            .disabled(model.wallpaperFolder.isEmpty)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+
+                    if !model.wallpaperFolder.isEmpty {
+                        Text((model.wallpaperFolder as NSString).abbreviatingWithTildeInPath)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(model.wallpaperFolder)
+                            .padding(.vertical, 2)
+                    }
+                }
+
+                insetGroupedSection(
+                    badge: "sun.horizon",
+                    tone: .accent,
+                    title: "How it follows",
+                    subtitle: "Time uses the sun where you are; Weather uses the sky KatiKati reports.",
+                    footer: "A pack names its pictures after the five phases (dawn, day, golden, dusk, night) and may add sky files such as rain.jpg or snow.jpg. default.jpg is the fallback."
+                ) {
+                    Text("Wijeti repaints at each phase boundary, when the display layout changes, and when the bridge reports a new hand-off. It never repaints on a timer.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 4)
+                }
+            }
+            .padding(.horizontal, AppMetrics.windowGutter)
+            .padding(.top, AppMetrics.sectionSpacing)
+        }
     }
 
     // MARK: - General tab (inset-grouped sections)

@@ -77,6 +77,21 @@ public final class WallpaperEngine {
         update { $0.latitude = latitude; $0.longitude = longitude }
     }
 
+    // MARK: - Read-only state for the UI
+
+    public var isOff: Bool { !settings.mode.isActive }
+
+    public var currentPhase: WallpaperPhase { currentPhase(at: Date()) }
+
+    public var packPictures: [String] { pack().files.sorted() }
+
+    /// The picture the current mode would paint right now, or `nil` when the pack has no match.
+    public var resolvedPictureName: String? {
+        let condition = settings.conditionOverride
+            ?? WeatherCondition(published: bridge.katiKatiState?.sharedData.weather?.condition)
+        return pack().fileName(for: settings.mode, phase: currentPhase, condition: condition)
+    }
+
     public func restoreNow() {
         for target in targets() {
             guard let url = capture.urls(forDisplayUUID: target.uuid) else { continue }

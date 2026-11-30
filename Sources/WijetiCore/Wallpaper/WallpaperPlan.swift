@@ -9,6 +9,16 @@ public enum WallpaperMode: String, Codable, CaseIterable, Sendable {
     case both
 
     public var isActive: Bool { self != .off }
+
+    /// Picker label. English for now, like the rest of Wijeti's own strings.
+    public var title: String {
+        switch self {
+        case .off: return "Off"
+        case .time: return "Time of day"
+        case .weather: return "Weather"
+        case .both: return "Both"
+        }
+    }
 }
 
 /// The five solar phases the Aesthetic pack is drawn for (see `Wallpapers/Aesthetic/README.md`
