@@ -54,6 +54,13 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
   visual multi-display arrangement preview (Independent, Cloned, Mirrored, Spanned); live
   Location and Accessibility badges with `x-apple.systempreferences:` deep links; then a summary
   that saves the setup and opens the Widget Library.
+- **KatiKati hand-off.** When KatiKati is running and still drawing the wallpaper or desktop
+  widgets, Wijeti offers to take those surfaces over instead of the two apps overwriting each other.
+  The prompt writes KatiKati's own Settings → Advanced → Wijeti delegation keys, claims the
+  surfaces in the shared bridge, and leaves the choice reversible from KatiKati.
+- **KatiKati widgets, domesticated.** Six of KatiKati's desktop boxes ship as Wijeti presets with
+  no KatiKati runtime needed: Desktop To-Do, Quick Capture, Year Progress, Word of the Day,
+  Storage Glance and Keep Awake. The first two keep their content locally between launches.
 - **Catalogue, cache and live feeds.** Imported Aerial packs get a filterable grid (time of day,
   scene, pack, cached only) with licence notices, per-scene **Cache** buttons and progress, a
   stream-vs-cache playback choice, a 1–100 GB LRU quota, cached-size readout and **Clear Cache**.

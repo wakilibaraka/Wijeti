@@ -94,5 +94,53 @@
     "description": "Click the ball for an answer. Fully offline, purely for fun.",
     "entry": "index.jsx",
     "source": "Wijeti"
+  },
+  {
+    "id": "KatiKatiTodo.widget",
+    "title": "Desktop To-Do",
+    "category": "Productivity",
+    "description": "KatiKati's To-Do box, rebuilt for Wijeti: tick items off, add and remove tasks, and keep the list between launches.",
+    "entry": "index.jsx",
+    "source": "KatiKati"
+  },
+  {
+    "id": "KatiKatiQuickCapture.widget",
+    "title": "Quick Capture",
+    "category": "Productivity",
+    "description": "KatiKati's scratch box, rebuilt for Wijeti: park a thought in a persistent autosaved note.",
+    "entry": "index.jsx",
+    "source": "KatiKati"
+  },
+  {
+    "id": "KatiKatiYearProgress.widget",
+    "title": "Year Progress",
+    "category": "Productivity",
+    "description": "KatiKati's year box, rebuilt for Wijeti: how much of the year is gone and how many days are left.",
+    "entry": "index.jsx",
+    "source": "KatiKati"
+  },
+  {
+    "id": "KatiKatiWordOfTheDay.widget",
+    "title": "Word of the Day",
+    "category": "Other",
+    "description": "KatiKati's word box, rebuilt for Wijeti: one word and its definition, offline, changing at midnight.",
+    "entry": "index.jsx",
+    "source": "KatiKati"
+  },
+  {
+    "id": "KatiKatiStorageGlance.widget",
+    "title": "Storage Glance",
+    "category": "System",
+    "description": "KatiKati's disk box, rebuilt for Wijeti: root volume used and free space with a warning bar above 85%.",
+    "entry": "index.jsx",
+    "source": "KatiKati"
+  },
+  {
+    "id": "KatiKatiKeepAwake.widget",
+    "title": "Keep Awake",
+    "category": "System",
+    "description": "KatiKati's sleep box, rebuilt for Wijeti: whether anything is holding a system or display sleep assertion.",
+    "entry": "index.jsx",
+    "source": "KatiKati"
   }
 ]

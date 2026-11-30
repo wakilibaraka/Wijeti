@@ -227,8 +227,12 @@ public final class WallpaperEngine {
     // MARK: - Bridge
 
     private func publishClaim(claimed: Bool, paintedFile: String? = nil) {
-        var surfaces: [BridgeSurface] = []
-        if claimed { surfaces.append(.wallpaper) }
+        // Merge with what is on disk: the takeover prompt may have claimed the widget surface, and
+        // this engine must not erase it just because it only speaks for the wallpaper.
+        let existing = BridgeFile(url: bridge.paths.wijetiState)
+            .read(WijetiBridgeState.self)?.claimedSurfaces ?? []
+        var surfaces = BridgeClaimMerge.removing([.wallpaper], from: existing)
+        if claimed { surfaces = BridgeClaimMerge.adding([.wallpaper], to: surfaces) }
         let accents = paintedFile.map(Self.accentHexes(forFile:)) ?? []
         let publication = WallpaperPublication(
             mode: settings.mode.rawValue,

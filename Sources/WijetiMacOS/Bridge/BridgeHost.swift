@@ -52,4 +52,15 @@ public final class BridgeHost {
             isAlive: Self.isRunning
         )
     }
+
+    /// Publishes the takeover prompt's ownership of the shared surfaces without discarding what
+    /// Wijeti already published. The wallpaper engine writes its own claims on every paint, so a
+    /// plain overwrite here would lose the widget hand-off within seconds.
+    public func claim(_ surfaces: [BridgeSurface]) {
+        var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)
+            ?? WijetiBridgeState(peer: Self.ownPeer)
+        state.peer = Self.ownPeer
+        state.claimedSurfaces = BridgeClaimMerge.adding(surfaces, to: state.claimedSurfaces)
+        publish(state)
+    }
 }

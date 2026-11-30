@@ -49,6 +49,10 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let host: HostApp
     private let allowsCompletedOnboarding: Bool
     private var probe: PermissionProbe?
+    /// Called once when the wizard finishes or is dismissed, so the app can continue with the
+    /// next setup question (currently the KatiKati hand-off).
+    public var onFinish: (() -> Void)?
+    private var reportedFinish = false
     /// Whether this showing is the real first run. Setup choices that change existing state
     /// (hiding installed widgets) are only applied on a genuine first run, never on a replay.
     private var wasFirstRun = false
@@ -128,7 +132,14 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
     @MainActor
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
         UserDefaults.standard.set(true, forKey: Self.didCompleteKey)
+        reportFinish()
         return true
+    }
+
+    private func reportFinish() {
+        guard !reportedFinish else { return }
+        reportedFinish = true
+        onFinish?()
     }
 
     /// Renders the window for `--capture-ui`.
@@ -162,6 +173,7 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
         }
 
         window?.performClose(nil)
+        reportFinish()
         guard openLibrary else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             self?.openLibraryAfterOnboarding()

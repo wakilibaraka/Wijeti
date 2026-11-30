@@ -15,6 +15,9 @@ struct Options {
     var installPresets = false
     var showPreferences = false
     var showLibrary = false
+    /// `--show-takeover`: show the KatiKati hand-off prompt even without a live overlap, so the
+    /// copy can be reviewed on a machine that is not running KatiKati.
+    var showTakeover = false
     /// `--verify-presets <dir>`: preview every bundled preset, write report + PNGs, exit.
     var verifyPresetsDirectory: URL?
     /// `--preview-preset <id>`: preselect a preset when the library opens.
@@ -78,6 +81,8 @@ struct Options {
                 showPreferences = true
             case "--show-library":
                 showLibrary = true
+            case "--show-takeover":
+                showTakeover = true
             default:
                 break
             }
@@ -101,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingPreferences = false
     private var pendingLibrary = false
     private var onboarding: OnboardingWindowController
+    private var takeover: TakeoverWindowController
     private var presetVerifier: PresetVerifier?
     private var verifyStarted = false
     private var uiCaptureStarted = false
@@ -150,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             host: host,
             allowsCompletedOnboarding: options.captureUIDirectory != nil
         )
+        takeover = TakeoverWindowController(host: host)
         ScriptingBridge.shared.host = host
 
         super.init()
@@ -162,6 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Settings → General → Show Welcome Tour. Replaying the tour must not depend on the
         // completion flag, which is what keeps it from reappearing on its own.
         preferences.onShowOnboarding = { [weak self] in self?.onboarding.show(force: true) }
+        // The wizard owns the first-run question; the KatiKati hand-off follows it rather than
+        // competing with it for the same launch.
+        onboarding.onFinish = { [weak self] in self?.scheduleTakeoverCheck() }
         host.onServerStopped = { [weak self] in
             self?.tray.refreshStatus()
             self?.preferences.refreshIfVisible()
@@ -260,6 +270,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // First-launch onboarding, before anything else. It is the intro surface, so it
         // should be the first thing the user sees, and it clears itself on dismiss.
         onboarding.show()
+
+        if options.showTakeover {
+            takeover.show(force: true)
+        } else if UserDefaults.standard.bool(forKey: OnboardingWindowController.didCompleteKey) {
+            scheduleTakeoverCheck()
+        }
 
         // First launch only. The onboarding guard is the completion flag, which is only written
         // on dismiss — so at this point "onboarding is on screen" and "the flag is unset" are
@@ -361,6 +377,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openLibrary() {
         library.show()
+    }
+
+    /// Waits for the server's first state so an enable-widgets action in the prompt acts on a
+    /// populated list, then asks once. The prompt itself decides whether there is an overlap.
+    private func scheduleTakeoverCheck() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.takeover.showIfNeeded()
+        }
     }
 
     // MARK: - Main menu
