@@ -50,6 +50,10 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
   all configurable, with a session **Play Anyway**.
 - **One engine at a time.** Turning live video on turns the still picture pack off, and the other
   way round; neither fights the other for the desktop.
+- **First-run wizard.** Four steps: live wallpaper + widgets, wallpaper only or widgets only; a
+  visual multi-display arrangement preview (Independent, Cloned, Mirrored, Spanned); live
+  Location and Accessibility badges with `x-apple.systempreferences:` deep links; then a summary
+  that saves the setup and opens the Widget Library.
 - **Catalogue, cache and live feeds.** Imported Aerial packs get a filterable grid (time of day,
   scene, pack, cached only) with licence notices, per-scene **Cache** buttons and progress, a
   stream-vs-cache playback choice, a 1–100 GB LRU quota, cached-size readout and **Clear Cache**.
