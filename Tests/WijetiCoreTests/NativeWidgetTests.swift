@@ -37,6 +37,26 @@ final class NativeWidgetTests: XCTestCase {
         XCTAssertNil(NativeWidgetRouting.kind(for: "my-imported-thing.jsx"))
     }
 
+    func testServerFlattenedIDsResolveThroughTheirFilePath() {
+        // What `GET /state/` actually returns for a bundled preset folder.
+        let plan = NativeRenderPlan.plan(
+            widgets: [
+                (id: "WeatherNow-widget-index-jsx",
+                 path: "/tmp/w/WeatherNow.widget/index.jsx")
+            ],
+            settings: { _ in WidgetSettings() },
+            screen: 1,
+            layer: .foreground
+        )
+        XCTAssertEqual(plan, .native(kinds: [.weather]))
+        XCTAssertNil(NativeWidgetRouting.kind(for: "WeatherNow-widget-index-jsx"))
+        XCTAssertEqual(
+            NativeWidgetRouting.kind(for: "WeatherNow-widget-index-jsx",
+                                      filePath: "/tmp/w/WeatherNow.widget/index.jsx"),
+            .weather
+        )
+    }
+
     // MARK: - Tokens
 
     func testEveryKindHasItsOwnAestheticTokens() {

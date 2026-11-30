@@ -47,6 +47,13 @@ public enum NativeWidgetRouting {
 
     public static func kind(forPresetID id: String) -> NativeWidgetKind? { kind(for: id) }
 
+    /// The server flattens ids (`WeatherNow-widget-index-jsx`), so the file path it reports is
+    /// the reliable spelling; the id is still tried in case a caller only has that.
+    public static func kind(for id: String, filePath: String?) -> NativeWidgetKind? {
+        if let filePath, let kind = kind(for: filePath) { return kind }
+        return kind(for: id)
+    }
+
     /// `…/WeatherNow.widget/index.jsx` → `WeatherNow.widget`; `WeatherNow.jsx` → `WeatherNow`.
     static func normalized(_ id: String) -> String {
         var name = (id as NSString).lastPathComponent
@@ -388,14 +395,31 @@ public enum NativeRenderPlan: Equatable, Sendable {
         screen: Int,
         layer: WidgetLayerName
     ) -> NativeRenderPlan {
-        let visible = widgetIDs.filter { id in
-            let s = settings(id)
+        plan(
+            widgets: widgetIDs.map { (id: $0, path: nil) },
+            settings: settings,
+            screen: screen,
+            layer: layer
+        )
+    }
+
+    /// The form the host uses: the server reports a flattened id plus the file it discovered.
+    public static func plan(
+        widgets: [(id: String, path: String?)],
+        settings: (String) -> WidgetSettings,
+        screen: Int,
+        layer: WidgetLayerName
+    ) -> NativeRenderPlan {
+        let visible = widgets.filter { widget in
+            let s = settings(widget.id)
             return s.isVisible(onScreen: screen) && s.inBackground == (layer == .background)
         }
         guard !visible.isEmpty else { return .empty }
         var kinds: [NativeWidgetKind] = []
-        for id in visible.sorted() {
-            guard let kind = NativeWidgetRouting.kind(for: id) else { return .web(reason: id) }
+        for widget in visible.sorted(by: { $0.id < $1.id }) {
+            guard let kind = NativeWidgetRouting.kind(for: widget.id, filePath: widget.path) else {
+                return .web(reason: widget.path ?? widget.id)
+            }
             kinds.append(kind)
         }
         return .native(kinds: kinds)

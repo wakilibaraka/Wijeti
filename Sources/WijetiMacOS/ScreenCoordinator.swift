@@ -91,7 +91,7 @@ public final class ScreenCoordinator {
                 let key = "\(screenID)-\(layer.rawValue)"
                 let name = WidgetLayerName(rawValue: layer.rawValue) ?? .foreground
                 let plan = NativeRenderPlan.plan(
-                    widgetIDs: Array(state.widgets.keys),
+                    widgets: state.widgets.values.map { (id: $0.id, path: $0.filePath) },
                     settings: { state.settings(for: $0) },
                     screen: screenID,
                     layer: name
