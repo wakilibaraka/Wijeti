@@ -712,37 +712,46 @@ private struct OverlayEditorCard: View {
 
     private func zoneCell(_ zone: OverlayZone) -> some View {
         let module = model.overlay.modules(in: zone).last
-        let isSelected = module?.id == selectedID && module != nil
-        return Button {
-            selectedID = module?.id
-        } label: {
-            VStack(spacing: 2) {
-                Text(zone.title.uppercased())
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                Text(module?.kind.title ?? "Empty")
-                    .font(.caption.weight(module == nil ? .regular : .medium))
-                    .foregroundStyle(module == nil ? .tertiary : .primary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.18) : AppColor.chipFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : Color.clear)
-            )
+        let isSelected = module.map { $0.id == selectedID } ?? false
+        let content = VStack(spacing: 2) {
+            Text(zone.title.uppercased())
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(.tertiary)
+            Text(module?.kind.title ?? "Empty")
+                .font(.caption.weight(module == nil ? .regular : .medium))
+                .foregroundStyle(module == nil ? .tertiary : .primary)
         }
-        .buttonStyle(.plain)
-        .draggable(module?.id ?? "")
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.18) : AppColor.chipFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : Color.clear)
+        )
+        // The hit area has to be the whole cell: text-only hit testing made most of a zone
+        // ignore both the click and the drop.
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onTapGesture { selectedID = module?.id }
         .dropDestination(for: String.self) { items, _ in
             guard let id = items.first, !id.isEmpty else { return false }
             model.moveOverlayModule(id, to: zone)
             selectedID = id
             return true
         }
+        // `.draggable` cannot be attached to a Button — the button's gesture swallowed the drag,
+        // so nothing was ever handed to `dropDestination`. A plain view with a tap gesture keeps
+        // click-to-select and drag-to-move both working.
         .help(module == nil ? "Drop a module here" : "Drag to another zone, or click to style")
+
+        return Group {
+            if let module {
+                content.draggable(module.id)
+            } else {
+                content
+            }
+        }
     }
 
     private func inspector(_ module: OverlayModule) -> some View {

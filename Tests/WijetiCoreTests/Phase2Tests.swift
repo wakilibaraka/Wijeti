@@ -194,13 +194,16 @@ final class OverlayLayoutTests: XCTestCase {
         XCTAssertEqual(active.first?.kind, .date, "the last module moved into a zone is the one drawn")
     }
 
-    func testMoveReturnsTheDisplacedModule() {
+    func testMovingIntoAnOccupiedZoneSwapsBothModules() {
         let clock = OverlayModule(kind: .clock, zone: .topLeft)
         let battery = OverlayModule(kind: .battery, zone: .bottomRight)
         var layout = OverlayLayout(isEnabled: true, modules: [clock, battery])
         let displaced = layout.move(battery.id, to: .topLeft)
         XCTAssertEqual(displaced?.id, clock.id)
         XCTAssertEqual(layout.modules.first { $0.id == battery.id }?.zone, .topLeft)
+        XCTAssertEqual(layout.modules.first { $0.id == clock.id }?.zone, .bottomRight,
+                       "the module that was in the target zone must not disappear")
+        XCTAssertEqual(layout.activeModules.count, 2)
     }
 
     func testStylesClampToUsableValues() {

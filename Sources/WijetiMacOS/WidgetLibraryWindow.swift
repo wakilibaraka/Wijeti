@@ -91,8 +91,14 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
     /// Keeps the same shape as the v1 `show()` so callers do not need to change.
     @MainActor
     public func show() {
+        // `NSApp.activate()` alone did not make this agent app frontmost on current macOS, so its
+        // window never became key — clicks worked, but SwiftUI drag sessions (the overlay zone
+        // editor) refused to start. Activating the running app and forcing the window key fixes
+        // both, without changing the accessory activation policy.
         NSApp.activate()
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
         model.resumePreview()
     }
 

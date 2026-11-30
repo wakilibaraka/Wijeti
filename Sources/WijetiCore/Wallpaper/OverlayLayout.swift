@@ -174,13 +174,22 @@ public struct OverlayLayout: Codable, Equatable, Sendable {
         modules.filter { $0.zone == zone }
     }
 
-    /// Moves a module to a zone. Two modules cannot share a zone: the older one is left enabled
-    /// but hidden behind the newer, which made the editor look like it had lost a module. The
-    /// caller sees the displaced module returned so it can say where it went.
+    /// Moves a module to a zone, swapping with whatever already lives there.
+    ///
+    /// Two modules cannot share a zone: the HUD draws one per anchor, and leaving the old one in
+    /// place made a move look like it had been ignored (the later module in the array won). A
+    /// swap keeps every module visible and makes a drag between two occupied zones predictable.
+    /// Returns the module that moved to the source zone, if any.
     @discardableResult
     public mutating func move(_ moduleID: String, to zone: OverlayZone) -> OverlayModule? {
         guard let index = modules.firstIndex(where: { $0.id == moduleID }) else { return nil }
-        let displaced = modules.first { $0.id != moduleID && $0.zone == zone }
+        let source = modules[index].zone
+        guard source != zone else { return nil }
+        var displaced: OverlayModule?
+        if let other = modules.firstIndex(where: { $0.id != moduleID && $0.zone == zone }) {
+            displaced = modules[other]
+            modules[other].zone = source
+        }
         modules[index].zone = zone
         return displaced
     }
