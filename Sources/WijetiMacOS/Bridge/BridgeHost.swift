@@ -1,0 +1,55 @@
+import AppKit
+import Foundation
+import WijetiCore
+
+/// The host's side of the KatiKati bridge.
+///
+/// Wijeti writes one file and reads one file. It never writes `katikati-state.json`, and it never
+/// trusts that file's `pid` without asking the system whether that pid still belongs to KatiKati.
+public final class BridgeHost {
+    public let paths: BridgePaths
+
+    public init(paths: BridgePaths = .standard()) {
+        self.paths = paths
+    }
+
+    public var katiKatiState: KatiKatiBridgeState? {
+        BridgeFile(url: paths.katiKatiState).read(KatiKatiBridgeState.self)
+    }
+
+    public func publish(_ state: WijetiBridgeState) {
+        do {
+            try BridgeFile(url: paths.wijetiState).write(state)
+        } catch {
+            NSLog("bridge: could not write %@: %@", paths.wijetiState.lastPathComponent,
+                  String(describing: error))
+            return
+        }
+        DistributedNotificationCenter.default().postNotificationName(
+            BridgeContract.wijetiChanged, object: nil, userInfo: nil, deliverImmediately: true
+        )
+    }
+
+    public static var ownPeer: BridgePeer {
+        BridgePeer(
+            pid: ProcessInfo.processInfo.processIdentifier,
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? BridgeContract.wijetiBundleID,
+            updatedAt: Date().timeIntervalSince1970
+        )
+    }
+
+    /// The real liveness probe: a pid is only alive when it still belongs to the expected bundle.
+    /// A recycled pid therefore reads as stopped, which is the whole point of `BridgePeer.status`.
+    public static func isRunning(pid: Int32, bundleIdentifier: String) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        return app.bundleIdentifier == bundleIdentifier
+    }
+
+    public func katiKatiStatus() -> BridgePeerStatus {
+        BridgePeer.status(
+            of: katiKatiState?.peer,
+            expectedBundleID: BridgeContract.katiKatiBundleID,
+            isAlive: Self.isRunning
+        )
+    }
+}

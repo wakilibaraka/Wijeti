@@ -26,6 +26,9 @@ public final class HostApp {
     public let platform: AppKitPlatform
     public let coordinator: ScreenCoordinator
     public let supervisor: ServerSupervisor
+    /// The desktop picture. Off unless `Wallpaper.json` says otherwise, so an existing install
+    /// looks the same after this ships.
+    public let wallpaper: WallpaperEngine
 
     public private(set) var state = WidgetStateResponse(widgets: [:], settings: [:], screens: [])
     public private(set) var loginShell: Bool
@@ -64,6 +67,11 @@ public final class HostApp {
         coordinator = ScreenCoordinator(
             argvPath: platform.serverExecutable.path,
             openExternal: { platform.openExternal($0) }
+        )
+        wallpaper = WallpaperEngine(
+            bridge: BridgeHost(),
+            settingsURL: settingsDirectory.appendingPathComponent("Wallpaper.json"),
+            captureURL: settingsDirectory.appendingPathComponent("WallpaperCapture.json")
         )
 
         let serverResources = platform
@@ -105,6 +113,7 @@ public final class HostApp {
         _ = try? FileManager.default.createDirectory(at: widgetDirectory, withIntermediateDirectories: true)
         // Before the server launches, so its first directory scan already sees the widget.
         installStarterWidgetIfNeeded()
+        wallpaper.start()
         _ = supervisor.start()
     }
 

@@ -1,0 +1,295 @@
+import AppKit
+import CoreImage
+import Foundation
+import WijetiCore
+
+/// Paints the desktop picture from a pack, following the sun (and the sky, when KatiKati is
+/// running), and gives the user's own pictures back when it stops.
+///
+/// Three rules make this safe to ship:
+/// * `mode == .off` is the default and touches nothing, so an existing install looks identical
+///   until someone asks for a wallpaper.
+/// * The first capture of each display wins. Painting never overwrites a recorded original, which
+///   is how a second paint cannot eat the user's picture.
+/// * A hand-off from KatiKati is *adopted* verbatim, never re-captured: KatiKati restores first,
+///   so a capture at that moment would save its rendered frame as the user's original.
+public final class WallpaperEngine {
+    public private(set) var settings: WallpaperSettings
+    private let settingsStore: WallpaperSettingsStore
+    private let captureStore: WallpaperCaptureStore
+    private let bridge: BridgeHost
+    private var capture: WallpaperCapture
+    private var timer: Timer?
+    private var observers: [NSObjectProtocol] = []
+    private var distributedObservers: [NSObjectProtocol] = []
+    private var isRunning = false
+    private var lastPaintedFile: String?
+
+    public var onPublish: (() -> Void)?
+
+    public init(bridge: BridgeHost, settingsURL: URL, captureURL: URL) {
+        self.bridge = bridge
+        settingsStore = WallpaperSettingsStore(url: settingsURL)
+        captureStore = WallpaperCaptureStore(url: captureURL)
+        settings = settingsStore.load()
+        capture = captureStore.load()
+    }
+
+    // MARK: - Lifecycle
+
+    public func start() {
+        guard !isRunning else { return }
+        isRunning = true
+        installObservers()
+        apply(reason: "start")
+    }
+
+    /// Stops painting and puts the user's pictures back. Safe to call twice, and called on quit.
+    public func stop() {
+        guard isRunning else { return }
+        isRunning = false
+        timer?.invalidate()
+        timer = nil
+        removeObservers()
+        restoreNow()
+        publishClaim(claimed: false)
+    }
+
+    // MARK: - Settings
+
+    public func update(_ mutate: (inout WallpaperSettings) -> Void) {
+        var next = settings
+        mutate(&next)
+        settings = next
+        try? settingsStore.save(next)
+        apply(reason: "settings")
+    }
+
+    public func setMode(_ mode: WallpaperMode) {
+        update { $0.mode = mode }
+    }
+
+    public func setFolder(_ url: URL?) {
+        update { $0.folderPath = url?.path }
+    }
+
+    public func setLocation(latitude: Double?, longitude: Double?) {
+        update { $0.latitude = latitude; $0.longitude = longitude }
+    }
+
+    public func restoreNow() {
+        for target in targets() {
+            guard let url = capture.urls(forDisplayUUID: target.uuid) else { continue }
+            setDesktopPicture(url, on: target.screen)
+        }
+        lastPaintedFile = nil
+    }
+
+    // MARK: - Painting
+
+    public func apply(reason: String) {
+        guard isRunning else { return }
+        guard settings.mode.isActive, let folder = settings.folderURL else {
+            publishClaim(claimed: false)
+            return
+        }
+        let state = bridge.katiKatiState
+        let now = Date()
+
+        if let handoff = state?.wallpaperHandoff, capture.adopt(from: handoff).isEmpty == false {
+            try? captureStore.save(capture)
+            NSLog("wallpaper: adopted %d original picture(s) from the KatiKati hand-off",
+                  capture.originalURLsByDisplayUUID.count)
+        }
+
+        let condition = settings.conditionOverride
+            ?? WeatherCondition(published: state?.sharedData.weather?.condition)
+        let phase = settings.phaseOverride ?? currentPhase(at: now)
+        let pack = self.pack()
+        guard let fileName = pack.fileName(for: settings.mode, phase: phase, condition: condition) else {
+            NSLog("wallpaper: pack has no picture for %@/%@", settings.mode.rawValue, phase.rawValue)
+            return
+        }
+        let picture = folder.appendingPathComponent(fileName)
+        guard FileManager.default.fileExists(atPath: picture.path) else { return }
+
+        for target in targets() {
+            // The first capture wins; `capture` refuses to overwrite a recorded original.
+            if let current = NSWorkspace.shared.desktopImageURL(for: target.screen) {
+                capture.capture(displayUUID: target.uuid, url: current.absoluteString)
+            }
+            setDesktopPicture(picture, on: target.screen)
+        }
+        try? captureStore.save(capture)
+
+        if fileName != lastPaintedFile {
+            lastPaintedFile = fileName
+            NSLog("wallpaper: %@ → %@ (%@)", reason, fileName, phase.rawValue)
+        }
+        publishClaim(claimed: true, paintedFile: picture.path)
+        armTimer(from: now)
+    }
+
+    private func setDesktopPicture(_ url: URL, on screen: NSScreen) {
+        do {
+            try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+        } catch {
+            NSLog("wallpaper: could not set %@: %@", url.lastPathComponent, String(describing: error))
+        }
+    }
+
+    private func pack() -> WallpaperPack {
+        guard let folder = settings.folderURL else { return WallpaperPack(fileNames: []) }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return WallpaperPack(fileNames: names)
+    }
+
+    /// Coordinates are optional: without them the phase comes from the local clock, which keeps a
+    /// fresh install working without a location prompt.
+    private func currentPhase(at date: Date) -> WallpaperPhase {
+        if let latitude = settings.latitude, let longitude = settings.longitude {
+            return SolarClock.phase(at: date, latitude: latitude, longitude: longitude)
+        }
+        let hour = Calendar.current.component(.hour, from: date)
+        switch hour {
+        case 5..<10: return .dawn
+        case 10..<17: return .day
+        case 17..<20: return .golden
+        case 20..<22: return .dusk
+        default: return .night
+        }
+    }
+
+    // MARK: - Scheduling
+
+    /// One timer, armed for the next phase boundary. A wallpaper that repainted on a fixed
+    /// interval would burn CPU for no visible change.
+    private func armTimer(from now: Date) {
+        timer?.invalidate()
+        let next: Date
+        if settings.phaseOverride != nil {
+            next = now.addingTimeInterval(30 * 60)
+        } else if let latitude = settings.latitude, let longitude = settings.longitude,
+                  let boundary = SolarClock.nextBoundary(after: now, latitude: latitude, longitude: longitude) {
+            next = boundary
+        } else {
+            next = Calendar.current.nextDate(
+                after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime
+            ) ?? now.addingTimeInterval(15 * 60)
+        }
+        let delay = max(30, next.timeIntervalSince(now))
+        timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            self?.apply(reason: "phase")
+        }
+    }
+
+    // MARK: - Display identity
+
+    private struct DisplayTarget {
+        let uuid: String
+        let screen: NSScreen
+    }
+
+    private func targets() -> [DisplayTarget] {
+        NSScreen.screens.compactMap { screen in
+            guard let uuid = Self.displayUUID(for: screen) else { return nil }
+            return DisplayTarget(uuid: uuid, screen: screen)
+        }
+    }
+
+    /// The CGDisplay UUID, not `localizedName`: names repeat across identical monitors, and the
+    /// hand-off is keyed by UUID on KatiKati's side.
+    static func displayUUID(for screen: NSScreen) -> String? {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        guard let number = screen.deviceDescription[key] as? NSNumber else { return nil }
+        let displayID = CGDirectDisplayID(number.uint32Value)
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+            return nil
+        }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    // MARK: - Bridge
+
+    private func publishClaim(claimed: Bool, paintedFile: String? = nil) {
+        var surfaces: [BridgeSurface] = []
+        if claimed { surfaces.append(.wallpaper) }
+        let accents = paintedFile.map(Self.accentHexes(forFile:)) ?? []
+        let publication = WallpaperPublication(
+            mode: settings.mode.rawValue,
+            owner: claimed ? "wijeti" : nil,
+            accentHexes: accents,
+            paintedAt: paintedFile == nil ? nil : Date().timeIntervalSince1970,
+            paintedFile: paintedFile
+        )
+        bridge.publish(
+            WijetiBridgeState(
+                peer: BridgeHost.ownPeer,
+                claimedSurfaces: surfaces,
+                wallpaper: publication
+            )
+        )
+        onPublish?()
+    }
+
+    // MARK: - Accents
+
+    /// Three horizontal thirds of the picture, averaged, as hex. KatiKati's dock can tint itself
+    /// from these instead of sampling the desktop itself.
+    static func accentHexes(forFile path: String) -> [String] {
+        guard let image = CIImage(contentsOf: URL(fileURLWithPath: path)) else { return [] }
+        let context = CIContext(options: [.workingColorSpace: NSNull()])
+        let extent = image.extent
+        return (0..<3).compactMap { index -> String? in
+            let slice = CGRect(
+                x: extent.minX + extent.width * CGFloat(index) / 3,
+                y: extent.minY,
+                width: extent.width / 3,
+                height: extent.height
+            )
+            guard let filter = CIFilter(name: "CIAreaAverage") else { return nil }
+            filter.setValue(image, forKey: kCIInputImageKey)
+            filter.setValue(CIVector(cgRect: slice), forKey: kCIInputExtentKey)
+            guard let output = filter.outputImage else { return nil }
+            var pixel = [UInt8](repeating: 0, count: 4)
+            context.render(
+                output,
+                toBitmap: &pixel,
+                rowBytes: 4,
+                bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                format: .RGBA8,
+                colorSpace: CGColorSpaceCreateDeviceRGB()
+            )
+            return String(format: "#%02X%02X%02X", pixel[0], pixel[1], pixel[2])
+        }
+    }
+
+    // MARK: - Observers
+
+    private func installObservers() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.apply(reason: "system")
+            })
+        }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.apply(reason: "displays")
+        })
+        distributedObservers.append(DistributedNotificationCenter.default().addObserver(
+            forName: BridgeContract.katiKatiChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.apply(reason: "bridge")
+        })
+    }
+
+    private func removeObservers() {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers.removeAll()
+        let distributed = DistributedNotificationCenter.default()
+        distributedObservers.forEach { distributed.removeObserver($0) }
+        distributedObservers.removeAll()
+    }
+}
