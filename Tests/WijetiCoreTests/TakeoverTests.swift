@@ -40,6 +40,25 @@ final class TakeoverTests: XCTestCase {
         XCTAssertEqual(assessment.overlap, [.wallpaper, .desktopWidgets])
     }
 
+    /// The lock screen is offered in the prompt but never contested: an overlap is what both apps
+    /// draw at once, and taking a wallpaper must not silently take the lock screen too.
+    func testLockScreenIsOfferedButNeverContested() {
+        XCTAssertEqual(TakeoverSurface.allCases, [.wallpaper, .desktopWidgets, .lockScreen])
+        XCTAssertEqual(TakeoverSurface.allCases.filter(\.isContested), [.wallpaper, .desktopWidgets])
+        XCTAssertEqual(
+            TakeoverAssessment(peerStatus: .running, delegatedSurfaces: []).overlap,
+            [.wallpaper, .desktopWidgets]
+        )
+    }
+
+    func testLockScreenClaimIsPublishedInCanonicalOrder() {
+        XCTAssertEqual(BridgeClaimMerge.adding([.lockScreen], to: []), [.lockScreen])
+        XCTAssertEqual(
+            BridgeClaimMerge.adding([.lockScreen], to: [.wallpaper]),
+            [.wallpaper, .lockScreen]
+        )
+    }
+
     func testClaimMergeIsCanonicalAndDeduplicating() {
         XCTAssertEqual(
             BridgeClaimMerge.adding([.desktopWidgets], to: [.wallpaper]),

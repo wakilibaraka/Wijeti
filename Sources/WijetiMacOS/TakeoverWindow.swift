@@ -156,6 +156,14 @@ public final class TakeoverWindowController: NSObject, NSWindowDelegate {
             host.enableAllVisibleNow()
             NSLog("takeover: desktop widgets enabled (%d widget(s))", host.visibleWidgetIDs.count)
         }
+        if surfaces.contains(.lockScreen) {
+            // KatiKati publishes its lock cards already redacted to its own detail setting, so the
+            // same detail carries over rather than Wijeti defaulting to "Busy" behind the user's
+            // back. KatiKati stops drawing its cards through the delegation key written above.
+            let detail = bridge.katiKatiState?.lockScreen.detail ?? .busyOnly
+            host.lockScreen.update { $0.enabled = true; $0.detail = detail }
+            NSLog("takeover: lock screen cards enabled (detail=%@)", detail.rawValue)
+        }
 
         defaults.set(true, forKey: Self.completedKey)
         defaults.removeObject(forKey: Self.snoozedKey)
@@ -164,6 +172,13 @@ public final class TakeoverWindowController: NSObject, NSWindowDelegate {
             ordered.map(\.rawValue).joined(separator: ",")
         )
         window?.close()
+    }
+
+    /// The prompt's Take Over button, without the prompt. `--take-over` drives the live check with
+    /// it, so a headless run writes exactly the delegation keys and claims a click would.
+    @MainActor
+    public func takeOverAll() {
+        takeOver(Set(TakeoverSurface.allCases))
     }
 
     @MainActor

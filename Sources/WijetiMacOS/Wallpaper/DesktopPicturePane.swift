@@ -20,6 +20,8 @@ final class DesktopPictureModel: ObservableObject {
     @Published private(set) var summary: String
     @Published private(set) var lockScreenEnabled: Bool
     @Published private(set) var lockScreenDetail: LockScreenDetail
+    /// The cards the lock surface draws, in `LockScreenWidget.allCases` order.
+    @Published private(set) var lockScreenWidgets: [LockScreenWidget] = LockScreenWidget.allCases
 
     // Live video
     @Published private(set) var video: DesktopVideoSettings
@@ -52,6 +54,7 @@ final class DesktopPictureModel: ObservableObject {
         summary = ""
         lockScreenEnabled = host.lockScreen.settings.enabled
         lockScreenDetail = host.lockScreen.settings.detail
+        lockScreenWidgets = host.lockScreen.settings.widgets
         video = host.videoWallpaper.settings
         overlay = host.overlay.layout
         refresh()
@@ -125,12 +128,24 @@ final class DesktopPictureModel: ObservableObject {
         refresh()
     }
 
+    /// Adds or removes one card. The list stays in `allCases` order so the saved file does not
+    /// churn as boxes are ticked.
+    func setLockScreenWidget(_ widget: LockScreenWidget, enabled: Bool) {
+        host.lockScreen.update { settings in
+            var wanted = Set(settings.widgets)
+            if enabled { wanted.insert(widget) } else { wanted.remove(widget) }
+            settings.widgets = LockScreenWidget.allCases.filter { wanted.contains($0) }
+        }
+        refresh()
+    }
+
     func refresh() {
         let settings = host.wallpaper.settings
         mode = settings.mode
         folder = settings.folderPath ?? ""
         lockScreenEnabled = host.lockScreen.settings.enabled
         lockScreenDetail = host.lockScreen.settings.detail
+        lockScreenWidgets = host.lockScreen.settings.widgets
         guard settings.mode.isActive else {
             summary = "Off — your desktop picture is untouched."
             return
@@ -767,7 +782,7 @@ struct DesktopPicturePane: View {
     private var lockScreenCard: some View {
         PaneCard(
             title: "Lock screen",
-            note: "macOS has no third-party lock-screen widget API, so this is drawn over the lock window. It stays hidden when you are not on this Mac, during Fast User Switching, and before login."
+            note: "macOS has no third-party lock-screen widget API, so these cards are drawn over the lock UI by a panel the system will show while locked. They sit in the middle of the screen, clear of the clock and the password field, and stay hidden during Fast User Switching and before login."
         ) {
             Toggle("Show the lock-screen cards", isOn: Binding(
                 get: { model.lockScreenEnabled },
@@ -785,6 +800,21 @@ struct DesktopPicturePane: View {
             .labelsHidden()
             .disabled(!model.lockScreenEnabled)
             .help("Busy only hides event names until you are back in; Titles shows them on the lock surface.")
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Cards")
+                    .font(.callout.weight(.medium))
+                ForEach(LockScreenWidget.allCases) { widget in
+                    Toggle(widget.title, isOn: Binding(
+                        get: { model.lockScreenWidgets.contains(widget) },
+                        set: { model.setLockScreenWidget(widget, enabled: $0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .disabled(!model.lockScreenEnabled)
+                    .help(widget.detail)
+                }
+            }
+            .padding(.top, 4)
         }
     }
 

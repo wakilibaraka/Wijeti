@@ -18,6 +18,13 @@ struct Options {
     /// `--show-takeover`: show the KatiKati hand-off prompt even without a live overlap, so the
     /// copy can be reviewed on a machine that is not running KatiKati.
     var showTakeover = false
+    /// `--take-over`: run the prompt's Take Over action for every offered surface (wallpaper,
+    /// desktop widgets, lock screen) and keep running, so the hand-off can be applied and checked
+    /// without a mouse.
+    var takeOver = false
+    /// `--lock-screen-preview`: draw the lock surface for a few seconds without locking the
+    /// session, so its window level and private-space pin can be checked live.
+    var lockScreenPreview = false
     /// `--show-dynamic-studio`: open the library on Desktop → Dynamic Creator, for UI review.
     var showDynamicStudio = false
     /// `--dynamic-studio-samples`: with the studio flag, seed four temporary gradient frames.
@@ -89,6 +96,10 @@ struct Options {
                 showLibrary = true
             case "--show-takeover":
                 showTakeover = true
+            case "--take-over":
+                takeOver = true
+            case "--lock-screen-preview":
+                lockScreenPreview = true
             case "--show-dynamic-studio":
                 showDynamicStudio = true
             case "--dynamic-studio-samples":
@@ -267,6 +278,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             options.captureUIDirectory?.path ?? "-"
         )
         host.start()
+
+        if options.takeOver {
+            takeover.takeOverAll()
+        }
+        if options.lockScreenPreview {
+            // The surface only draws while the session reports itself locked. The preview skips
+            // that one test and nothing else, so what it proves — rendering at lock level, pinned
+            // into the private space — is the same path a real lock uses.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.host.lockScreen.previewForLiveCheck()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 18) { [weak self] in
+                self?.host.lockScreen.endPreview()
+                NSLog("lockscreen: preview ended")
+            }
+        }
 
         // ⌃⌥⌘Space / ← / → work even when Wijeti is not frontmost. Registration can fail when
         // another app owns a combination; that is logged rather than treated as fatal, and the
