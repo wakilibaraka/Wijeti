@@ -159,26 +159,20 @@ struct PermissionsView: View {
                         .textFieldStyle(.plain)
                 }
                 .padding(7)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(AppColor.chipFill))
 
                 ForEach(PermissionSpec.Group.allCases, id: \.self) { group in
                     let specs = PermissionCatalog.specs(in: group).filter { $0.matches(query) }
                     if !specs.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(group.rawValue)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .textCase(.uppercase)
+                            AppSectionTitle(text: group.rawValue)
                             VStack(spacing: 0) {
                                 ForEach(Array(specs.enumerated()), id: \.element.id) { index, spec in
                                     permissionRow(spec)
                                     if index < specs.count - 1 { Divider().padding(.leading, 12) }
                                 }
                             }
-                            .background(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .fill(Color(nsColor: .controlBackgroundColor))
-                            )
+                            .appCardSurface(radius: AppMetrics.smallRadius, interactive: false)
                             if group == .automation {
                                 Text("Automation targets are listed under System Settings → Privacy & Security → Automation only after you press Allow here.")
                                     .font(.caption2)

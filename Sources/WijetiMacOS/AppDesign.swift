@@ -69,20 +69,12 @@ enum AppTone {
 
 /// Semantic surfaces and strokes.
 enum AppColor {
-    /// A card or grouped section sitting on the window background. Kept for the few places that
-    /// need a flat fill (a quiet row, a table header); ordinary cards go through
-    /// `appCardSurface()`, which paints KatiKati's material-and-sheen card.
-    static let surface = Color(nsColor: .controlBackgroundColor)
     /// The white sheen KatiKati's cards carry at their top edge.
     static let cardSheenTop = Color.white.opacity(0.28)
     /// The hairline a card wears when it is not selected (KatiKati: primary at 10 %).
     static let cardRim = Color.primary.opacity(0.10)
     /// The window's own background.
     static let windowSurface = Color(nsColor: .windowBackgroundColor)
-    /// A surface for content that should recede (preview placeholders, empty states).
-    static let recessedSurface = Color(nsColor: .underPageBackgroundColor)
-    /// Hairline around a card. Uses the label colour so it tracks appearance and contrast.
-    static let border = Color.primary.opacity(0.09)
     /// A slightly stronger stroke for the selected item.
     static let selectedBorder = Color.accentColor.opacity(0.85)
     /// A neutral chip/badge fill.

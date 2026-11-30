@@ -1014,7 +1014,7 @@ struct WidgetLibraryView: View {
 
     private var preview: some View {
         ZStack {
-            AppColor.recessedSurface
+            Color.clear
             if model.previewReady {
                 PreviewWebView(controller: model.previewController)
             } else if model.previewFailed {
@@ -1047,8 +1047,8 @@ struct WidgetLibraryView: View {
             }
         }
         .frame(minHeight: 280, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: Self.radius))
-        .overlay(RoundedRectangle(cornerRadius: Self.radius).strokeBorder(AppColor.border))
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        .appCardSurface(radius: Self.radius, interactive: false)
     }
 
     /// Says whether what is in the pane is a live render, still starting, or broken — the pane
