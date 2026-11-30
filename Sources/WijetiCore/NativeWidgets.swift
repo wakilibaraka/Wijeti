@@ -345,16 +345,27 @@ public enum NativeWidgetLayout {
         }
     }
 
-    /// A trailing column, top to bottom, in the order the widgets are listed. Stable for the same
-    /// input, which is what the layout test pins.
+    /// Columns packed from the trailing edge, top to bottom. The number of columns is the
+    /// smallest that fits every card in the canvas, so nothing is clipped on a short screen.
+    /// Stable for the same input, which is what the layout test pins.
     public static func placements(for kinds: [NativeWidgetKind], canvas: NativeWidgetSize) -> [NativeWidgetPlacement] {
-        var y = margin
+        guard !kinds.isEmpty else { return [] }
+        let columnWidth = kinds.map { size(for: $0).width }.max() ?? 0
+        let stackHeight = kinds.reduce(0.0) { $0 + size(for: $1).height + gap } - gap
+        let columns = max(1, Int((stackHeight / max(1, canvas.height - margin * 2)).rounded(.up)))
+
         var result: [NativeWidgetPlacement] = []
+        var column = 0
+        var y = margin
         for kind in kinds {
-            let size = size(for: kind)
-            let x = max(margin, canvas.width - size.width - margin)
-            result.append(NativeWidgetPlacement(kind: kind, x: x, y: y, width: size.width, height: size.height))
-            y += size.height + gap
+            let card = size(for: kind)
+            if y + card.height > canvas.height - margin, column + 1 < columns {
+                column += 1
+                y = margin
+            }
+            let x = max(margin, canvas.width - margin - columnWidth * Double(column + 1) - gap * Double(column))
+            result.append(NativeWidgetPlacement(kind: kind, x: x, y: y, width: card.width, height: card.height))
+            y += card.height + gap
         }
         return result
     }

@@ -5,6 +5,13 @@ import AppKit
 @main
 struct SnapGen {
     static func main() {
+        if let i = CommandLine.arguments.firstIndex(of: "--native-widgets"),
+           i + 1 < CommandLine.arguments.count {
+            MainActor.assumeIsolated {
+                nativeWidgetsProof(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            }
+            exit(0)
+        }
         let presetsDir: URL
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("presets", isDirectory: true),
            FileManager.default.fileExists(atPath: bundled.path) {

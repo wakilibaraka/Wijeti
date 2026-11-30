@@ -33,7 +33,7 @@ let package = Package(
         .testTarget(name: "WijetiCoreTests", dependencies: ["WijetiCore"]),
         .executableTarget(
             name: "SnapGen",
-            dependencies: ["WijetiCore"]
+            dependencies: ["WijetiCore", "WijetiMacOS"]
         ),
     ],
     swiftLanguageModes: [.v5]

@@ -123,9 +123,13 @@ final class NativeWidgetTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(placement.x, NativeWidgetLayout.margin)
             XCTAssertLessThanOrEqual(placement.x + placement.width, canvas.width)
         }
-        // Cards never overlap.
-        for (a, b) in zip(first, first.dropFirst()) {
-            XCTAssertGreaterThanOrEqual(b.y, a.y + a.height)
+        // Cards never overlap, in any direction.
+        for (index, a) in first.enumerated() {
+            for b in first.dropFirst(index + 1) {
+                let overlapsX = a.x < b.x + b.width && b.x < a.x + a.width
+                let overlapsY = a.y < b.y + b.height && b.y < a.y + a.height
+                XCTAssertFalse(overlapsX && overlapsY, "\(a.kind) overlaps \(b.kind)")
+            }
         }
     }
 
