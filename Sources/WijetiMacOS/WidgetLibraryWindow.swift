@@ -93,6 +93,12 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
         model.dynamicStudio.addSampleFrames()
     }
 
+    /// Diagnostic entry point for `--dynamic-live-test`.
+    @MainActor
+    public func applyDynamicStudioLive() {
+        model.dynamicStudio.applyLive()
+    }
+
     /// Opens the library on the Dynamic Creator studio. Used by `--show-dynamic-studio` and by
     /// the window's own menu action.
     @MainActor

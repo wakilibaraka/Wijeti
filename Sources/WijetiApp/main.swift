@@ -22,6 +22,8 @@ struct Options {
     var showDynamicStudio = false
     /// `--dynamic-studio-samples`: with the studio flag, seed four temporary gradient frames.
     var dynamicStudioSamples = false
+    /// `--dynamic-live-test`: seed samples and apply them live for a runtime check.
+    var dynamicLiveTest = false
     /// `--verify-presets <dir>`: preview every bundled preset, write report + PNGs, exit.
     var verifyPresetsDirectory: URL?
     /// `--preview-preset <id>`: preselect a preset when the library opens.
@@ -92,6 +94,10 @@ struct Options {
             case "--dynamic-studio-samples":
                 showDynamicStudio = true
                 dynamicStudioSamples = true
+            case "--dynamic-live-test":
+                showDynamicStudio = true
+                dynamicStudioSamples = true
+                dynamicLiveTest = true
             default:
                 break
             }
@@ -282,10 +288,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if options.showDynamicStudio {
             let seedSamples = options.dynamicStudioSamples
+            let liveTest = options.dynamicLiveTest
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 self?.library.showDynamicCreator()
                 if seedSamples {
                     self?.library.loadDynamicStudioSamples()
+                }
+                if liveTest {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                        self?.library.applyDynamicStudioLive()
+                    }
                 }
             }
         }

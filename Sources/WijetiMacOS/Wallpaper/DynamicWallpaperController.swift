@@ -96,6 +96,22 @@ public final class DynamicWallpaperController {
         tick(force: true)
     }
 
+    /// Publishes the dynamic pack as the current wallpaper in one write, so KatiKati sees both
+    /// the surface claim and a real owner/painted file instead of the engine's `off` state.
+    private func publishDynamicClaim(frame: DynamicFrame) {
+        var state = BridgeFile(url: bridge.paths.wijetiState).read(WijetiBridgeState.self)
+            ?? WijetiBridgeState(peer: BridgeHost.ownPeer)
+        state.peer = BridgeHost.ownPeer
+        state.claimedSurfaces = BridgeClaimMerge.adding([.wallpaper], to: state.claimedSurfaces)
+        state.wallpaper = WallpaperPublication(
+            mode: "dynamic",
+            owner: "wijeti",
+            paintedAt: Date().timeIntervalSince1970,
+            paintedFile: frame.url.path
+        )
+        bridge.publish(state)
+    }
+
     /// Removes only the wallpaper claim, leaving the takeover prompt's widget claim (and the rest
     /// of the published state) untouched.
     private func releaseWallpaperClaim() {
@@ -144,7 +160,7 @@ public final class DynamicWallpaperController {
         activeFrameIndex = index
         lastPaintMessage = "Showing \(frame.fileName)"
         paint(frame: frame, fadingFrom: previous)
-        bridge.claim([.wallpaper])
+        publishDynamicClaim(frame: frame)
         notify()
     }
 
