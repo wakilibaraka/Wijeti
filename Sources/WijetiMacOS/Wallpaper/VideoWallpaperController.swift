@@ -361,7 +361,7 @@ final class VideoWallpaperController {
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
         let workspace = NSWorkspace.shared.notificationCenter
-        let reevaluate: (Notification) -> Void = { [weak self] _ in
+        let reevaluate: @Sendable (Notification) -> Void = { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.settings.isEnabled else { return }
                 self.rebuildSurfaces()

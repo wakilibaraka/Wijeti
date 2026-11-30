@@ -1,0 +1,338 @@
+import AppKit
+import IOKit.ps
+import SwiftUI
+import WijetiCore
+
+/// Snapshot of everything the HUD can show. Rebuilt on a timer and on bridge changes; the
+/// SwiftUI layer never reads files or the bridge itself.
+public struct OverlayHUDData: Equatable {
+    public var city: String?
+    public var temperatureCelsius: Double?
+    public var condition: String?
+    public var trackTitle: String?
+    public var artist: String?
+    public var isPlaying: Bool
+    public var batteryLevel: Double?
+    public var locationCaption: String?
+
+    public init(city: String? = nil, temperatureCelsius: Double? = nil, condition: String? = nil,
+                trackTitle: String? = nil, artist: String? = nil, isPlaying: Bool = false,
+                batteryLevel: Double? = nil, locationCaption: String? = nil) {
+        self.city = city
+        self.temperatureCelsius = temperatureCelsius
+        self.condition = condition
+        self.trackTitle = trackTitle
+        self.artist = artist
+        self.isPlaying = isPlaying
+        self.batteryLevel = batteryLevel
+        self.locationCaption = locationCaption
+    }
+}
+
+/// Draws the 7-zone HUD on a transparent desktop window per display: above the video wallpaper,
+/// below the desktop icons, never interactive.
+/// Not `@MainActor`: `HostApp.start/stop` are non-isolated, and every caller here runs on the
+/// main thread anyway (windows, timers and SwiftUI all do).
+final class OverlayController: ObservableObject {
+    @Published private(set) var layout: OverlayLayout
+    @Published private(set) var data = OverlayHUDData()
+
+    static let didChangeNotification = Notification.Name("com.wijeti.overlayDidChange")
+
+    private let store: OverlayLayoutStore
+    private let bridge = BridgeHost()
+    private var windows: [String: NSWindow] = [:]
+    private var timer: Timer?
+    private var observers: [NSObjectProtocol] = []
+
+    var onStateChange: (() -> Void)?
+
+    init(store: OverlayLayoutStore) {
+        self.store = store
+        layout = store.load()
+    }
+
+    var isEnabled: Bool { layout.isEnabled }
+
+    func start() {
+        installObservers()
+        if layout.isEnabled { rebuild() }
+        let timer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshData() }
+        }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        refreshData()
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.removeAll()
+        windows.values.forEach { $0.orderOut(nil) }
+        windows.removeAll()
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        guard layout.isEnabled != enabled else { return }
+        layout.isEnabled = enabled
+        persist()
+        if enabled { rebuild() } else { windows.values.forEach { $0.orderOut(nil) } }
+        notify()
+    }
+
+    func update(_ mutate: (inout OverlayLayout) -> Void) {
+        mutate(&layout)
+        persist()
+        rebuild()
+        notify()
+    }
+
+    /// The active scene's title/POI line, shown by the Location module.
+    func setLocationCaption(_ caption: String?) {
+        guard data.locationCaption != caption else { return }
+        data.locationCaption = caption
+    }
+
+    func refreshData() {
+        let shared = bridge.katiKatiState?.sharedData
+        let weather = shared?.weather
+        let nowPlaying = shared?.nowPlaying
+        data = OverlayHUDData(
+            city: weather?.place,
+            temperatureCelsius: weather?.temperatureCelsius,
+            condition: weather?.condition,
+            trackTitle: nowPlaying?.title,
+            artist: nowPlaying?.artist,
+            isPlaying: nowPlaying?.isPlaying ?? false,
+            batteryLevel: Self.batteryLevel(),
+            locationCaption: data.locationCaption
+        )
+    }
+
+    private func rebuild() {
+        let screens = NSScreen.screens
+        let keys = Set(screens.map(Self.key(for:)))
+        for (key, window) in windows where !keys.contains(key) {
+            window.orderOut(nil)
+            windows.removeValue(forKey: key)
+        }
+        guard layout.isEnabled else {
+            windows.values.forEach { $0.orderOut(nil) }
+            return
+        }
+        for screen in screens {
+            let key = Self.key(for: screen)
+            let window = windows[key] ?? makeWindow(for: screen)
+            window.setFrame(screen.frame, display: true)
+            if let hosting = window.contentView as? NSHostingView<OverlayHUDView> {
+                hosting.rootView = OverlayHUDView(controller: self)
+            }
+            windows[key] = window
+            window.orderFrontRegardless()
+        }
+    }
+
+    private func makeWindow(for screen: NSScreen) -> NSWindow {
+        let window = NSWindow(contentRect: screen.frame, styleMask: [.borderless],
+                              backing: .buffered, defer: false, screen: screen)
+        // Above the video wallpaper window, below the desktop icons and every app window.
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.isMovable = false
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        let hosting = NSHostingView(rootView: OverlayHUDView(controller: self))
+        hosting.frame = CGRect(origin: .zero, size: screen.frame.size)
+        hosting.autoresizingMask = [.width, .height]
+        window.contentView = hosting
+        return window
+    }
+
+    private func installObservers() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        let reevaluate: (Notification) -> Void = { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.rebuild()
+                self.refreshData()
+            }
+        }
+        observers = [
+            center.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                               object: nil, queue: .main, using: reevaluate),
+            center.addObserver(forName: Notification.Name("com.wijeti.videoWallpaperDidChange"),
+                               object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshData() }
+            },
+        ]
+    }
+
+    private func persist() {
+        try? store.save(layout)
+    }
+
+    private func notify() {
+        onStateChange?()
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+    }
+
+    private static func key(for screen: NSScreen) -> String {
+        if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+            return number.stringValue
+        }
+        return screen.localizedName
+    }
+
+    static func batteryLevel() -> Double? {
+        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef]
+        else { return nil }
+        for source in sources {
+            guard let description = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue()
+                as? [String: Any],
+                  let current = description[kIOPSCurrentCapacityKey] as? Int,
+                  let maximum = description[kIOPSMaxCapacityKey] as? Int, maximum > 0
+            else { continue }
+            return Double(current) / Double(maximum)
+        }
+        return nil
+    }
+}
+
+// MARK: - HUD
+
+/// The HUD canvas: one module per zone, anchored with the same margins the editor previews.
+struct OverlayHUDView: View {
+    @ObservedObject var controller: OverlayController
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.clear
+                ForEach(controller.layout.activeModules) { module in
+                    OverlayModuleView(module: module, data: controller.data)
+                        .padding(module.style.clampedMargin)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: Self.alignment(for: module.zone))
+                        .shadow(color: .black.opacity(module.style.clampedShadow),
+                                radius: module.style.clampedFontSize / 7, x: 0, y: 1)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    static func alignment(for zone: OverlayZone) -> Alignment {
+        switch zone {
+        case .topLeft: return .topLeading
+        case .topCenter: return .top
+        case .topRight: return .topTrailing
+        case .center: return .center
+        case .bottomLeft: return .bottomLeading
+        case .bottomCenter: return .bottom
+        case .bottomRight: return .bottomTrailing
+        }
+    }
+}
+
+/// One HUD line: clock, date, the scene's caption, weather, now playing, battery or free text.
+struct OverlayModuleView: View {
+    let module: OverlayModule
+    let data: OverlayHUDData
+
+    var body: some View {
+        Group {
+            switch module.kind {
+            case .clock:
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(Self.time(context.date))
+                }
+            case .date:
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    Text(Self.date(context.date))
+                }
+            case .location:
+                if let caption = data.locationCaption {
+                    Text(caption)
+                } else {
+                    Text("Set a scene to show its location")
+                }
+            case .weather:
+                Text(Self.weather(data))
+            case .nowPlaying:
+                Text(Self.nowPlaying(data))
+            case .battery:
+                Text(Self.battery(data))
+            case .customText:
+                Text(module.text)
+            }
+        }
+        .font(.system(size: module.style.clampedFontSize, weight: Self.weight(module.style.weight),
+                      design: .rounded))
+        .foregroundStyle(Self.color(module.style.colorHex))
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    static func time(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    static func date(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEEE, d MMMM"
+        return formatter.string(from: date)
+    }
+
+    static func weather(_ data: OverlayHUDData) -> String {
+        guard let temperature = data.temperatureCelsius else { return "—" }
+        let value = "\(Int(temperature.rounded()))°"
+        if let condition = data.condition, !condition.isEmpty { return "\(value) · \(condition)" }
+        if let city = data.city, !city.isEmpty { return "\(value) · \(city)" }
+        return value
+    }
+
+    static func nowPlaying(_ data: OverlayHUDData) -> String {
+        guard let title = data.trackTitle else { return "Nothing playing" }
+        let prefix = data.isPlaying ? "▶︎ " : "❚❚ "
+        if let artist = data.artist, !artist.isEmpty { return "\(prefix)\(title) — \(artist)" }
+        return prefix + title
+    }
+
+    static func battery(_ data: OverlayHUDData) -> String {
+        guard let level = data.batteryLevel else { return "—" }
+        return "\(Int((level * 100).rounded()))%"
+    }
+
+    static func weight(_ weight: OverlayFontWeight) -> Font.Weight {
+        switch weight {
+        case .light: return .light
+        case .regular: return .regular
+        case .medium: return .medium
+        case .semibold: return .semibold
+        case .bold: return .bold
+        }
+    }
+
+    static func color(_ hex: String) -> Color {
+        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("#") { value.removeFirst() }
+        guard value.count == 6, let number = UInt32(value, radix: 16) else { return .white }
+        return Color(red: Double((number >> 16) & 0xFF) / 255,
+                     green: Double((number >> 8) & 0xFF) / 255,
+                     blue: Double(number & 0xFF) / 255)
+    }
+}

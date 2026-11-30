@@ -50,6 +50,15 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
   all configurable, with a session **Play Anyway**.
 - **One engine at a time.** Turning live video on turns the still picture pack off, and the other
   way round; neither fights the other for the desktop.
+- **7-zone HUD.** A transparent overlay above the wallpaper and below your windows: Clock, Date,
+  the scene's Location caption, Weather, Now Playing, Battery and Custom Text, each anchored to
+  one of seven zones. Drag a module between zones and style font size/weight, colour, shadow and
+  margin in the inspector. It is off until you turn it on, and starts with just a clock.
+- **Menu-bar playback.** The status menu shows the current scene, Pause/Resume, Next Scene and a
+  playback-speed submenu, plus a live pause reason ("74% covered by windows", "Thermal
+  pressure", …).
+- **Global shortcuts.** `⌃⌥⌘Space` toggles pause, `⌃⌥⌘←` and `⌃⌥⌘→` change scene, from any app.
+  Registration conflicts are logged rather than silently swallowed.
 
 - **Widget Library (⌘L).** Grid or list, foldable category sidebar with a count per category,
   search across names and descriptions, an **All / On Desktop / Free to Add** filter, a live
@@ -103,10 +112,15 @@ widgets folder (`~/Library/Application Support/Wijeti/widgets`) yourself.
 | `⌘A` | Select all shown (Library) |
 | `⌘⌃S` | Fold / unfold the category sidebar |
 | `⌘Q` | Quit |
+| `⌃⌥⌘Space` | Pause / resume the live wallpaper (global) |
+| `⌃⌥⌘←` | Previous scene (global) |
+| `⌃⌥⌘→` | Next scene (global) |
 
 ## Build from source
 
-Requires macOS 15+, Xcode 16+ (`xcode-select --switch /Applications/Xcode.app`).
+Requires macOS 15+ (Sequoia), Xcode 16+ (`xcode-select --switch /Applications/Xcode.app`), and
+Swift 6 tooling for the package. The app is Universal; the scripts build one architecture at a
+time and `release.sh` builds both.
 
 ```sh
 git clone https://github.com/wakilibaraka/Wijeti.git && cd Wijeti

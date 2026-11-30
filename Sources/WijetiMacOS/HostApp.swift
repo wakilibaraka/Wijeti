@@ -34,6 +34,8 @@ public final class HostApp {
     /// Live video wallpapers. Its own settings file and its own desktop windows; enabling it
     /// turns the still-picture engine off, and vice versa.
     let videoWallpaper: VideoWallpaperController
+    /// The optional 7-zone HUD drawn above the wallpaper and below the desktop icons.
+    let overlay: OverlayController
 
     public private(set) var state = WidgetStateResponse(widgets: [:], settings: [:], screens: [])
     public private(set) var loginShell: Bool
@@ -87,6 +89,9 @@ public final class HostApp {
         videoWallpaper = VideoWallpaperController(
             store: DesktopVideoSettingsStore(url: settingsDirectory.appendingPathComponent("DesktopVideo.json"))
         )
+        overlay = OverlayController(
+            store: OverlayLayoutStore(url: settingsDirectory.appendingPathComponent("Overlay.json"))
+        )
 
         let serverResources = platform
         let launchFlags = flags
@@ -130,6 +135,7 @@ public final class HostApp {
         installStarterWidgetIfNeeded()
         wallpaper.start()
         videoWallpaper.start()
+        overlay.start()
         lockScreen.start()
         _ = supervisor.start()
     }
@@ -176,8 +182,41 @@ public final class HostApp {
     }
 
     @MainActor
+    // MARK: Wallpaper controls for the app module
+
+    // The video controller is main-actor isolated; HostApp is not, so each hop goes through
+    // `assumeIsolated` at the call site (every caller here is already on the main thread).
+    public var wallpaperSceneTitle: String? {
+        MainActor.assumeIsolated { videoWallpaper.currentTitle }
+    }
+    public var wallpaperIsPaused: Bool {
+        MainActor.assumeIsolated { videoWallpaper.isPaused }
+    }
+    public var wallpaperPauseSummary: String? {
+        MainActor.assumeIsolated {
+            guard videoWallpaper.settings.isEnabled, !videoWallpaper.isPaused else { return nil }
+            return videoWallpaper.lastReasons.first?.title
+        }
+    }
+    public var wallpaperPlaybackRate: Double {
+        MainActor.assumeIsolated { videoWallpaper.settings.clampedRate }
+    }
+    public func toggleWallpaperPause() {
+        MainActor.assumeIsolated { videoWallpaper.toggleManualPause() }
+    }
+    public func nextWallpaperVideo() {
+        MainActor.assumeIsolated { videoWallpaper.next() }
+    }
+    public func previousWallpaperVideo() {
+        MainActor.assumeIsolated { videoWallpaper.previous() }
+    }
+    public func setWallpaperPlaybackRate(_ rate: Double) {
+        MainActor.assumeIsolated { videoWallpaper.update { $0.playbackRate = rate } }
+    }
+
     public func stop() {
-        videoWallpaper.stop()
+        overlay.stop()
+        MainActor.assumeIsolated { videoWallpaper.stop() }
         pollTimer?.invalidate()
         pollTimer = nil
         socket.close()

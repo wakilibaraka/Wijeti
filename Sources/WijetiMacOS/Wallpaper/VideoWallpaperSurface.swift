@@ -18,6 +18,7 @@ final class VideoWallpaperSurface {
     private var rate: Double = 1
 
     /// A player/layer pair. Two of them alternate so a new video can fade in over the old one.
+    @MainActor
     private final class Slot {
         let view: NSView
         let player: AVQueuePlayer

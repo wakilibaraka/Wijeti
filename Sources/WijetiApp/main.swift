@@ -106,6 +106,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var uiCaptureStarted = false
     /// Kept for the life of the app: the dispatch sources only stay installed while it lives.
     private var terminationSignals: TerminationSignalHandler?
+    /// Global wallpaper shortcuts; nil until launch registers them.
+    private var hotKeys: GlobalHotKeyController?
 
     init(options: Options) {
         self.options = options
@@ -241,6 +243,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         host.start()
 
+        // ⌃⌥⌘Space / ← / → work even when Wijeti is not frontmost. Registration can fail when
+        // another app owns a combination; that is logged rather than treated as fatal, and the
+        // menu bar controls stay available.
+        let hotKeys = GlobalHotKeyController()
+        hotKeys.install(GlobalHotKeyController.defaultBindings(
+            togglePause: { [weak self] in self?.host.toggleWallpaperPause() },
+            previous: { [weak self] in self?.host.previousWallpaperVideo() },
+            next: { [weak self] in self?.host.nextWallpaperVideo() }
+        ))
+        self.hotKeys = hotKeys
+        if !hotKeys.conflicts.isEmpty {
+            NSLog("global hotkey conflicts: %@", hotKeys.conflicts.joined(separator: ", "))
+        }
+
         // First-launch onboarding, before anything else. It is the intro surface, so it
         // should be the first thing the user sees, and it clears itself on dismiss.
         onboarding.show()
@@ -319,6 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         snapshotWork?.cancel()
+        hotKeys?.uninstall()
         library.shutdown()
         host.stop()
         // Both servers were just asked to stop, but their SIGKILL escalation is on a timer and

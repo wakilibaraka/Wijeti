@@ -16,6 +16,10 @@ server/node_modules/
 # macOS
 .DS_Store
 
+# Downloaded wallpaper media (Application Support/…/VideoCache)
+VideoCache/
+*.ips
+
 # Release DMGs (regenerate on release via build-app.sh + hdiutil; exceeds GitHub 100 MB)
 *.dmg
 

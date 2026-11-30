@@ -13,6 +13,12 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     private var isMenuOpen = false
     /// The (id, hidden) list the submenu was last built from; rebuilt only when it changes.
     private var renderedWidgets: [String] = []
+    // Live wallpaper controls
+    private var videoTitleItem: NSMenuItem?
+    private var videoPauseItem: NSMenuItem?
+    private var videoNextItem: NSMenuItem?
+    private var videoSpeedItem: NSMenuItem?
+    private var videoReasonItem: NSMenuItem?
 
     public var onShowPreferences: (() -> Void)?
     public var onOpenLibrary: (() -> Void)?
@@ -97,6 +103,37 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         menu.addItem(activeWidgets)
         activeWidgetsMenuItem = activeWidgets
 
+        // Live wallpaper: the scene, one pause control, next, speed, and why it is paused.
+        // A submenu keeps five rarely-used items out of the main list until they are relevant.
+        menu.addItem(.separator())
+        let videoTitle = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        videoTitle.isEnabled = false
+        menu.addItem(videoTitle)
+        videoTitleItem = videoTitle
+        let videoPause = makeMenuItem("Pause Wallpaper", #selector(toggleVideoPause))
+        menu.addItem(videoPause)
+        videoPauseItem = videoPause
+        let videoNext = makeMenuItem("Next Scene", #selector(nextVideoScene))
+        menu.addItem(videoNext)
+        videoNextItem = videoNext
+        let videoSpeed = NSMenuItem(title: "Playback Speed", action: nil, keyEquivalent: "")
+        let speedMenu = NSMenu()
+        for rate in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0] {
+            let item = NSMenuItem(title: rate == 1 ? "Normal (1×)" : "\(rate)×",
+                                  action: #selector(setVideoRate(_:)), keyEquivalent: "")
+            item.tag = Int(rate * 100)
+            item.target = self
+            speedMenu.addItem(item)
+        }
+        videoSpeed.submenu = speedMenu
+        menu.addItem(videoSpeed)
+        videoSpeedItem = videoSpeed
+        let reason = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        reason.isEnabled = false
+        reason.isHidden = true
+        menu.addItem(reason)
+        videoReasonItem = reason
+
         menu.addItem(.separator())
         // Deliberately no key equivalents: the status menu is only open after a click, so
         // they would fire nowhere useful, and Cmd-A / Cmd-H belong to Select All and Hide.
@@ -126,6 +163,10 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         host.onStatus = { [weak self] message in
             self?.showTransient(message)
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(videoStateChanged),
+            name: Notification.Name("com.wijeti.videoWallpaperDidChange"), object: nil
+        )
         // `host.onStateChange` is deliberately NOT set here. It is a single callback, so
         // claiming it from the menu would silently displace whoever set it first — which is
         // the app delegate, whose handler owns the first-state behaviour (opening a window
@@ -161,6 +202,74 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         statusMenuItem?.attributedTitle = line
         statusItem?.button?.toolTip = "Wijeti — \(health.label)"
         refreshActiveWidgets()
+        refreshVideoMenu()
+    }
+
+    // MARK: Live wallpaper
+
+    private var video: VideoWallpaperController { host.videoWallpaper }
+
+    @objc private func videoStateChanged() {
+        refreshVideoMenu()
+    }
+
+    private func refreshVideoMenu() {
+        MainActor.assumeIsolated { refreshVideoMenuOnMain() }
+    }
+
+    @MainActor private func refreshVideoMenuOnMain() {
+        guard let title = videoTitleItem else { return }
+        title.title = video.settings.isEnabled
+            ? (video.currentTitle ?? "Live wallpaper")
+            : "Live wallpaper is off"
+        title.image = NSImage(systemSymbolName: "sparkles.tv", accessibilityDescription: nil)
+        videoPauseItem?.title = video.isPaused ? "Resume Wallpaper" : "Pause Wallpaper"
+        videoPauseItem?.isEnabled = video.settings.isEnabled
+        videoNextItem?.isEnabled = video.settings.isEnabled && video.playlistCount > 1
+        videoSpeedItem?.isEnabled = video.settings.isEnabled
+        videoSpeedItem?.submenu?.items.forEach { item in
+            item.state = abs(video.settings.clampedRate - Double(item.tag) / 100) < 0.01 ? .on : .off
+        }
+
+        let reason: String?
+        if !video.settings.isEnabled {
+            reason = nil
+        } else if video.isPaused {
+            reason = "Paused: you paused it"
+        } else if let first = video.lastReasons.first {
+            if first == .hidden {
+                let percent = Int((video.conditions.coverage * 100).rounded())
+                reason = "Paused: \(percent)% covered by windows"
+            } else {
+                reason = "Paused: \(first.title)"
+            }
+        } else {
+            reason = nil
+        }
+        videoReasonItem?.title = reason ?? ""
+        videoReasonItem?.isHidden = reason == nil
+    }
+
+    @objc private func toggleVideoPause() {
+        MainActor.assumeIsolated {
+            video.toggleManualPause()
+            refreshVideoMenuOnMain()
+        }
+    }
+
+    @objc private func nextVideoScene() {
+        MainActor.assumeIsolated {
+            video.next()
+            refreshVideoMenuOnMain()
+        }
+    }
+
+    @objc private func setVideoRate(_ sender: NSMenuItem) {
+        let rate = Double(sender.tag) / 100
+        MainActor.assumeIsolated {
+            video.update { $0.playbackRate = rate }
+            refreshVideoMenuOnMain()
+        }
     }
 
     /// Shows a short-lived message under the health line, then clears it. Kept apart from the
