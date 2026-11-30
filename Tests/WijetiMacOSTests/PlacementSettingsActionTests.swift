@@ -27,8 +27,7 @@ final class PlacementSettingsActionTests: XCTestCase {
         )
     }
 
-    private var suiteName = ""
-    private var defaults: UserDefaults!
+    private var defaults: ScratchDefaults!
     private var host: HostApp!
     private var model: PreferencesModel!
     private let toasts = ToastSink()
@@ -39,10 +38,31 @@ final class PlacementSettingsActionTests: XCTestCase {
         var lines: [String] = []
     }
 
+    /// A scratch `UserDefaults` that keeps its values in memory.
+    ///
+    /// It is a real `UserDefaults`, so production's `save(defaults:)`/`load(defaults:)` calls run
+    /// exactly as they do against `.standard`, but a suite-backed one would leave its plist husk in
+    /// the user's Preferences folder, and a test run must not mark the machine it runs on.
+    final class ScratchDefaults: UserDefaults {
+        private var storage: [String: Any] = [:]
+
+        /// What a relaunch gets: a brand-new defaults object holding the values written so far.
+        func relaunched() -> ScratchDefaults {
+            let copy = ScratchDefaults()
+            copy.storage = storage
+            return copy
+        }
+
+        override func object(forKey defaultName: String) -> Any? { storage[defaultName] }
+        override func set(_ value: Any?, forKey defaultName: String) { storage[defaultName] = value }
+        override func removeObject(forKey defaultName: String) { storage.removeValue(forKey: defaultName) }
+        override func string(forKey defaultName: String) -> String? { storage[defaultName] as? String }
+        override func bool(forKey defaultName: String) -> Bool { storage[defaultName] as? Bool ?? false }
+        override func dictionaryRepresentation() -> [String: Any] { storage }
+    }
+
     override func setUpWithError() throws {
-        suiteName = "com.wijeti.placement.actions.\(UUID().uuidString)"
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults = ScratchDefaults()
         scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("wijeti-placement-actions-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -54,7 +74,6 @@ final class PlacementSettingsActionTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: scratch)
     }
 
@@ -260,9 +279,8 @@ final class PlacementSettingsActionTests: XCTestCase {
         model.setOverlapPolicy(.stack)
         XCTAssertEqual(toasts.lines.count, 2, "one warning per switch-on")
 
-        // A restart reads the persisted suite from a brand-new object, as a relaunch would.
-        defaults.synchronize()
-        let relaunchedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        // A restart reads the persisted values from a brand-new defaults object.
+        let relaunchedDefaults = defaults.relaunched()
         let relaunched = PreferencesModel(
             host: Self.makeHost(scratch: scratch),
             defaults: relaunchedDefaults,
