@@ -10,6 +10,11 @@ public struct DesktopVideoSettings: Codable, Equatable, Sendable {
         case cut, crossfade
     }
 
+    /// Play the remote URL, or prefer a downloaded copy when one exists.
+    public enum PlaybackSource: String, Codable, CaseIterable, Sendable {
+        case stream, cache
+    }
+
     public var isEnabled: Bool
     /// Where the user's own `.mp4`/`.mov` files live.
     public var videosFolder: String?
@@ -28,6 +33,12 @@ public struct DesktopVideoSettings: Codable, Equatable, Sendable {
     /// Advance the item even while playback is paused by a guard.
     public var advanceWhilePaused: Bool
     public var guards: PlaybackGuards
+    /// Stream from the CDN, or use locally cached files when available.
+    public var playbackSource: PlaybackSource
+    /// Disk budget for downloaded scenes.
+    public var cacheQuotaBytes: Int64
+    /// User-added mp4/HLS streams, played after the catalogue's scenes.
+    public var feeds: [LiveFeed]
 
     public static let `default` = DesktopVideoSettings(
         isEnabled: false,
@@ -42,7 +53,10 @@ public struct DesktopVideoSettings: Codable, Equatable, Sendable {
         autoAdvance: false,
         autoAdvanceInterval: 120,
         advanceWhilePaused: true,
-        guards: PlaybackGuards()
+        guards: PlaybackGuards(),
+        playbackSource: .stream,
+        cacheQuotaBytes: VideoCacheManager.defaultQuotaBytes,
+        feeds: []
     )
 
     public init(
@@ -58,7 +72,10 @@ public struct DesktopVideoSettings: Codable, Equatable, Sendable {
         autoAdvance: Bool,
         autoAdvanceInterval: Double,
         advanceWhilePaused: Bool,
-        guards: PlaybackGuards
+        guards: PlaybackGuards,
+        playbackSource: PlaybackSource = .stream,
+        cacheQuotaBytes: Int64 = VideoCacheManager.defaultQuotaBytes,
+        feeds: [LiveFeed] = []
     ) {
         self.isEnabled = isEnabled
         self.videosFolder = videosFolder
@@ -73,6 +90,9 @@ public struct DesktopVideoSettings: Codable, Equatable, Sendable {
         self.autoAdvanceInterval = autoAdvanceInterval
         self.advanceWhilePaused = advanceWhilePaused
         self.guards = guards
+        self.playbackSource = playbackSource
+        self.cacheQuotaBytes = cacheQuotaBytes
+        self.feeds = feeds
     }
 
     /// Every field defaults, so a file from an older build still loads and an unknown
@@ -93,6 +113,15 @@ public struct DesktopVideoSettings: Codable, Equatable, Sendable {
         autoAdvanceInterval = try container.decodeIfPresent(Double.self, forKey: .autoAdvanceInterval) ?? fallback.autoAdvanceInterval
         advanceWhilePaused = try container.decodeIfPresent(Bool.self, forKey: .advanceWhilePaused) ?? true
         guards = try container.decodeIfPresent(PlaybackGuards.self, forKey: .guards) ?? PlaybackGuards()
+        playbackSource = try container.decodeIfPresent(PlaybackSource.self, forKey: .playbackSource) ?? .stream
+        cacheQuotaBytes = try container.decodeIfPresent(Int64.self, forKey: .cacheQuotaBytes)
+            ?? VideoCacheManager.defaultQuotaBytes
+        feeds = try container.decodeIfPresent([LiveFeed].self, forKey: .feeds) ?? []
+    }
+
+    /// Clamped to a sane disk budget: zero would make every cache attempt evict itself.
+    public var clampedCacheQuota: Int64 {
+        min(max(cacheQuotaBytes, 1_024 * 1_024 * 1_024), 200 * 1_024 * 1_024 * 1_024)
     }
 
     /// Clamped on the way in and out: a rate of 0 would freeze the picture and 5× looks broken.

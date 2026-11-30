@@ -34,6 +34,8 @@ public final class HostApp {
     /// Live video wallpapers. Its own settings file and its own desktop windows; enabling it
     /// turns the still-picture engine off, and vice versa.
     let videoWallpaper: VideoWallpaperController
+    /// On-disk cache for downloaded aerial scenes, shared with the catalogue UI.
+    let videoCache: VideoCacheManager
     /// The optional 7-zone HUD drawn above the wallpaper and below the desktop icons.
     let overlay: OverlayController
 
@@ -86,9 +88,15 @@ public final class HostApp {
             bridge: bridge,
             settingsURL: settingsDirectory.appendingPathComponent("LockScreen.json")
         )
-        videoWallpaper = VideoWallpaperController(
-            store: DesktopVideoSettingsStore(url: settingsDirectory.appendingPathComponent("DesktopVideo.json"))
+        let videoStore = DesktopVideoSettingsStore(
+            url: settingsDirectory.appendingPathComponent("DesktopVideo.json")
         )
+        let cache = VideoCacheManager(
+            directory: settingsDirectory.appendingPathComponent("VideoCache", isDirectory: true),
+            quotaBytes: videoStore.load().clampedCacheQuota
+        )
+        videoCache = cache
+        videoWallpaper = VideoWallpaperController(store: videoStore, cache: cache)
         overlay = OverlayController(
             store: OverlayLayoutStore(url: settingsDirectory.appendingPathComponent("Overlay.json"))
         )

@@ -228,3 +228,92 @@ final class OverlayLayoutTests: XCTestCase {
         XCTAssertEqual(store.load().modules, [])
     }
 }
+
+
+// MARK: - Catalogue filters
+
+final class AerialCatalogFilterTests: XCTestCase {
+    private func video(_ id: String, phase: WallpaperPhase? = nil, scene: String? = nil,
+                       pack: String? = nil) -> WallpaperVideo {
+        WallpaperVideo(id: id, title: id, timeOfDay: phase, scene: scene, pack: pack,
+                       url: URL(string: "https://example.com/\(id).mov")!, source: .aerial)
+    }
+
+    private var videos: [WallpaperVideo] {
+        [video("a", phase: .night, scene: "city", pack: "Aerial"),
+         video("b", phase: .day, scene: "coast", pack: "Aerial"),
+         video("c", phase: .night, scene: "coast", pack: "Extra"),
+         video("d", phase: .day, scene: "space", pack: "Extra")]
+    }
+
+    func testEachDimensionFiltersIndependently() {
+        XCTAssertEqual(AerialCatalogFilter(phase: .night).apply(to: videos).map(\.id), ["a", "c"])
+        XCTAssertEqual(AerialCatalogFilter(scene: "coast").apply(to: videos).map(\.id), ["b", "c"])
+        XCTAssertEqual(AerialCatalogFilter(pack: "Extra").apply(to: videos).map(\.id), ["c", "d"])
+    }
+
+    func testDimensionsCombine() {
+        let filter = AerialCatalogFilter(phase: .night, scene: "coast", pack: "Extra")
+        XCTAssertEqual(filter.apply(to: videos).map(\.id), ["c"])
+    }
+
+    func testCachedOnlyUsesTheInjectedPredicate() {
+        let cached: Set<String> = ["b", "d"]
+        let filter = AerialCatalogFilter(cachedOnly: true)
+        XCTAssertEqual(filter.apply(to: videos, isCached: { cached.contains($0.id) }).map(\.id), ["b", "d"])
+        XCTAssertTrue(filter.isActive)
+        XCTAssertFalse(AerialCatalogFilter().isActive)
+    }
+
+    func testFacetsAreUniqueAndSorted() {
+        XCTAssertEqual(AerialCatalogFilter.scenes(in: videos), ["city", "coast", "space"])
+        XCTAssertEqual(AerialCatalogFilter.packs(in: videos), ["Aerial", "Extra"])
+        XCTAssertEqual(AerialCatalogFilter.phases(in: videos), [.day, .night])
+    }
+}
+
+// MARK: - Cache removal and settings
+
+final class VideoCacheRemovalTests: XCTestCase {
+    func testRemoveDeletesOnlyTheNamedEntry() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = VideoCacheManager(directory: directory, quotaBytes: 10_000, downloader: FakeDownloader())
+        let a = try XCTUnwrap(URL(string: "https://example.com/a.mov"))
+        let b = try XCTUnwrap(URL(string: "https://example.com/b.mov"))
+        _ = try await manager.cache(a)
+        _ = try await manager.cache(b)
+        XCTAssertTrue(manager.remove(a))
+        XCTAssertFalse(manager.isCached(a))
+        XCTAssertTrue(manager.isCached(b))
+        XCTAssertFalse(manager.remove(a), "removing a missing entry reports no deletion")
+    }
+}
+
+final class DesktopVideoSettingsCacheTests: XCTestCase {
+    func testOlderSettingsGetStreamingDefaults() throws {
+        let json = #"{"isEnabled":true,"playlist":[]}"#
+        let settings = try JSONDecoder().decode(DesktopVideoSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(settings.playbackSource, .stream)
+        XCTAssertEqual(settings.cacheQuotaBytes, VideoCacheManager.defaultQuotaBytes)
+        XCTAssertTrue(settings.feeds.isEmpty)
+        XCTAssertEqual(settings.clampedCacheQuota, VideoCacheManager.defaultQuotaBytes)
+    }
+
+    func testFeedsAndCacheChoiceRoundTrip() throws {
+        var settings = DesktopVideoSettings.default
+        settings.playbackSource = .cache
+        settings.cacheQuotaBytes = 20 * 1_024 * 1_024 * 1_024
+        settings.feeds = [LiveFeed(title: "Lobby", url: URL(string: "https://e.com/lobby.m3u8")!)]
+        let decoded = try JSONDecoder().decode(DesktopVideoSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded.playbackSource, .cache)
+        XCTAssertEqual(decoded.cacheQuotaBytes, 20 * 1_024 * 1_024 * 1_024)
+        XCTAssertEqual(decoded.feeds, settings.feeds)
+    }
+
+    func testQuotaIsClampedAwayFromZero() {
+        var settings = DesktopVideoSettings.default
+        settings.cacheQuotaBytes = 0
+        XCTAssertGreaterThanOrEqual(settings.clampedCacheQuota, 1_024 * 1_024 * 1_024)
+    }
+}

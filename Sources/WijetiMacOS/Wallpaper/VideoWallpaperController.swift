@@ -46,8 +46,13 @@ final class VideoWallpaperController {
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
-    init(store: DesktopVideoSettingsStore) {
+    /// The download cache. Optional so the controller stays constructible in contexts (and
+    /// tests) that never download anything.
+    private let cache: VideoCacheManager?
+
+    init(store: DesktopVideoSettingsStore, cache: VideoCacheManager? = nil) {
         self.store = store
+        self.cache = cache
         settings = store.load()
         overrideActive = UserDefaults.standard.bool(forKey: Self.overrideKey)
     }
@@ -114,6 +119,21 @@ final class VideoWallpaperController {
             let folder = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
             let known = Set(items.map(\.url))
             items += LocalVideoLibrary.videos(in: folder).filter { !known.contains($0.url) }
+        }
+        // Only mp4/HLS feeds can be played by AVPlayer; RTSP and YouTube need an external tool
+        // and are kept in settings for reference instead of breaking the playlist.
+        let knownFeeds = Set(items.map(\.url))
+        items += settings.feeds
+            .filter { !$0.kind.needsExternalTool }
+            .map(\.video)
+            .filter { !knownFeeds.contains($0.url) }
+        if settings.playbackSource == .cache, let cache {
+            items = items.map { video in
+                guard !video.isLive else { return video }
+                var copy = video
+                copy.url = cache.playbackURL(for: video.url)
+                return copy
+            }
         }
         return items
     }

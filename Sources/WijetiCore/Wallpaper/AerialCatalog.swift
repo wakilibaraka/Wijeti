@@ -20,6 +20,8 @@ public struct WallpaperVideo: Codable, Equatable, Identifiable, Sendable {
     public var timeOfDay: WallpaperPhase?
     /// Aerial's scene tag (city, coast, space, …), shown as the category.
     public var scene: String?
+    /// The manifest/pack the scene came from, so several packs can be filtered apart.
+    public var pack: String?
     public var url: URL
     public var source: Source
     /// Seconds per item; `nil` uses the playlist's own interval.
@@ -33,6 +35,7 @@ public struct WallpaperVideo: Codable, Equatable, Identifiable, Sendable {
         caption: String? = nil,
         timeOfDay: WallpaperPhase? = nil,
         scene: String? = nil,
+        pack: String? = nil,
         url: URL,
         source: Source,
         duration: TimeInterval? = nil,
@@ -43,6 +46,7 @@ public struct WallpaperVideo: Codable, Equatable, Identifiable, Sendable {
         self.caption = caption
         self.timeOfDay = timeOfDay
         self.scene = scene
+        self.pack = pack
         self.url = url
         self.source = source
         self.duration = duration
@@ -52,6 +56,51 @@ public struct WallpaperVideo: Codable, Equatable, Identifiable, Sendable {
     /// True for streams that never end, so the engine does not loop or auto-advance them.
     public var isLive: Bool {
         source == .live || url.pathExtension.lowercased() == "m3u8"
+    }
+}
+
+/// The catalogue browser's filters, kept in Core so the grid's behaviour is tested rather than
+/// living only inside a SwiftUI view.
+public struct AerialCatalogFilter: Equatable, Sendable {
+    public var phase: WallpaperPhase?
+    public var scene: String?
+    public var pack: String?
+    public var cachedOnly: Bool
+
+    public init(phase: WallpaperPhase? = nil, scene: String? = nil, pack: String? = nil,
+                cachedOnly: Bool = false) {
+        self.phase = phase
+        self.scene = scene
+        self.pack = pack
+        self.cachedOnly = cachedOnly
+    }
+
+    public var isActive: Bool {
+        phase != nil || scene != nil || pack != nil || cachedOnly
+    }
+
+    public func apply(to videos: [WallpaperVideo],
+                      isCached: (WallpaperVideo) -> Bool = { _ in false }) -> [WallpaperVideo] {
+        videos.filter { video in
+            if let phase, video.timeOfDay != phase { return false }
+            if let scene, video.scene != scene { return false }
+            if let pack, video.pack != pack { return false }
+            if cachedOnly, !isCached(video) { return false }
+            return true
+        }
+    }
+
+    public static func scenes(in videos: [WallpaperVideo]) -> [String] {
+        Set(videos.compactMap(\.scene).filter { !$0.isEmpty }).sorted()
+    }
+
+    public static func packs(in videos: [WallpaperVideo]) -> [String] {
+        Set(videos.compactMap(\.pack).filter { !$0.isEmpty }).sorted()
+    }
+
+    public static func phases(in videos: [WallpaperVideo]) -> [WallpaperPhase] {
+        let present = Set(videos.compactMap(\.timeOfDay))
+        return WallpaperPhase.allCases.filter { present.contains($0) }
     }
 }
 

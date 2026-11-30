@@ -29,6 +29,16 @@ public enum WallpaperPhase: String, Codable, CaseIterable, Sendable {
     case golden
     case dusk
     case night
+
+    public var title: String {
+        switch self {
+        case .dawn: return "Dawn"
+        case .day: return "Day"
+        case .golden: return "Golden hour"
+        case .dusk: return "Dusk"
+        case .night: return "Night"
+        }
+    }
 }
 
 public enum WeatherCondition: String, Codable, CaseIterable, Sendable {

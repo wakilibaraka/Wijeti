@@ -50,6 +50,13 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
   all configurable, with a session **Play Anyway**.
 - **One engine at a time.** Turning live video on turns the still picture pack off, and the other
   way round; neither fights the other for the desktop.
+- **Catalogue, cache and live feeds.** Imported Aerial packs get a filterable grid (time of day,
+  scene, pack, cached only) with licence notices, per-scene **Cache** buttons and progress, a
+  stream-vs-cache playback choice, a 1–100 GB LRU quota, cached-size readout and **Clear Cache**.
+  The **Live Feeds** tab accepts direct HTTPS `.mp4` and HLS `.m3u8` URLs with an optional
+  play-for duration, and detects `ffmpeg`/`yt-dlp` for RTSP and YouTube Live with copyable
+  install commands. RTSP and YouTube feeds are stored but not played in this build: they need
+  external piping, not just detection.
 - **7-zone HUD.** A transparent overlay above the wallpaper and below your windows: Clock, Date,
   the scene's Location caption, Weather, Now Playing, Battery and Custom Text, each anchored to
   one of seven zones. Drag a module between zones and style font size/weight, colour, shadow and

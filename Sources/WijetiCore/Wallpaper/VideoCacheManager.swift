@@ -179,6 +179,16 @@ public final class VideoCacheManager {
     }
 
     /// Deletes every cached file and returns how many bytes were freed.
+    /// Removes one cached video. Returns whether a file was deleted.
+    @discardableResult
+    public func remove(_ url: URL) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let path = localURL(for: url)
+        guard fileManager.fileExists(atPath: path.path) else { return false }
+        try? fileManager.removeItem(at: path)
+        return true
+    }
+
     @discardableResult
     public func clear() -> Int64 {
         lock.lock(); defer { lock.unlock() }
