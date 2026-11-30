@@ -95,9 +95,21 @@ public final class PreferencesModel: ObservableObject {
 
 
     private let host: HostApp
+    /// Where the placement policies are read and written. Injected so the toggle actions can be
+    /// driven against a scratch suite instead of the user's real preferences.
+    private let defaults: UserDefaults
+    /// Where a forcing change is announced. Defaults to the floating warning toast; a test can
+    /// pass its own sink and count what the switch said.
+    private let warn: (String) -> Void
 
-    public init(host: HostApp) {
+    public init(
+        host: HostApp,
+        defaults: UserDefaults = .standard,
+        warn: @escaping (String) -> Void = { WarningToastPresenter.show($0) }
+    ) {
         self.host = host
+        self.defaults = defaults
+        self.warn = warn
         self.loginShell = host.loginShell
         self.widgetDirectory = host.widgetDirectoryURL.path
         reload()
@@ -111,7 +123,7 @@ public final class PreferencesModel: ObservableObject {
         loginShell = host.loginShell
         launchAtLogin = LoginItem.isEnabled
         developerMode = DeveloperMode.isEnabled
-        let placement = WidgetPlacementPreferences.load()
+        let placement = WidgetPlacementPreferences.load(defaults: defaults)
         dockClearance = placement.dockClearance
         overlapPolicy = placement.overlap
         if let port = host.port {
@@ -136,13 +148,13 @@ public final class PreferencesModel: ObservableObject {
     public func setDockClearance(_ value: DockClearance) {
         guard value != dockClearance else { return }
         dockClearance = value
-        var placement = WidgetPlacementPreferences.load()
+        var placement = WidgetPlacementPreferences.load(defaults: defaults)
         placement.dockClearance = value
-        placement.save()
+        placement.save(defaults: defaults)
         host.coordinator.refresh()
         if value == .allowUnderDock {
             status = "Widgets may now sit behind the KatiKati dock."
-            WarningToastPresenter.show(
+            warn(
                 "Widgets can now sit under the KatiKati dock. Turn \u{201c}Keep clear of the Dock\u{201d} back on to lift them clear."
             )
         } else {
@@ -154,13 +166,13 @@ public final class PreferencesModel: ObservableObject {
     public func setOverlapPolicy(_ value: WidgetOverlap) {
         guard value != overlapPolicy else { return }
         overlapPolicy = value
-        var placement = WidgetPlacementPreferences.load()
+        var placement = WidgetPlacementPreferences.load(defaults: defaults)
         placement.overlap = value
-        placement.save()
+        placement.save(defaults: defaults)
         host.coordinator.refresh()
         if value == .stack {
             status = "Widgets may now overlap each other."
-            WarningToastPresenter.show(
+            warn(
                 "Widgets can now stack on top of each other. Turn \u{201c}Spread out\u{201d} back on to separate them."
             )
         } else {

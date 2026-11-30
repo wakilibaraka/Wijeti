@@ -31,6 +31,9 @@ let package = Package(
             dependencies: ["WijetiCore", "WijetiMacOS"]
         ),
         .testTarget(name: "WijetiCoreTests", dependencies: ["WijetiCore"]),
+        // The settings window's own model is where the placement switches live, so the forced
+        // modes are driven through the handler the picker calls rather than a stand-in.
+        .testTarget(name: "WijetiMacOSTests", dependencies: ["WijetiCore", "WijetiMacOS"]),
         .executableTarget(
             name: "SnapGen",
             dependencies: ["WijetiCore", "WijetiMacOS"]
