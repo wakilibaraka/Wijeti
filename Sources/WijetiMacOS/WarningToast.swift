@@ -1,0 +1,94 @@
+import AppKit
+
+/// A short warning that floats over the desktop without taking focus.
+///
+/// Settings can force a placement that the app would not choose for you — widgets behind the
+/// dock, or widgets stacking on each other. Saying so only in the pane is easy to miss, so the
+/// forcing change also raises this. The panel never becomes key, joins every Space, and stays
+/// clear of the menu bar and the dock it is warning about.
+@MainActor
+public final class WarningToastPresenter {
+    public static let shared = WarningToastPresenter()
+
+    private var panel: NSPanel?
+    private var dismiss: DispatchWorkItem?
+
+    /// Callable from any context: the presenter itself is main-actor bound.
+    public nonisolated static func show(
+        _ message: String,
+        symbol: String = "exclamationmark.triangle.fill",
+        seconds: TimeInterval = 4
+    ) {
+        Task { @MainActor in
+            shared.present(message, symbol: symbol, seconds: seconds)
+        }
+    }
+
+    private func present(_ message: String, symbol: String, seconds: TimeInterval) {
+        dismiss?.cancel()
+        panel?.orderOut(nil)
+        panel = nil
+
+        let text = NSTextField(wrappingLabelWithString: message)
+        text.font = .systemFont(ofSize: 12, weight: .medium)
+        text.textColor = .labelColor
+        text.preferredMaxLayoutWidth = 320
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        icon.contentTintColor = .systemOrange
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+
+        let stack = NSStackView(views: [icon, text])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 16)
+
+        let size = stack.fittingSize
+        let frame = NSRect(origin: .zero, size: size)
+        let panel = NSPanel(
+            contentRect: frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+
+        let backdrop = NSVisualEffectView(frame: frame)
+        backdrop.material = .hudWindow
+        backdrop.blendingMode = .behindWindow
+        backdrop.state = .active
+        backdrop.wantsLayer = true
+        backdrop.layer?.cornerRadius = 12
+        backdrop.layer?.masksToBounds = true
+        backdrop.layer?.borderWidth = 1
+        backdrop.layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.35).cgColor
+        stack.frame = frame
+        backdrop.addSubview(stack)
+        panel.contentView = backdrop
+
+        if let screen = NSScreen.main {
+            let visible = screen.visibleFrame
+            panel.setFrameOrigin(NSPoint(
+                x: visible.midX - size.width / 2,
+                y: visible.minY + 24
+            ))
+        }
+        panel.orderFrontRegardless()
+        self.panel = panel
+
+        let work = DispatchWorkItem { [weak self] in
+            self?.panel?.orderOut(nil)
+            self?.panel = nil
+        }
+        dismiss = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+}

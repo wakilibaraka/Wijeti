@@ -36,10 +36,13 @@ public final class ScreenCoordinator {
 
     private let argvPath: String
     private let openExternal: (URL) -> Void
+    private let bridge = BridgeHost()
+    private let defaults: UserDefaults
     private var windows: [String: WidgetWindow] = [:]
     private var lastPort: Int?
-    /// Signature of the last applied screen layout, so a state poll that changes nothing can
-    /// be ignored. See `apply(port:)`.
+    /// Signature of the last applied *work areas* (not raw screen frames), so a state poll that
+    /// changes nothing can be ignored — and so a dock that moves or a policy that flips is a
+    /// change even though the display geometry stayed put. See `apply(port:)`.
     private var lastLayout: [CGRect] = []
     private var lastPortApplied: Int?
     /// The last state poll, so a layer can be re-planned when the widget set changes.
@@ -47,10 +50,18 @@ public final class ScreenCoordinator {
     /// One native canvas per screen/layer that is drawn natively, keyed like `windows`.
     private var nativeCanvases: [String: (window: DesktopWindow, controller: NativeWidgetCanvasController)] = [:]
     private var screenObserver: NSObjectProtocol?
+    /// Both placement policies, re-read on every pass so a Settings change lands within a second.
+    private var placement = WidgetPlacementPreferences()
+    /// KatiKati's published dock geometry — the half of the work area Wijeti cannot measure itself.
+    private var dockBands: [DockBand] = []
+    private var lastNativePolicy = ""
+    private var lastPublishedWidgets = ""
 
-    public init(argvPath: String, openExternal: @escaping (URL) -> Void) {
+    public init(argvPath: String, openExternal: @escaping (URL) -> Void,
+                defaults: UserDefaults = .standard) {
         self.argvPath = argvPath
         self.openExternal = openExternal
+        self.defaults = defaults
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -74,6 +85,49 @@ public final class ScreenCoordinator {
         MainActor.assumeIsolated { applyNative(state: state) }
     }
 
+    // MARK: - Work area
+
+    /// Reads the policy and the dock bands from their owners: UserDefaults and the bridge file.
+    private func reloadPlacementInputs() {
+        placement = WidgetPlacementPreferences.load(defaults: defaults)
+        dockBands = bridge.katiKatiState?.dockBands ?? []
+    }
+
+    /// The part of the display widgets may use: `visibleFrame` (the system Dock already removed)
+    /// with KatiKati's dock band trimmed off by the rule both apps share.
+    private func workArea(for screen: NSScreen) -> CGRect {
+        WidgetWorkArea.area(
+            screen: screen.frame,
+            visible: screen.visibleFrame,
+            bands: dockBands,
+            clearance: placement.dockClearance
+        )
+    }
+
+    /// Vertical and horizontal points a dock band took out of the work area, for the log line.
+    private func dockReserve(for screen: NSScreen) -> (vertical: Double, horizontal: Double) {
+        let area = workArea(for: screen)
+        return (
+            max(0, screen.visibleFrame.height - area.height),
+            max(0, screen.visibleFrame.width - area.width)
+        )
+    }
+
+    private var dockBandsSignature: String {
+        dockBands.map { band in
+            "\(band.displayUUID):\(band.rect.x),\(band.rect.y),\(band.rect.width),"
+                + "\(band.rect.height),\(band.autoHide)"
+        }.joined(separator: ";")
+    }
+
+    /// Per screen: each display can sit next to a different dock, or none at all.
+    private func geometrySummary(for screen: NSScreen) -> String {
+        let reserve = dockReserve(for: screen)
+        return "dockReserve=\(Int(reserve.vertical + reserve.horizontal))pt "
+            + "policy=\(placement.dockClearance.rawValue) overlap=\(placement.overlap.rawValue) "
+            + "bands=\(dockBands.count)"
+    }
+
     /// Decides who owns each screen/layer this second.
     ///
     /// A layer whose widgets all have a native renderer is drawn by `NativeWidgetCanvasController`
@@ -84,6 +138,9 @@ public final class ScreenCoordinator {
         let screens = NSScreen.screens
         var wanted: [String: (window: DesktopWindow, controller: NativeWidgetCanvasController)] = [:]
         var webOwned: Set<String> = []
+        let policySignature = "\(placement.dockClearance.rawValue)|\(placement.overlap.rawValue)|\(dockBandsSignature)"
+        let policyChanged = policySignature != lastNativePolicy
+        lastNativePolicy = policySignature
 
         for (index, screen) in screens.enumerated() {
             let screenID = index + 1
@@ -99,23 +156,39 @@ public final class ScreenCoordinator {
                 switch plan {
                 case .native(let kinds):
                     webOwned.insert(key)
+                    let area = workArea(for: screen)
+                    let canvas = NativeWidgetSize(width: Double(area.width), height: Double(area.height))
                     if let existing = nativeCanvases[key] {
-                        if existing.controller.kinds != kinds {
-                            existing.controller.present(kinds)
+                        let moved = existing.window.frame != area
+                        if moved {
+                            existing.window.setFrame(area, display: true)
+                            existing.controller.view.frame = CGRect(origin: .zero, size: area.size)
+                        }
+                        if moved || existing.controller.kinds != kinds || policyChanged {
+                            existing.controller.present(
+                                kinds, canvas: canvas, overlap: placement.overlap
+                            )
+                            NSLog("native: relaid layer %@ work=%dx%d window=%dx%d %@", key,
+                                  Int(area.width), Int(area.height),
+                                  Int(existing.window.frame.width), Int(existing.window.frame.height),
+                                  geometrySummary(for: screen))
                         }
                         wanted[key] = existing
                         continue
                     }
-                    let window = DesktopWindow(frame: screen.frame)
+                    let window = DesktopWindow(frame: area)
                     window.apply(type: layer.windowType)
                     let controller = NativeWidgetCanvasController()
                     controller.view.autoresizingMask = [.width, .height]
-                    controller.view.frame = screen.frame
-                    controller.present(kinds)
+                    controller.view.frame = CGRect(origin: .zero, size: area.size)
+                    controller.present(kinds, canvas: canvas, overlap: placement.overlap)
                     window.contentView = controller.view
                     window.orderFrontRegardless()
                     wanted[key] = (window, controller)
-                    NSLog("native: mounted layer %@ with %@", key, controller.summary)
+                    NSLog("native: mounted layer %@ work=%dx%d window=%dx%d %@ canvas=%@", key,
+                          Int(area.width), Int(area.height),
+                          Int(window.frame.width), Int(window.frame.height),
+                          geometrySummary(for: screen), controller.summary)
                 case .web(let reason):
                     NSLog("native: layer %@ stays on the web page (%@ has no native renderer)", key, reason)
                 case .empty:
@@ -141,6 +214,47 @@ public final class ScreenCoordinator {
             entry.window.close()
             windows[key] = nil
         }
+
+        publishWidgets()
+    }
+
+    /// Writes where the cards actually are into `wijeti-state.json`, in Cocoa screen points, so
+    /// KatiKati can see that Wijeti's desktop is laid out and where. Only a real change writes:
+    /// this runs every second, and the bridge posts a notification per write.
+    @MainActor
+    private func publishWidgets() {
+        let layout = WidgetLayoutPublication(
+            dockClearance: placement.dockClearance.rawValue,
+            overlap: placement.overlap.rawValue
+        )
+        let screens = NSScreen.screens
+        var publications: [WidgetPublication] = []
+        for (key, entry) in nativeCanvases.sorted(by: { $0.key < $1.key }) {
+            guard let screenID = Int(key.split(separator: "-").first ?? ""),
+                  screenID >= 1, screenID <= screens.count else { continue }
+            let area = workArea(for: screens[screenID - 1])
+            for card in entry.controller.placements {
+                publications.append(WidgetPublication(
+                    id: card.kind.rawValue,
+                    title: card.kind.rawValue,
+                    screens: [screenID],
+                    inBackground: key.hasSuffix(WidgetLayer.background.rawValue),
+                    frame: WidgetSlot(
+                        x: area.minX + card.x,
+                        // Placements are top-left based; the bridge is Cocoa bottom-left.
+                        y: area.maxY - card.y - card.height,
+                        width: card.width,
+                        height: card.height
+                    )
+                ))
+            }
+        }
+        let signature = layout.dockClearance + "|" + layout.overlap + "|"
+            + publications.map { "\($0.id)@\($0.frame?.x ?? 0),\($0.frame?.y ?? 0),\($0.frame?.width ?? 0)x\($0.frame?.height ?? 0)" }
+                .joined(separator: ";")
+        guard signature != lastPublishedWidgets else { return }
+        lastPublishedWidgets = signature
+        bridge.publishWidgets(publications, layout: layout)
     }
 
     /// Reconciles the desktop windows with the current screens and layers.
@@ -151,34 +265,39 @@ public final class ScreenCoordinator {
     /// was therefore pure waste, and re-fronting the windows on a timer can fight the user’s
     /// own window ordering. A changed layout or port is what actually requires the work.
     private func apply(port: Int) {
+        reloadPlacementInputs()
         let screens = NSScreen.screens
-        let layout = screens.map(\.frame)
-        guard layout != lastLayout || port != lastPortApplied else { return }
+        let areas = screens.map(workArea(for:))
+        guard areas != lastLayout || port != lastPortApplied else { return }
         // Existing web views point at the old server; rebuild them rather than leaving them dead.
         if let previous = lastPortApplied, previous != port {
             closeAllWindows()
         }
-        lastLayout = layout
+        lastLayout = areas
         lastPortApplied = port
         var wanted: [String: WidgetWindow] = [:]
 
-        for (index, screen) in screens.enumerated() {
+        for (index, _) in screens.enumerated() {
             let screenID = index + 1
+            // The web page is shrunk to the work area too, so a preset that positions itself
+            // with `position: fixed` re-resolves against a viewport that already excludes the
+            // dock, instead of painting under it.
+            let area = areas[index]
             for layer in WidgetLayer.allCases {
                 let key = "\(screenID)-\(layer.rawValue)"
                 let entry: WidgetWindow
                 if let existing = windows[key] {
                     // Only redraw when the geometry actually moved.
-                    if existing.window.frame != screen.frame {
-                        existing.window.setFrame(screen.frame, display: true)
+                    if existing.window.frame != area {
+                        existing.window.setFrame(area, display: true)
                     }
                     entry = existing
                 } else {
-                    let window = DesktopWindow(frame: screen.frame)
+                    let window = DesktopWindow(frame: area)
                     window.apply(type: layer.windowType)
                     let controller = WidgetWebViewController(argvPath: argvPath)
                     controller.webView.autoresizingMask = [.width, .height]
-                    controller.webView.frame = screen.frame
+                    controller.webView.frame = CGRect(origin: .zero, size: area.size)
                     controller.onOpenExternal = openExternal
                     window.contentView = controller.webView
                     controller.load(
@@ -204,9 +323,12 @@ public final class ScreenCoordinator {
         }
         windows = wanted
         NSLog(
-            "screens synced: %d window(s) across %d screen(s)",
+            "screens synced: %d window(s) across %d screen(s) work=%dx%d %@",
             wanted.count,
-            screens.count
+            screens.count,
+            Int(areas.first?.width ?? 0),
+            Int(areas.first?.height ?? 0),
+            geometrySummary(for: screens.first ?? NSScreen.main ?? NSScreen.screens[0])
         )
     }
 

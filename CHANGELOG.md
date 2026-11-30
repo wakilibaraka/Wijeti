@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+Desktop placement shared with KatiKati.
+
+- Wijeti and KatiKati now run one placement rule: `WidgetPlacementRules` lives in the bridge
+  contract and is copied verbatim into KatiKati's `Vendor/WijetiBridge`. KatiKati publishes where
+  Dock II is on each display (`dockBands`) and the policy its boxes run (`widgetLayout`); Wijeti
+  lays both its native widgets and its window layers out in a work area that trims that band plus
+  8 pt. With the default **Keep Clear** policy nothing sits under Dock II or behind the system
+  Dock, and native cards never overlap.
+- The native set is packed, uniformly scaled and right-aligned, so spread mode provably neither
+  intersects nor leaves the canvas at any work area (tested at 1440×826, 1024×546 and 480×320 with
+  all eleven kinds). Side docks are trimmed too: the band's edge is decided by its centre, so a
+  tall left or right bar is not mistaken for a bottom one.
+- Settings › Widgets › **Desktop placement** offers the two forced modes with the warning they
+  deserve: **Under Dock** (`allowUnderDock`, all-or-nothing — there is no partial level because a
+  partial one has no visible effect) and **Stack** (`stack`, an 18 pt trailing cascade). Turning
+  either on raises a warning toast, persists the choice, re-lays the desktop immediately and is
+  published so KatiKati shows the same state.
+- `SnapGen --native-widgets … --dock-band <pt>` renders the proof next to the PNG:
+  `placements=11 overlaps=0 inside=11/11 dockCovered=0 work=WxH dock=Npt policy=… overlap=…`.
+
 ## 0.2.1-beta.1
 
 Widget Library and desktop layout fixes.

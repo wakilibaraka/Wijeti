@@ -53,6 +53,17 @@ public final class BridgeHost {
         )
     }
 
+    /// Publishes where the native cards actually are, plus the policy that put them there, in one
+    /// write that keeps the rest of the file (claims, wallpaper) intact.
+    public func publishWidgets(_ widgets: [WidgetPublication], layout: WidgetLayoutPublication) {
+        var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)
+            ?? WijetiBridgeState(peer: Self.ownPeer)
+        state.peer = Self.ownPeer
+        state.widgets = widgets
+        state.widgetLayout = layout
+        publish(state)
+    }
+
     /// Publishes the takeover prompt's ownership of the shared surfaces without discarding what
     /// Wijeti already published. The wallpaper engine writes its own claims on every paint, so a
     /// plain overwrite here would lose the widget hand-off within seconds.

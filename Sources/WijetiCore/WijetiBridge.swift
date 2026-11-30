@@ -240,6 +240,155 @@ public struct WallpaperHandoff: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Dock geometry & widget placement (the one rule both apps run)
+
+/// A rectangle in Cocoa screen points (bottom-left origin, global display space).
+///
+/// Plain numbers instead of `CGRect` so this file stays Foundation-only and stays byte-identical
+/// with KatiKati's vendored copy; each app converts at its own boundary.
+public struct BridgeRect: Codable, Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public var minX: Double { x }
+    public var maxX: Double { x + width }
+    public var minY: Double { y }
+    public var maxY: Double { y + height }
+    public var isEmpty: Bool { width <= 0 || height <= 0 }
+
+    public func intersects(_ other: BridgeRect) -> Bool {
+        minX < other.maxX && other.minX < maxX && minY < other.maxY && other.minY < maxY
+    }
+}
+
+/// Where KatiKati's own dock sits, per display, so Wijeti can keep widgets out from behind it.
+///
+/// The system Dock already shrinks `NSScreen.visibleFrame`; Dock II is a floating panel, so
+/// nothing tells the WindowServer about it. KatiKati therefore publishes the band and both apps
+/// trim it with the same rule below.
+public struct DockBand: Codable, Equatable, Sendable {
+    public var displayUUID: String
+    public var rect: BridgeRect
+    /// The screen edge the dock hugs: `bottom`, `left`, `right` or `top`.
+    public var edge: String
+    /// A dock that hides itself reserves nothing: while it is away the whole desktop is usable.
+    public var autoHide: Bool
+    public var updatedAt: TimeInterval
+
+    public init(displayUUID: String, rect: BridgeRect, edge: String = "bottom",
+                autoHide: Bool = false, updatedAt: TimeInterval = 0) {
+        self.displayUUID = displayUUID
+        self.rect = rect
+        self.edge = edge
+        self.autoHide = autoHide
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Whether desktop widgets keep clear of the KatiKati dock.
+///
+/// `keepClear` is the default and the safe choice. `allowUnderDock` is the user forcing widgets
+/// to be allowed behind the dock — all-or-nothing, with a warning toast, because a partial
+/// allowance has no visible effect at either app's card sizes.
+public enum DockClearance: String, Codable, CaseIterable, Sendable {
+    case keepClear
+    case allowUnderDock
+}
+
+/// Whether desktop widgets may overlap each other. `spread` is the layout every widget starts in;
+/// `stack` is the user deliberately stacking them, and is warned about in both apps.
+public enum WidgetOverlap: String, Codable, CaseIterable, Sendable {
+    case spread
+    case stack
+}
+
+/// The placement rule both apps run: where the usable desktop is, and what counts as covered.
+public enum WidgetPlacementRules {
+    /// Breathing room between a widget and the dock's visible edge.
+    public static let defaultGap: Double = 8
+
+    /// The screen edge a band hugs: the edge nearest the band's *centre*, which is unambiguous
+    /// for a tall side dock as well as a wide bottom one. (Comparing each side of the band to
+    /// each edge ties on a band that shares a corner with the screen, and a tie wrongly turned a
+    /// 60 pt side dock into a bottom dock that ate the whole desktop.)
+    public static func edge(for band: BridgeRect, on screen: BridgeRect) -> String {
+        let centreX = band.minX + band.width / 2
+        let centreY = band.minY + band.height / 2
+        let candidates: [(edge: String, distance: Double)] = [
+            ("bottom", centreY - screen.minY),
+            ("left", centreX - screen.minX),
+            ("right", screen.maxX - centreX),
+            ("top", screen.maxY - centreY),
+        ]
+        return candidates.min { $0.distance < $1.distance }?.edge ?? "bottom"
+    }
+
+    /// `area` trimmed clear of every published dock band, or unchanged when the user forced
+    /// widgets under the dock. Auto-hiding bands and bands on another display never trim.
+    public static func clearingDock(
+        _ area: BridgeRect,
+        screen: BridgeRect,
+        bands: [DockBand],
+        clearance: DockClearance,
+        gap: Double = defaultGap
+    ) -> BridgeRect {
+        guard clearance == .keepClear else { return area }
+        var result = area
+        for band in bands where !band.autoHide && !band.rect.isEmpty && band.rect.intersects(screen) {
+            let pad = max(0, gap)
+            switch edge(for: band.rect, on: screen) {
+            case "left":
+                let newMinX = max(result.minX, band.rect.maxX + pad)
+                let width = max(0, result.maxX - min(result.maxX, newMinX))
+                result = BridgeRect(x: min(result.maxX, newMinX), y: result.y,
+                                    width: width, height: result.height)
+            case "right":
+                let newMaxX = min(result.maxX, band.rect.minX - pad)
+                let width = max(0, max(result.minX, newMaxX) - result.minX)
+                result = BridgeRect(x: result.x, y: result.y, width: width, height: result.height)
+            case "top":
+                let newMaxY = min(result.maxY, band.rect.minY - pad)
+                let height = max(0, max(result.minY, newMaxY) - result.minY)
+                result = BridgeRect(x: result.x, y: result.y, width: result.width, height: height)
+            default:
+                let newMinY = max(result.minY, band.rect.maxY + pad)
+                let height = max(0, result.maxY - min(result.maxY, newMinY))
+                result = BridgeRect(x: result.x, y: min(result.maxY, newMinY),
+                                    width: result.width, height: height)
+            }
+        }
+        return result
+    }
+
+    /// True when `frame` lands inside a visible dock band — what the warning copy reports.
+    public static func isCovered(_ frame: BridgeRect, by bands: [DockBand], on screen: BridgeRect) -> Bool {
+        bands.contains { band in
+            !band.autoHide && band.rect.intersects(screen) && band.rect.intersects(frame)
+        }
+    }
+}
+
+/// Each app publishes the placement policy it is running, so the peer can show or log it.
+public struct WidgetLayoutPublication: Codable, Equatable, Sendable {
+    public var dockClearance: String
+    public var overlap: String
+
+    public init(dockClearance: String = DockClearance.keepClear.rawValue,
+                overlap: String = WidgetOverlap.spread.rawValue) {
+        self.dockClearance = dockClearance
+        self.overlap = overlap
+    }
+}
+
 // MARK: - The two state files
 
 public struct KatiKatiBridgeState: Codable, Equatable, Sendable {
@@ -251,19 +400,49 @@ public struct KatiKatiBridgeState: Codable, Equatable, Sendable {
     /// stores it already redacted per `lockScreen.detail`.
     public var sharedData: SharedData
     public var lockScreen: LockScreenState
+    /// Where Dock II is on each display, so Wijeti can keep widgets out from behind it.
+    public var dockBands: [DockBand]
+    /// The placement policy KatiKati's own desktop boxes are running.
+    public var widgetLayout: WidgetLayoutPublication
 
     public init(schemaVersion: Int = BridgeContract.schemaVersion, peer: BridgePeer,
                 delegatedSurfaces: [BridgeSurface] = [], wallpaperHandoff: WallpaperHandoff = WallpaperHandoff(),
-                sharedData: SharedData = SharedData(), lockScreen: LockScreenState = LockScreenState()) {
+                sharedData: SharedData = SharedData(), lockScreen: LockScreenState = LockScreenState(),
+                dockBands: [DockBand] = [], widgetLayout: WidgetLayoutPublication = WidgetLayoutPublication()) {
         self.schemaVersion = schemaVersion
         self.peer = peer
         self.delegatedSurfaces = delegatedSurfaces
         self.wallpaperHandoff = wallpaperHandoff
         self.sharedData = sharedData
         self.lockScreen = lockScreen
+        self.dockBands = dockBands
+        self.widgetLayout = widgetLayout
     }
 
     public func delegates(_ surface: BridgeSurface) -> Bool { delegatedSurfaces.contains(surface) }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, peer, delegatedSurfaces, wallpaperHandoff, sharedData, lockScreen
+        case dockBands, widgetLayout
+    }
+
+    /// Fields added after the contract shipped decode as their documented default, so a file
+    /// written by an older peer keeps working instead of failing the whole read.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? BridgeContract.schemaVersion
+        peer = try container.decodeIfPresent(BridgePeer.self, forKey: .peer)
+            ?? BridgePeer(pid: 0, bundleIdentifier: "", updatedAt: 0)
+        delegatedSurfaces = try container.decodeIfPresent([BridgeSurface].self, forKey: .delegatedSurfaces) ?? []
+        wallpaperHandoff = try container.decodeIfPresent(WallpaperHandoff.self, forKey: .wallpaperHandoff)
+            ?? WallpaperHandoff()
+        sharedData = try container.decodeIfPresent(SharedData.self, forKey: .sharedData) ?? SharedData()
+        lockScreen = try container.decodeIfPresent(LockScreenState.self, forKey: .lockScreen)
+            ?? LockScreenState()
+        dockBands = try container.decodeIfPresent([DockBand].self, forKey: .dockBands) ?? []
+        widgetLayout = try container.decodeIfPresent(WidgetLayoutPublication.self, forKey: .widgetLayout)
+            ?? WidgetLayoutPublication()
+    }
 }
 
 public struct WidgetSlot: Codable, Equatable, Sendable {
@@ -325,19 +504,41 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
     public var wallpaper: WallpaperPublication
     public var widgets: [WidgetPublication]
     public var lockScreenTokens: [String: String]
+    /// The placement policy Wijeti's desktop widgets are running.
+    public var widgetLayout: WidgetLayoutPublication
 
     public init(schemaVersion: Int = BridgeContract.schemaVersion, peer: BridgePeer,
                 claimedSurfaces: [BridgeSurface] = [], wallpaper: WallpaperPublication = WallpaperPublication(),
-                widgets: [WidgetPublication] = [], lockScreenTokens: [String: String] = [:]) {
+                widgets: [WidgetPublication] = [], lockScreenTokens: [String: String] = [:],
+                widgetLayout: WidgetLayoutPublication = WidgetLayoutPublication()) {
         self.schemaVersion = schemaVersion
         self.peer = peer
         self.claimedSurfaces = claimedSurfaces
         self.wallpaper = wallpaper
         self.widgets = widgets
         self.lockScreenTokens = lockScreenTokens
+        self.widgetLayout = widgetLayout
     }
 
     public func claims(_ surface: BridgeSurface) -> Bool { claimedSurfaces.contains(surface) }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, peer, claimedSurfaces, wallpaper, widgets, lockScreenTokens, widgetLayout
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? BridgeContract.schemaVersion
+        peer = try container.decodeIfPresent(BridgePeer.self, forKey: .peer)
+            ?? BridgePeer(pid: 0, bundleIdentifier: "", updatedAt: 0)
+        claimedSurfaces = try container.decodeIfPresent([BridgeSurface].self, forKey: .claimedSurfaces) ?? []
+        wallpaper = try container.decodeIfPresent(WallpaperPublication.self, forKey: .wallpaper)
+            ?? WallpaperPublication()
+        widgets = try container.decodeIfPresent([WidgetPublication].self, forKey: .widgets) ?? []
+        lockScreenTokens = try container.decodeIfPresent([String: String].self, forKey: .lockScreenTokens) ?? [:]
+        widgetLayout = try container.decodeIfPresent(WidgetLayoutPublication.self, forKey: .widgetLayout)
+            ?? WidgetLayoutPublication()
+    }
 }
 
 // MARK: - Who paints what

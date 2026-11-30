@@ -164,7 +164,12 @@ public final class NativeWidgetCanvasController {
     public let view: NSView
     private let bridge: BridgeHost
     private var timer: Timer?
-    private var placements: [NativeWidgetPlacement] = []
+    /// Where the cards ended up, in canvas points from the work area's top-left. The coordinator
+    /// publishes these to the bridge; the layout tests pin the same values.
+    public private(set) var placements: [NativeWidgetPlacement] = []
+    /// The size `placements` were computed for, so a resized window can be told apart from a
+    /// policy change without recomputing the layout.
+    public private(set) var canvas: NativeWidgetSize = NativeWidgetSize(width: 1440, height: 900)
     private let hosting: NSHostingView<NativeWidgetCanvasView>
     private var data: NativeWidgetData
     private var date: Date
@@ -180,14 +185,19 @@ public final class NativeWidgetCanvasController {
         view = hosting
     }
 
-    public func present(_ kinds: [NativeWidgetKind], canvas: NativeWidgetSize? = nil) {
+    public func present(
+        _ kinds: [NativeWidgetKind],
+        canvas explicitCanvas: NativeWidgetSize? = nil,
+        overlap: WidgetOverlap = .spread
+    ) {
         self.kinds = kinds
         let bounds = view.bounds.size
-        let size = canvas ?? NativeWidgetSize(
+        let size = explicitCanvas ?? NativeWidgetSize(
             width: bounds.width > 0 ? Double(bounds.width) : 1440,
             height: bounds.height > 0 ? Double(bounds.height) : 900
         )
-        placements = NativeWidgetLayout.placements(for: kinds, canvas: size)
+        canvas = size
+        placements = NativeWidgetLayout.placements(for: kinds, canvas: size, overlap: overlap)
         date = Date()
         data = Self.liveData(from: bridge)
         refresh()

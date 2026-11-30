@@ -88,6 +88,10 @@ public final class PreferencesModel: ObservableObject {
     @Published public var developerMode: Bool = DeveloperMode.isEnabled
     @Published public var serverStatus: String = ""
     @Published public var serverHealthy: Bool = false
+    /// The two desktop-placement policies. Kept as app preferences, not widget settings: they
+    /// describe how the desktop is laid out, not how one widget renders.
+    @Published public var dockClearance: DockClearance = WidgetPlacementPreferences.load().dockClearance
+    @Published public var overlapPolicy: WidgetOverlap = WidgetPlacementPreferences.load().overlap
 
 
     private let host: HostApp
@@ -107,6 +111,9 @@ public final class PreferencesModel: ObservableObject {
         loginShell = host.loginShell
         launchAtLogin = LoginItem.isEnabled
         developerMode = DeveloperMode.isEnabled
+        let placement = WidgetPlacementPreferences.load()
+        dockClearance = placement.dockClearance
+        overlapPolicy = placement.overlap
         if let port = host.port {
             serverStatus = "Running on port \(port)"
             serverHealthy = true
@@ -122,6 +129,43 @@ public final class PreferencesModel: ObservableObject {
         developerMode = enabled
         UserDefaults.standard.set(enabled, forKey: DeveloperMode.defaultsKey)
         host.coordinator.setInspectable(enabled)
+    }
+
+    /// Forces widgets behind the KatiKati dock. The default keeps them clear; switching that
+    /// off is the user's call but it is worth a toast, because nothing else in the app says so.
+    public func setDockClearance(_ value: DockClearance) {
+        guard value != dockClearance else { return }
+        dockClearance = value
+        var placement = WidgetPlacementPreferences.load()
+        placement.dockClearance = value
+        placement.save()
+        host.coordinator.refresh()
+        if value == .allowUnderDock {
+            status = "Widgets may now sit behind the KatiKati dock."
+            WarningToastPresenter.show(
+                "Widgets can now sit under the KatiKati dock. Turn \u{201c}Keep clear of the Dock\u{201d} back on to lift them clear."
+            )
+        } else {
+            status = "Widgets keep clear of the KatiKati dock and the system Dock."
+        }
+    }
+
+    /// Forces widgets to stack on one another when the work area is crowded.
+    public func setOverlapPolicy(_ value: WidgetOverlap) {
+        guard value != overlapPolicy else { return }
+        overlapPolicy = value
+        var placement = WidgetPlacementPreferences.load()
+        placement.overlap = value
+        placement.save()
+        host.coordinator.refresh()
+        if value == .stack {
+            status = "Widgets may now overlap each other."
+            WarningToastPresenter.show(
+                "Widgets can now stack on top of each other. Turn \u{201c}Spread out\u{201d} back on to separate them."
+            )
+        } else {
+            status = "Widgets never overlap; the layout shrinks to fit the work area."
+        }
     }
 
     public func refreshAll() { host.refreshWidgets() }
@@ -293,6 +337,8 @@ struct WidgetSettingsView: View {
     private var widgetsTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppMetrics.sectionSpacing) {
+                placementSection
+
                 insetGroupedSection(
                     badge: "square.grid.2x2",
                     tone: .accent,
@@ -315,6 +361,63 @@ struct WidgetSettingsView: View {
             }
             .padding(.horizontal, AppMetrics.windowGutter)
             .padding(.top, AppMetrics.sectionSpacing)
+        }
+    }
+
+    /// Desktop placement: the default keeps widgets clear of KatiKati's dock and out of each
+    /// other's way. Both forcing options say what they cost, inline and in a toast.
+    private var placementSection: some View {
+        let forced = model.dockClearance == .allowUnderDock || model.overlapPolicy == .stack
+        return insetGroupedSection(
+            badge: "dock.rectangle",
+            tone: forced ? .negative : .accent,
+            title: "Desktop placement",
+            subtitle: forced
+                ? "Forced placement is on. Widgets can be hidden or stacked."
+                : "Widgets stay clear of the KatiKati dock and of each other.",
+            footer: forced
+                ? "KatiKati\u{2019}s dock position is published to Wijeti, so \u{201c}Keep clear\u{201d} also follows the dock to another display or edge."
+                : "The work area shrinks by the dock\u{2019}s height, and the layout scales to fit rather than overlapping."
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("KatiKati dock", selection: Binding(
+                    get: { model.dockClearance },
+                    set: { model.setDockClearance($0) }
+                )) {
+                    Text("Keep clear of the Dock").tag(DockClearance.keepClear)
+                    Text("Allow behind the Dock").tag(DockClearance.allowUnderDock)
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Widget overlap", selection: Binding(
+                    get: { model.overlapPolicy },
+                    set: { model.setOverlapPolicy($0) }
+                )) {
+                    Text("Spread out").tag(WidgetOverlap.spread)
+                    Text("Allow stacking").tag(WidgetOverlap.stack)
+                }
+                .pickerStyle(.segmented)
+
+                if model.dockClearance == .allowUnderDock {
+                    Label(
+                        "Widgets can sit behind the dock and be covered by it.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .labelStyle(.titleAndIcon)
+                }
+                if model.overlapPolicy == .stack {
+                    Label(
+                        "Widgets share one anchor and draw over one another.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .labelStyle(.titleAndIcon)
+                }
+            }
+            .padding(.vertical, 4)
         }
     }
 

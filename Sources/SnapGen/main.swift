@@ -4,11 +4,26 @@ import AppKit
 
 @main
 struct SnapGen {
+    /// The argument after `flag`, or nil when it is absent — keeps the harness free of a parser.
+    static func value(of flag: String) -> String? {
+        guard let index = CommandLine.arguments.firstIndex(of: flag),
+              index + 1 < CommandLine.arguments.count else { return nil }
+        return CommandLine.arguments[index + 1]
+    }
+
     static func main() {
         if let i = CommandLine.arguments.firstIndex(of: "--native-widgets"),
            i + 1 < CommandLine.arguments.count {
+            let dockBand = value(of: "--dock-band").flatMap(Double.init) ?? 0
+            let overlap = value(of: "--overlap").flatMap(WidgetOverlap.init(rawValue:)) ?? .spread
+            let clearance = value(of: "--clearance").flatMap(DockClearance.init(rawValue:)) ?? .keepClear
             MainActor.assumeIsolated {
-                nativeWidgetsProof(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+                nativeWidgetsProof(
+                    to: URL(fileURLWithPath: CommandLine.arguments[i + 1]),
+                    dockBand: dockBand,
+                    overlap: overlap,
+                    clearance: clearance
+                )
             }
             exit(0)
         }
