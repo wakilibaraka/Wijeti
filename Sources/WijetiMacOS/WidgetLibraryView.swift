@@ -1025,7 +1025,7 @@ struct WidgetLibraryView: View {
         ZStack {
             AppColor.recessedSurface
             if model.previewReady {
-                PreviewWebView(controller: model.previewController.webViewController)
+                PreviewWebView(controller: model.previewController)
             } else if model.previewFailed {
                 // A preview that cannot start explains itself and offers a way back, instead
                 // of leaving the pane on "Preparing preview…" indefinitely.
@@ -1171,11 +1171,31 @@ struct WidgetLibraryView: View {
 /// Mounts the preview controller's web view into SwiftUI. The controller owns the view
 /// (it must survive window close/reopen), so `make`/`update` are no-ops beyond mounting.
 private struct PreviewWebView: NSViewRepresentable {
-    let controller: WidgetWebViewController
+    let controller: WidgetPreviewController
 
-    func makeNSView(context: Context) -> WKWebView { controller.webView }
+    /// A container, because the surface changes: a native preset swaps the web view for a
+    /// SwiftUI hosting view, so the representable's own view has to outlive both.
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        mount(into: container)
+        return container
+    }
 
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let wanted = controller.surface
+        guard nsView.subviews.first !== wanted else { return }
+        nsView.subviews.forEach { $0.removeFromSuperview() }
+        wanted.frame = nsView.bounds
+        wanted.autoresizingMask = [.width, .height]
+        nsView.addSubview(wanted)
+    }
+
+    private func mount(into container: NSView) {
+        let surface = controller.surface
+        surface.frame = container.bounds
+        surface.autoresizingMask = [.width, .height]
+        container.addSubview(surface)
+    }
 }
 
 // MARK: - Rename / classify sheet

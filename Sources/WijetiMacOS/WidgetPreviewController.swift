@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import WijetiCore
 
 /// Renders a bundled preset for previewing without installing it: a private, throwaway
@@ -30,6 +31,18 @@ final class WidgetPreviewController {
     private var selectedTitle = ""
     private var hasLoadedPage = false
 
+    /// Set when the selection is a preset with a native renderer: the private widget server is
+    /// not started at all and the pane shows the SwiftUI card instead of a page.
+    private(set) var nativeKind: NativeWidgetKind?
+    private var nativeHost: NSHostingView<NativeWidgetPreviewView>?
+    private let bridge = BridgeHost()
+    private(set) var nativeSummary: String?
+
+    /// The view the preview pane mounts. Native presets never reach the web view.
+    var surface: NSView { nativeHost ?? webViewController.webView }
+    var isNative: Bool { nativeKind != nil }
+    var nativeTitle: String { selectedTitle }
+
     init(platform: AppKitPlatform, loginShell: @escaping () -> Bool) {
         self.platform = platform
         self.loginShell = loginShell
@@ -53,6 +66,13 @@ final class WidgetPreviewController {
 
     /// Selects a preset to preview, starting the private server on first use.
     func show(_ preset: Preset, from presetsDirectory: URL) {
+        if let kind = NativeWidgetRouting.kind(forPresetID: preset.id) {
+            showNative(kind, preset: preset)
+            return
+        }
+        nativeKind = nil
+        nativeHost = nil
+        nativeSummary = nil
         let source = presetsDirectory.appendingPathComponent(preset.id)
         guard FileManager.default.fileExists(atPath: source.path) else {
             let message = "\(preset.title) is missing from the library folder."
@@ -82,10 +102,51 @@ final class WidgetPreviewController {
         }
     }
 
+    /// Renders a shipped preset natively. The server is retired for these presets, so no page is
+    /// started and the web view is never asked to draw the card.
+    @MainActor
+    private func showNative(_ kind: NativeWidgetKind, preset: Preset) {
+        supervisor?.stop()
+        supervisor = nil
+        port = nil
+        hasLoadedPage = false
+        nativeKind = kind
+        selectedID = preset.id
+        selectedTitle = preset.title
+        let data = NativeWidgetCanvasController.liveData(from: bridge)
+        nativeHost = NSHostingView(rootView: NativeWidgetPreviewView(kind: kind, data: data))
+        let summary = "native preview: \(kind.rawValue) title=\(preset.title) "
+            + "city=\(data.cityName ?? "nil") track=\(data.trackTitle ?? "nil")"
+        nativeSummary = summary
+        NSLog("%@", summary)
+        onReadyChange?(true)
+        onStatus?("Previewing \(preset.title) natively")
+    }
+
+    /// Snapshots whichever surface is live.
+    func snapshot(completion: @escaping (NSImage?) -> Void) {
+        guard let host = nativeHost else {
+            webViewController.snapshot(completion: completion)
+            return
+        }
+        let bounds = host.bounds
+        guard bounds.width > 0, bounds.height > 0,
+              let rep = host.bitmapImageRepForCachingDisplay(in: bounds) else {
+            return completion(nil)
+        }
+        host.cacheDisplay(in: bounds, to: rep)
+        let image = NSImage(size: bounds.size)
+        image.addRepresentation(rep)
+        completion(image)
+    }
+
     /// Restarts the preview after the library window was closed (which stops it):
     /// the caller re-issues `show` with its stored selection.
 
     func stop() {
+        nativeKind = nil
+        nativeHost = nil
+        nativeSummary = nil
         supervisor?.stop()
         supervisor = nil
         port = nil

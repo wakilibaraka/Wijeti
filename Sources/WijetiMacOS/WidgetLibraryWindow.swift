@@ -136,6 +136,11 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
     public func probePreview(
         completion: @escaping (Result<(found: Bool, error: Bool, title: String, text: String), Error>) -> Void
     ) {
+        if let summary = model.previewController.nativeSummary {
+            NSLog("verify: %@", summary)
+            completion(.success((found: true, error: false, title: model.previewController.nativeTitle, text: summary)))
+            return
+        }
         let serverID = model.previewServerWidgetID ?? ""
         let script = """
         (function () {
@@ -183,7 +188,7 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
     /// it is an in-process `WKWebView` snapshot).
     @MainActor
     public func snapshotPreview(completion: @escaping (NSImage?) -> Void) {
-        model.previewController.webViewController.snapshot(completion: completion)
+        model.previewController.snapshot(completion: completion)
     }
 
     /// Renders the whole library window (including the preview pane) to an image.
@@ -209,7 +214,7 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
     /// is invisible in a code review but obvious in a capture.
     @MainActor
     public var previewFrameSummary: String {
-        let web = model.previewController.webViewController.webView
+        let web = model.previewController.surface
         let windowFrame = window.map { NSStringFromRect($0.contentLayoutRect) } ?? "nil"
         let superview = web.superview.map { NSStringFromRect($0.frame) } ?? "nil"
         return "window=\(windowFrame) super=\(superview) web=\(NSStringFromRect(web.frame)) bounds=\(NSStringFromRect(web.bounds))"
