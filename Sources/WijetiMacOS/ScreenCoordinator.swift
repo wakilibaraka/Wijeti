@@ -42,6 +42,10 @@ public final class ScreenCoordinator {
     /// be ignored. See `apply(port:)`.
     private var lastLayout: [CGRect] = []
     private var lastPortApplied: Int?
+    /// The last state poll, so a layer can be re-planned when the widget set changes.
+    private var lastState: WidgetStateResponse?
+    /// One native canvas per screen/layer that is drawn natively, keyed like `windows`.
+    private var nativeCanvases: [String: (window: DesktopWindow, controller: NativeWidgetCanvasController)] = [:]
     private var screenObserver: NSObjectProtocol?
 
     public init(argvPath: String, openExternal: @escaping (URL) -> Void) {
@@ -65,7 +69,78 @@ public final class ScreenCoordinator {
 
     public func apply(state: WidgetStateResponse, port: Int) {
         lastPort = port
+        lastState = state
         apply(port: port)
+        MainActor.assumeIsolated { applyNative(state: state) }
+    }
+
+    /// Decides who owns each screen/layer this second.
+    ///
+    /// A layer whose widgets all have a native renderer is drawn by `NativeWidgetCanvasController`
+    /// and its web window is closed, so nothing is drawn twice. A layer holding a user-imported
+    /// JSX widget keeps the web page and logs which id forced that.
+    @MainActor
+    private func applyNative(state: WidgetStateResponse) {
+        let screens = NSScreen.screens
+        var wanted: [String: (window: DesktopWindow, controller: NativeWidgetCanvasController)] = [:]
+        var webOwned: Set<String> = []
+
+        for (index, screen) in screens.enumerated() {
+            let screenID = index + 1
+            for layer in WidgetLayer.allCases {
+                let key = "\(screenID)-\(layer.rawValue)"
+                let name = WidgetLayerName(rawValue: layer.rawValue) ?? .foreground
+                let plan = NativeRenderPlan.plan(
+                    widgetIDs: Array(state.widgets.keys),
+                    settings: { state.settings(for: $0) },
+                    screen: screenID,
+                    layer: name
+                )
+                switch plan {
+                case .native(let kinds):
+                    webOwned.insert(key)
+                    if let existing = nativeCanvases[key] {
+                        if existing.controller.kinds != kinds {
+                            existing.controller.present(kinds)
+                        }
+                        wanted[key] = existing
+                        continue
+                    }
+                    let window = DesktopWindow(frame: screen.frame)
+                    window.apply(type: layer.windowType)
+                    let controller = NativeWidgetCanvasController()
+                    controller.view.autoresizingMask = [.width, .height]
+                    controller.view.frame = screen.frame
+                    controller.present(kinds)
+                    window.contentView = controller.view
+                    window.orderFrontRegardless()
+                    wanted[key] = (window, controller)
+                    NSLog("native: mounted layer %@ with %@", key, controller.summary)
+                case .web(let reason):
+                    NSLog("native: layer %@ stays on the web page (%@ has no native renderer)", key, reason)
+                case .empty:
+                    break
+                }
+            }
+        }
+
+        // Retire native canvases that are no longer wanted.
+        for (key, entry) in nativeCanvases where wanted[key] == nil {
+            entry.controller.stop()
+            entry.window.orderOut(nil)
+            entry.window.close()
+        }
+        nativeCanvases = wanted
+
+        // A natively drawn layer must not keep its web window: two renderers would draw the same
+        // widget. Web windows for mixed layers stay exactly as `apply(port:)` left them.
+        for key in webOwned {
+            guard let entry = windows[key] else { continue }
+            entry.controller.shutdown()
+            entry.window.orderOut(nil)
+            entry.window.close()
+            windows[key] = nil
+        }
     }
 
     /// Reconciles the desktop windows with the current screens and layers.
@@ -151,6 +226,7 @@ public final class ScreenCoordinator {
         for entry in windows.values {
             entry.controller.forceRedraw()
         }
+        if let lastState { MainActor.assumeIsolated { applyNative(state: lastState) } }
     }
 
     /// Applies the developer-mode setting to windows that already exist.
@@ -179,5 +255,16 @@ public final class ScreenCoordinator {
             entry.window.close()
         }
         windows.removeAll()
+        MainActor.assumeIsolated { closeNativeCanvases() }
+    }
+
+    @MainActor
+    private func closeNativeCanvases() {
+        for entry in nativeCanvases.values {
+            entry.controller.stop()
+            entry.window.orderOut(nil)
+            entry.window.close()
+        }
+        nativeCanvases.removeAll()
     }
 }
