@@ -7,7 +7,7 @@
     ],
     "repo": "https://github.com/felixhageloh/uebersicht-widgets",
     "commit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b",
-    "generatedAt": "2026-12-01T01:21:13.077Z",
+    "generatedAt": "2026-12-01T01:25:59.817Z",
     "totalCount": 555,
     "feedCount": 322,
     "officialSubmoduleCount": 197,
@@ -17,108 +17,23 @@
     "thumbsDownloaded": 515,
     "failures": [
       {
-        "id": "mbta-widget",
-        "url": "https://raw.githubusercontent.com/joshuaswilcox/mbta-widget/master/./screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "JapaneseCalendar-widget",
-        "url": "https://raw.githubusercontent.com/Gr3yR0n1n/JapaneseCalendar-widget/master/./screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "outdated-brew-formulae",
-        "url": "https://raw.githubusercontent.com/gregmajor/ubersicht-outdated-brew-formulae-widget/master/./screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "bingwall",
-        "url": "https://raw.githubusercontent.com/alebertacco/bingwall/master/./screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "Mandarin-Chinese-Word-Of-The-Day-widget",
-        "url": "https://raw.githubusercontent.com/himynameisbeni/Mandarin-Chinese-Word-Of-The-Day-widget/master/./screenshot.jpg",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "cryptowidget",
-        "url": "https://raw.githubusercontent.com/avocadomaster/cryptowidget/master/./screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "vsts.widget",
-        "url": "https://raw.githubusercontent.com/GregaVrbancic/vsts.widget/master/./screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "uebersicht-ethereum-usd-price",
-        "url": "https://raw.githubusercontent.com/AdrienKuhn/uebersicht-ethereum-usd-price/master/./screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "SDCardLocation",
-        "url": "https://raw.githubusercontent.com/mlcampbe/SDCardLocation/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "teawallpaper",
-        "url": "https://raw.githubusercontent.com/mlcampbe/teawallpaper/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "feedme",
-        "url": "https://raw.githubusercontent.com/mortensieker/ubersicht/master/feedme/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "pingme",
-        "url": "https://raw.githubusercontent.com/mortensieker/ubersicht/master/pingme/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "weather-forecast-io",
-        "url": "https://raw.githubusercontent.com/mlcampbe/weather-forecast-io/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "home",
-        "url": "https://raw.githubusercontent.com/pacocoursey/home/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "potd",
-        "url": "https://raw.githubusercontent.com/mlcampbe/potd/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "simple-date-time-widget",
-        "url": "https://raw.githubusercontent.com/Handmade-Studios/simple-date-time-widget/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "uebersicht-now-playing",
-        "url": "https://raw.githubusercontent.com/believer/uebersicht-now-playing/master/screenshot.jpg",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "ubersicht-calendar-widget",
-        "url": "https://raw.githubusercontent.com/knazarov/ubersicht-calendar-widget/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
         "id": "APOD",
         "url": "https://raw.githubusercontent.com/KiwiSkunk/APOD/master/screenshot.png",
         "reason": "screenshot http 404"
       },
       {
-        "id": "discordian-date.widget",
-        "url": "https://raw.githubusercontent.com/hpcodecraft/discordian-date.widget/master/screenshot.png",
+        "id": "apod-view",
+        "url": "https://raw.githubusercontent.com/KiwiSkunk/apod-view.widget/d4de90d30a36e8e14bf36bb3895fba33e272a346/screenshot.png",
         "reason": "screenshot http 404"
       },
       {
-        "id": "moon-phase.widget",
-        "url": "https://raw.githubusercontent.com/hpcodecraft/moon-phase.widget/master/screenshot.png",
+        "id": "app-launcher",
+        "url": "https://raw.githubusercontent.com/travtrigs/app-launcher.widget/d6bc54d1c35414a0b09661dee04c7841f54d48a3/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "bingwall",
+        "url": "https://raw.githubusercontent.com/alebertacco/bingwall/master/./screenshot.png",
         "reason": "screenshot http 404"
       },
       {
@@ -137,23 +52,13 @@
         "reason": "screenshot http 404"
       },
       {
-        "id": "Mond",
-        "url": "https://raw.githubusercontent.com/EinfachNoan/Mond/master/screenshot.png",
+        "id": "countdown-timer.widget",
+        "url": "https://raw.githubusercontent.com/jgurubalan/countdown-timer.widget/master/screenshot.png",
         "reason": "screenshot http 404"
       },
       {
-        "id": "inet.widget",
-        "url": "https://raw.githubusercontent.com/avm-sh-inc/inet.widget/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "ubersicht-btc-usd",
-        "url": "https://raw.githubusercontent.com/tribeiros/ubersicht-btc-usd/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "ubersicht-things3",
-        "url": "https://raw.githubusercontent.com/tribeiros/ubersicht-things3/master/screenshot.png",
+        "id": "cryptowidget",
+        "url": "https://raw.githubusercontent.com/avocadomaster/cryptowidget/master/./screenshot.png",
         "reason": "screenshot http 404"
       },
       {
@@ -162,23 +67,13 @@
         "reason": "screenshot too large"
       },
       {
-        "id": "widgets",
-        "url": "https://raw.githubusercontent.com/tly1378/widgets/master/screenshot.png",
+        "id": "diel",
+        "url": "https://raw.githubusercontent.com/deadquiet42/diel/master/screenshot.png",
         "reason": "screenshot http 404"
       },
       {
-        "id": "solar-prop.widget",
-        "url": "https://raw.githubusercontent.com/jgurubalan/solar-prop.widget/master/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "apod-view",
-        "url": "https://raw.githubusercontent.com/KiwiSkunk/apod-view.widget/d4de90d30a36e8e14bf36bb3895fba33e272a346/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "countdown-timer.widget",
-        "url": "https://raw.githubusercontent.com/jgurubalan/countdown-timer.widget/master/screenshot.png",
+        "id": "discordian-date.widget",
+        "url": "https://raw.githubusercontent.com/hpcodecraft/discordian-date.widget/master/screenshot.png",
         "reason": "screenshot http 404"
       },
       {
@@ -187,13 +82,8 @@
         "reason": "screenshot http 404"
       },
       {
-        "id": "app-launcher",
-        "url": "https://raw.githubusercontent.com/travtrigs/app-launcher.widget/d6bc54d1c35414a0b09661dee04c7841f54d48a3/screenshot.png",
-        "reason": "screenshot http 404"
-      },
-      {
-        "id": "diel",
-        "url": "https://raw.githubusercontent.com/deadquiet42/diel/master/screenshot.png",
+        "id": "feedme",
+        "url": "https://raw.githubusercontent.com/mortensieker/ubersicht/master/feedme/screenshot.png",
         "reason": "screenshot http 404"
       },
       {
@@ -202,8 +92,18 @@
         "reason": "screenshot http 404"
       },
       {
-        "id": "oratio-widget",
-        "url": "https://raw.githubusercontent.com/ewijaya/oratio-widget/master/screenshot.png",
+        "id": "home",
+        "url": "https://raw.githubusercontent.com/pacocoursey/home/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "inet.widget",
+        "url": "https://raw.githubusercontent.com/avm-sh-inc/inet.widget/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "JapaneseCalendar-widget",
+        "url": "https://raw.githubusercontent.com/Gr3yR0n1n/JapaneseCalendar-widget/master/./screenshot.png",
         "reason": "screenshot http 404"
       },
       {
@@ -212,8 +112,108 @@
         "reason": "screenshot http 404"
       },
       {
+        "id": "Mandarin-Chinese-Word-Of-The-Day-widget",
+        "url": "https://raw.githubusercontent.com/himynameisbeni/Mandarin-Chinese-Word-Of-The-Day-widget/master/./screenshot.jpg",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "mbta-widget",
+        "url": "https://raw.githubusercontent.com/joshuaswilcox/mbta-widget/master/./screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "Mond",
+        "url": "https://raw.githubusercontent.com/EinfachNoan/Mond/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "moon-phase.widget",
+        "url": "https://raw.githubusercontent.com/hpcodecraft/moon-phase.widget/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "oratio-widget",
+        "url": "https://raw.githubusercontent.com/ewijaya/oratio-widget/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "outdated-brew-formulae",
+        "url": "https://raw.githubusercontent.com/gregmajor/ubersicht-outdated-brew-formulae-widget/master/./screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "pingme",
+        "url": "https://raw.githubusercontent.com/mortensieker/ubersicht/master/pingme/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "potd",
+        "url": "https://raw.githubusercontent.com/mlcampbe/potd/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "SDCardLocation",
+        "url": "https://raw.githubusercontent.com/mlcampbe/SDCardLocation/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "simple-date-time-widget",
+        "url": "https://raw.githubusercontent.com/Handmade-Studios/simple-date-time-widget/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "solar-prop.widget",
+        "url": "https://raw.githubusercontent.com/jgurubalan/solar-prop.widget/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
         "id": "solar-system.widget",
         "url": "https://raw.githubusercontent.com/travtrigs/solar-system.widget/acc8e371486f2ace0b0abe91865ea15602d6cd2e/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "teawallpaper",
+        "url": "https://raw.githubusercontent.com/mlcampbe/teawallpaper/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "ubersicht-btc-usd",
+        "url": "https://raw.githubusercontent.com/tribeiros/ubersicht-btc-usd/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "ubersicht-calendar-widget",
+        "url": "https://raw.githubusercontent.com/knazarov/ubersicht-calendar-widget/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "ubersicht-things3",
+        "url": "https://raw.githubusercontent.com/tribeiros/ubersicht-things3/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "uebersicht-ethereum-usd-price",
+        "url": "https://raw.githubusercontent.com/AdrienKuhn/uebersicht-ethereum-usd-price/master/./screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "uebersicht-now-playing",
+        "url": "https://raw.githubusercontent.com/believer/uebersicht-now-playing/master/screenshot.jpg",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "vsts.widget",
+        "url": "https://raw.githubusercontent.com/GregaVrbancic/vsts.widget/master/./screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "weather-forecast-io",
+        "url": "https://raw.githubusercontent.com/mlcampbe/weather-forecast-io/master/screenshot.png",
+        "reason": "screenshot http 404"
+      },
+      {
+        "id": "widgets",
+        "url": "https://raw.githubusercontent.com/tly1378/widgets/master/screenshot.png",
         "reason": "screenshot http 404"
       }
     ]

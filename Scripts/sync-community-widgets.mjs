@@ -1197,10 +1197,39 @@ async function sync() {
   };
 
   const generatedAt = new Date().toISOString();
+  // Thumbnail workers finish in arbitrary order; sort failures so two runs of an
+  // unchanged catalog are byte-identical.
+  failures.sort((a, b) => String(a.id || '').localeCompare(String(b.id || ''))
+    || String(a.reason || '').localeCompare(String(b.reason || '')));
   const categoryCounts = widgets.reduce((acc, w) => { acc[w.category] = (acc[w.category] || 0) + 1; return acc; }, {});
   const hostedCount = widgets.filter(w => w.hosted).length;
   const katikatiCount = widgets.filter(w => w.collection === 'katikati').length;
   const officialRepoCount = widgets.filter(w => w.inOfficialRepo).length;
+
+  // Refuse to overwrite a healthy catalog with a smaller one. The validator runs
+  // the same floors in CI; this keeps a bad upstream sync from destroying data.
+  const guardsPath = path.join(OUT_DIR, 'guards.json');
+  if (await exists(guardsPath)) {
+    const guards = JSON.parse(await fs.readFile(guardsPath, 'utf8'));
+    const problems = [];
+    const check = (label, actual, minimum) => {
+      if (Number.isFinite(minimum) && actual < minimum) problems.push(`${label} ${actual} < ${minimum}`);
+    };
+    check('widgets', widgets.length, guards.minWidgets);
+    check('KatiKati', katikatiCount, guards.minKatikati);
+    check('hosted', hostedCount, guards.minHosted);
+    check('official', officialRepoCount, guards.minOfficial);
+    check('thumbnails', widgets.filter(w => w.screenshot).length, guards.minThumbnails);
+    for (const [category, minimum] of Object.entries(guards.categoryMinimums || {})) {
+      check(category, categoryCounts[category] || 0, minimum);
+    }
+    if (problems.length) {
+      console.error('catalog guards failed; keeping the existing catalog:');
+      for (const problem of problems) console.error(`  · ${problem}`);
+      process.exitCode = 1;
+      return;
+    }
+  }
 
   const catalog = {
     version: 1,
