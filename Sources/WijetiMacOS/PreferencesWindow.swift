@@ -92,6 +92,9 @@ public final class PreferencesModel: ObservableObject {
     /// describe how the desktop is laid out, not how one widget renders.
     @Published public var dockClearance: DockClearance = WidgetPlacementPreferences.load().dockClearance
     @Published public var overlapPolicy: WidgetOverlap = WidgetPlacementPreferences.load().overlap
+    /// Whether an overlap the user did not ask for is pointed out. Widgets may overlap either
+    /// way; this is only whether Wijeti says so.
+    @Published public var warnOnOverlap: Bool = WidgetPlacementPreferences.load().warnOnOverlap
 
 
     private let host: HostApp
@@ -126,6 +129,7 @@ public final class PreferencesModel: ObservableObject {
         let placement = WidgetPlacementPreferences.load(defaults: defaults)
         dockClearance = placement.dockClearance
         overlapPolicy = placement.overlap
+        warnOnOverlap = placement.warnOnOverlap
         if let port = host.port {
             serverStatus = "Running on port \(port)"
             serverHealthy = true
@@ -160,6 +164,18 @@ public final class PreferencesModel: ObservableObject {
         } else {
             status = "Widgets keep clear of the KatiKati dock and the system Dock."
         }
+    }
+
+    /// Turns the overlap warning off or back on. Overlapping is allowed either way.
+    public func setWarnOnOverlap(_ value: Bool) {
+        guard value != warnOnOverlap else { return }
+        warnOnOverlap = value
+        var placement = WidgetPlacementPreferences.load(defaults: defaults)
+        placement.warnOnOverlap = value
+        placement.save(defaults: defaults)
+        status = value
+            ? "Wijeti will tell you when widgets overlap."
+            : "Overlap warnings are off."
     }
 
     /// Forces widgets to stack on one another when the work area is crowded.
@@ -409,6 +425,13 @@ struct WidgetSettingsView: View {
                     Text("Allow stacking").tag(WidgetOverlap.stack)
                 }
                 .pickerStyle(.segmented)
+
+                Toggle("Warn when widgets overlap", isOn: Binding(
+                    get: { model.warnOnOverlap },
+                    set: { model.setWarnOnOverlap($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .help("Widgets may overlap. This only decides whether Wijeti says so.")
 
                 if model.dockClearance == .allowUnderDock {
                     Label(

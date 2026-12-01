@@ -56,6 +56,8 @@ public final class ScreenCoordinator {
     private var dockBands: [DockBand] = []
     private var lastNativePolicy = ""
     private var lastPublishedWidgets = ""
+    /// The overlap the user was last told about, so a 1 Hz poll does not repeat the same toast.
+    private var lastOverlapSignature = ""
 
     public init(argvPath: String, openExternal: @escaping (URL) -> Void,
                 defaults: UserDefaults = .standard) {
@@ -216,6 +218,65 @@ public final class ScreenCoordinator {
         }
 
         publishWidgets()
+        warnAboutOverlaps()
+    }
+
+    /// Points out overlapping widgets, once per shape of overlap.
+    ///
+    /// They are allowed to overlap — this is a note, not a correction, and it says where to turn
+    /// it off. Overlaps are read from the placements the canvases actually drew, so the count
+    /// matches what is on screen rather than what a policy intended.
+    @MainActor
+    private func warnAboutOverlaps() {
+        var pairs = 0
+        var example = ""
+        for entry in nativeCanvases.values {
+            let frames = entry.controller.placements.map {
+                (id: $0.kind.rawValue,
+                 rect: CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height))
+            }
+            for i in frames.indices where i + 1 < frames.count {
+                for j in frames.indices where j > i {
+                    guard frames[i].rect.intersects(frames[j].rect) else { continue }
+                    pairs += 1
+                    if example.isEmpty { example = "\(frames[i].id) and \(frames[j].id)" }
+                }
+            }
+        }
+        guard pairs > 0 else {
+            lastOverlapSignature = ""
+            return
+        }
+        let signature = "\(pairs)|\(example)"
+        guard signature != lastOverlapSignature else { return }
+        lastOverlapSignature = signature
+        NSLog("overlap: %d pair(s), e.g. %@", pairs, example)
+        guard WidgetPlacementPreferences.load(defaults: defaults).warnOnOverlap else { return }
+        WarningToastPresenter.show(
+            "\(pairs) widget pair\(pairs == 1 ? "" : "s") overlap — \(example). "
+                + "Settings › Widgets can spread them out, or switch this warning off.",
+            symbol: "rectangle.on.rectangle"
+        )
+    }
+
+    /// One line for the menu bar: whether KatiKati's dock is known and whether widgets clear it.
+    public var dockStatus: String {
+        guard let screen = NSScreen.main else { return "No display" }
+        let prefs = WidgetPlacementPreferences.load(defaults: defaults)
+        let bands = bridge.katiKatiState?.dockBands ?? []
+        guard !bands.isEmpty else {
+            return prefs.dockClearance == .keepClear
+                ? "KatiKati dock: not published — start KatiKati to share it"
+                : "KatiKati dock: not published, widgets may sit behind it"
+        }
+        let area = WidgetWorkArea.area(
+            screen: screen.frame, visible: screen.visibleFrame,
+            bands: bands, clearance: prefs.dockClearance
+        )
+        let reserved = Int(max(0, screen.visibleFrame.height - area.height).rounded())
+        return prefs.dockClearance == .keepClear
+            ? "KatiKati dock: \(reserved) pt reserved, widgets keep clear"
+            : "KatiKati dock: \(reserved) pt, widgets may sit behind it"
     }
 
     /// Writes where the cards actually are into `wijeti-state.json`, in Cocoa screen points, so

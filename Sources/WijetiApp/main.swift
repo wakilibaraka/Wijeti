@@ -491,6 +491,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(showLibrary(_:)),
             keyEquivalent: "l"
         )
+        addMenuItem(
+            to: widgetsMenu,
+            title: "Lock Screen Studio…",
+            action: #selector(showLockStudio(_:)),
+            key: "l",
+            modifiers: [.command, .shift]
+        )
         widgetsMenu.addItem(
             withTitle: "Open Widgets Folder",
             action: #selector(openWidgetFolder(_:)),
@@ -556,6 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // ends here at the app delegate — the same route the status menu already relies on.
     @objc private func showPreferences(_ sender: Any?) { preferences.show() }
     @objc private func showLibrary(_ sender: Any?) { library.show() }
+    @objc private func showLockStudio(_ sender: Any?) { host.lockScreenStudio.show() }
     @objc private func openWidgetFolder(_ sender: Any?) { host.revealWidgetDirectory() }
     @objc private func closeKeyWindow(_ sender: Any?) { NSApp.keyWindow?.performClose(nil) }
     @objc private func refreshAllWidgets(_ sender: Any?) { host.refreshWidgets() }

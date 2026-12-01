@@ -1,4 +1,5 @@
 import AppKit
+import WijetiCore
 
 /// The menu-bar item, ported from `-[UBAppDelegate addStatusItemToMenu:]` plus the
 /// `showPreferences: / openWidgetDir: / visitWidgetGallery: / refreshWidgets:` actions.
@@ -73,6 +74,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let addWidgets = makeMenuItem("Add Widgets…", #selector(addWidgets))
         addWidgets.keyEquivalent = "n"
         menu.addItem(addWidgets)
+        menu.addItem(makeMenuItem("Lock Screen Studio…", #selector(openLockStudio)))
         let refreshAll = makeMenuItem("Refresh All Widgets", #selector(refreshAll))
         refreshAll.keyEquivalent = "r"
         menu.addItem(refreshAll)
@@ -84,6 +86,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         // launch flag, so the feature existed but no user could find it.
         menu.addItem(makeMenuItem("Install Bundled Widgets", #selector(installBundledWidgets)))
         menu.addItem(makeMenuItem("Visit Widget Gallery", #selector(visitGallery)))
+        menu.addItem(desktopWidgetsMenu())
         menu.addItem(.separator())
 
         let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -358,6 +361,53 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     @objc private func reloadWidgets() { host.reloadWidgets() }
     @objc private func openWidgetFolder() { host.revealWidgetDirectory() }
     @objc private func installBundledWidgets() { host.installPresets() }
+    /// Desktop placement in the menu bar, next to the widgets it affects: how the KatiKati dock
+    /// is treated, whether an overlap is pointed out, and the dock's current measurement.
+    private func desktopWidgetsMenu() -> NSMenuItem {
+        let placement = WidgetPlacementPreferences.load()
+        let root = NSMenuItem(title: "Desktop Widgets", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+
+        let dock = makeMenuItem("Keep clear of KatiKati's dock", #selector(toggleDockClearance))
+        dock.state = placement.dockClearance == .keepClear ? .on : .off
+        submenu.addItem(dock)
+
+        let warn = makeMenuItem("Warn when widgets overlap", #selector(toggleOverlapWarning))
+        warn.state = placement.warnOnOverlap ? .on : .off
+        submenu.addItem(warn)
+
+        submenu.addItem(.separator())
+        let status = NSMenuItem(title: host.coordinator.dockStatus, action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        submenu.addItem(status)
+
+        root.submenu = submenu
+        return root
+    }
+
+    @objc private func openLockStudio() {
+        MainActor.assumeIsolated { host.lockScreenStudio.show() }
+    }
+
+    @objc private func toggleDockClearance() {
+        var placement = WidgetPlacementPreferences.load()
+        placement.dockClearance = placement.dockClearance == .keepClear ? .allowUnderDock : .keepClear
+        placement.save()
+        host.coordinator.refresh()
+        if placement.dockClearance == .allowUnderDock {
+            WarningToastPresenter.show(
+                "Widgets may now sit behind KatiKati's dock. Turn \u{201c}Keep clear\u{201d} back on in Desktop Widgets.",
+                symbol: "dock.rectangle"
+            )
+        }
+    }
+
+    @objc private func toggleOverlapWarning() {
+        var placement = WidgetPlacementPreferences.load()
+        placement.warnOnOverlap.toggle()
+        placement.save()
+    }
+
     @objc private func openLibrary() { onOpenLibrary?() }
     @objc private func addWidgets() { onAddWidgets?() }
     @objc private func visitGallery() { host.visitGallery() }

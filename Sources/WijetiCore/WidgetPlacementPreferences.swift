@@ -8,13 +8,19 @@ import Foundation
 public struct WidgetPlacementPreferences: Equatable, Sendable {
     public var dockClearance: DockClearance
     public var overlap: WidgetOverlap
+    /// Widgets are allowed to overlap; this only decides whether Wijeti says so. On by default —
+    /// an overlap the user did not intend is usually a surprise, and the warning is ignorable.
+    public var warnOnOverlap: Bool
 
     public static let dockClearanceKey = "com.wijeti.widgets.dockClearance"
     public static let overlapKey = "com.wijeti.widgets.overlap"
+    public static let warnOnOverlapKey = "com.wijeti.widgets.warnOnOverlap"
 
-    public init(dockClearance: DockClearance = .keepClear, overlap: WidgetOverlap = .spread) {
+    public init(dockClearance: DockClearance = .keepClear, overlap: WidgetOverlap = .spread,
+                warnOnOverlap: Bool = true) {
         self.dockClearance = dockClearance
         self.overlap = overlap
+        self.warnOnOverlap = warnOnOverlap
     }
 
     /// Unknown or missing values fall back to the safe pair, so a hand-edited defaults file can
@@ -24,13 +30,17 @@ public struct WidgetPlacementPreferences: Equatable, Sendable {
             dockClearance: defaults.string(forKey: dockClearanceKey)
                 .flatMap(DockClearance.init(rawValue:)) ?? .keepClear,
             overlap: defaults.string(forKey: overlapKey)
-                .flatMap(WidgetOverlap.init(rawValue:)) ?? .spread
+                .flatMap(WidgetOverlap.init(rawValue:)) ?? .spread,
+            // `object(forKey:)` rather than `bool(forKey:)`: an unset key must mean "warn", not
+            // "the user switched it off".
+            warnOnOverlap: defaults.object(forKey: warnOnOverlapKey) as? Bool ?? true
         )
     }
 
     public func save(defaults: UserDefaults = .standard) {
         defaults.set(dockClearance.rawValue, forKey: Self.dockClearanceKey)
         defaults.set(overlap.rawValue, forKey: Self.overlapKey)
+        defaults.set(warnOnOverlap, forKey: Self.warnOnOverlapKey)
     }
 }
 
