@@ -118,7 +118,10 @@ final class WijetiBridgeTests: XCTestCase {
 
     // MARK: Redaction
 
-    func testPrivateDetailHidesNamesButKeepsShape() {
+    /// Busy-only redacts the calendar, which is what its "Event detail" row means. The track
+    /// passes through untouched: the system's lock screen shows what is playing, and hiding it
+    /// here is what kept the lock music card empty.
+    func testPrivateDetailHidesEventNamesButKeepsMusicAndShape() {
         let shared = SharedData(
             weather: WeatherSnapshot(temperatureCelsius: 21, place: "Nairobi"),
             nowPlaying: NowPlayingSnapshot(title: "Song", artist: "Band", album: "LP", isPlaying: true),
@@ -127,8 +130,8 @@ final class WijetiBridgeTests: XCTestCase {
         let redacted = shared.redacted(for: .busyOnly)
         XCTAssertEqual(redacted.calendarEvents.first?.title, "Busy")
         XCTAssertEqual(redacted.calendarEvents.first?.start, 1)
-        XCTAssertNil(redacted.nowPlaying?.title)
-        XCTAssertNil(redacted.nowPlaying?.artist)
+        XCTAssertEqual(redacted.nowPlaying?.title, "Song")
+        XCTAssertEqual(redacted.nowPlaying?.artist, "Band")
         XCTAssertEqual(redacted.nowPlaying?.isPlaying, true)
         XCTAssertEqual(redacted.weather?.temperatureCelsius, 21)
         XCTAssertEqual(shared.redacted(for: .titles), shared)

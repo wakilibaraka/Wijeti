@@ -170,7 +170,12 @@ public struct SharedData: Codable, Equatable, Sendable {
     }
 
     /// Redaction happens in the writer, before the file lands, so a lock-surface widget cannot
-    /// read a title the user asked to hide. Weather and times survive; names do not.
+    /// read a calendar title the user asked to hide. Weather and times always survive.
+    ///
+    /// Busy-only is the calendar switch — the settings row calls it "Event detail" — so it hides
+    /// event names and nothing else. Music titles and artists pass through: the system's own lock
+    /// screen shows what is playing, and redacting it here left the lock music card with no track
+    /// to draw, which read as "music never appears on the lock screen".
     public func redacted(for detail: LockScreenDetail, busyPlaceholder: String = "Busy") -> SharedData {
         guard detail == .busyOnly else { return self }
         var copy = self
@@ -178,12 +183,6 @@ public struct SharedData: Codable, Equatable, Sendable {
             var redacted = event
             redacted.title = busyPlaceholder
             return redacted
-        }
-        if var playing = copy.nowPlaying {
-            playing.title = nil
-            playing.artist = nil
-            playing.album = nil
-            copy.nowPlaying = playing
         }
         return copy
     }

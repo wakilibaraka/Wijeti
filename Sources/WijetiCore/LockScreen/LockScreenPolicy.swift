@@ -7,15 +7,19 @@ public struct LockScreenRow: Equatable, Sendable, Identifiable {
     public var countdownLabel: String?
     public var isOngoing: Bool
     public var colorRGB: [Double]
+    /// When the row starts, so event rows and locally computed holiday rows merge into the one
+    /// order the card shows.
+    public var start: TimeInterval
 
     public init(id: String, title: String, timeLabel: String, countdownLabel: String?,
-                isOngoing: Bool, colorRGB: [Double]) {
+                isOngoing: Bool, colorRGB: [Double], start: TimeInterval = 0) {
         self.id = id
         self.title = title
         self.timeLabel = timeLabel
         self.countdownLabel = countdownLabel
         self.isOngoing = isOngoing
         self.colorRGB = colorRGB
+        self.start = start
     }
 }
 
@@ -67,9 +71,24 @@ public enum LockScreenPolicy {
                     countdownLabel: countdown(from: event.start, to: event.end, now: now, isOngoing: isOngoing,
                                               isAllDay: event.isAllDay),
                     isOngoing: isOngoing,
-                    colorRGB: event.colorRGB
+                    colorRGB: event.colorRGB,
+                    start: event.start
                 )
             }
+    }
+
+    /// Event rows and holiday rows in one list, soonest first, capped so the card stays small.
+    ///
+    /// Holidays are built separately rather than as calendar events on purpose: an event row is
+    /// redacted to "Busy" when the user asked for busy-only, and a public holiday is not private
+    /// information, so its name has to survive that setting.
+    public static func merging(
+        _ eventRows: [LockScreenRow],
+        with holidayRows: [LockScreenRow],
+        limit: Int = 3
+    ) -> [LockScreenRow] {
+        guard limit > 0 else { return [] }
+        return Array((eventRows + holidayRows).sorted { $0.start < $1.start }.prefix(limit))
     }
 
     /// "Now", "12m", "3h 5m", "2d", and `nil` once it has ended.
