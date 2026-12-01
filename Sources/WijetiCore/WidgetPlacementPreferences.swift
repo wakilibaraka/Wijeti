@@ -1,24 +1,27 @@
 import CoreGraphics
 import Foundation
 
-/// The two desktop-placement policies the user controls in Settings › Widgets.
+/// The desktop-placement policies the user controls in Settings › Widgets.
 ///
-/// Both are app preferences, not per-widget settings: the widget server owns
+/// These are app preferences, not per-widget settings: the widget server owns
 /// `WidgetSettings.json`, and this is about how the desktop as a whole is laid out.
+///
+/// There is deliberately no "keep clear of the dock" switch any more. Reserving a dock band
+/// shrank the work area, and the layout then scaled and shifted to fit it, which moved cards
+/// around and pushed some of them out of sight — worse than the overlap it was meant to prevent.
+/// Widgets now keep the whole desktop and Wijeti warns when one lands under the dock.
 public struct WidgetPlacementPreferences: Equatable, Sendable {
-    public var dockClearance: DockClearance
     public var overlap: WidgetOverlap
     /// Widgets are allowed to overlap; this only decides whether Wijeti says so. On by default —
     /// an overlap the user did not intend is usually a surprise, and the warning is ignorable.
     public var warnOnOverlap: Bool
 
+    /// Retired: the dock is no longer reserved. Kept so a stale value in defaults can be cleared.
     public static let dockClearanceKey = "com.wijeti.widgets.dockClearance"
     public static let overlapKey = "com.wijeti.widgets.overlap"
     public static let warnOnOverlapKey = "com.wijeti.widgets.warnOnOverlap"
 
-    public init(dockClearance: DockClearance = .keepClear, overlap: WidgetOverlap = .spread,
-                warnOnOverlap: Bool = true) {
-        self.dockClearance = dockClearance
+    public init(overlap: WidgetOverlap = .spread, warnOnOverlap: Bool = true) {
         self.overlap = overlap
         self.warnOnOverlap = warnOnOverlap
     }
@@ -27,8 +30,6 @@ public struct WidgetPlacementPreferences: Equatable, Sendable {
     /// never leave widgets behind the dock.
     public static func load(defaults: UserDefaults = .standard) -> WidgetPlacementPreferences {
         WidgetPlacementPreferences(
-            dockClearance: defaults.string(forKey: dockClearanceKey)
-                .flatMap(DockClearance.init(rawValue:)) ?? .keepClear,
             overlap: defaults.string(forKey: overlapKey)
                 .flatMap(WidgetOverlap.init(rawValue:)) ?? .spread,
             // `object(forKey:)` rather than `bool(forKey:)`: an unset key must mean "warn", not
@@ -38,7 +39,6 @@ public struct WidgetPlacementPreferences: Equatable, Sendable {
     }
 
     public func save(defaults: UserDefaults = .standard) {
-        defaults.set(dockClearance.rawValue, forKey: Self.dockClearanceKey)
         defaults.set(overlap.rawValue, forKey: Self.overlapKey)
         defaults.set(warnOnOverlap, forKey: Self.warnOnOverlapKey)
     }
@@ -58,23 +58,15 @@ public extension CGRect {
     }
 }
 
-/// The work area for one display: `NSScreen.visibleFrame` (the system Dock already removed) with
-/// every dock band KatiKati publishes trimmed off by the shared rule.
+/// The work area for one display: `NSScreen.visibleFrame`, whole.
+///
+/// KatiKati's dock band is *not* subtracted. Trimming it shrank the work area, and the layout
+/// scaled cards into whatever was left; a card that had been placed near the bottom moved north
+/// or shrank until it was barely there. Overlap is what actually matters to the user, so the
+/// desktop stays whole and `coveredHeight` below is the number the warning quotes.
 public enum WidgetWorkArea {
-    public static func area(
-        screen: CGRect,
-        visible: CGRect,
-        bands: [DockBand],
-        clearance: DockClearance,
-        gap: Double = WidgetPlacementRules.defaultGap
-    ) -> CGRect {
-        CGRect(WidgetPlacementRules.clearingDock(
-            BridgeRect(visible),
-            screen: BridgeRect(screen),
-            bands: bands,
-            clearance: clearance,
-            gap: gap
-        ))
+    public static func area(screen: CGRect, visible: CGRect) -> CGRect {
+        visible
     }
 
     /// How much of `frame` a visible dock band covers — the number the warning copy quotes.
@@ -88,3 +80,23 @@ public enum WidgetWorkArea {
             .max() ?? 0
     }
 }
+
+/// Whether a widget's frame may sit under a published dock band.
+///
+/// This is what the desktop warning is built on: the app never moves a widget for the dock, it
+/// only says so. Frames are Cocoa coordinates (bottom-left origin), like the bands.
+public enum WidgetPlacementWarning {
+    /// The widgets a visible dock band covers, in the order they were given.
+    public static func widgetsUnderDock(
+        _ frames: [(id: String, rect: CGRect)],
+        bands: [DockBand],
+        screen: CGRect
+    ) -> [String] {
+        guard !bands.isEmpty else { return [] }
+        return frames.compactMap { frame in
+            WidgetWorkArea.coveredHeight(of: frame.rect, bands: bands, screen: screen) > 0
+                ? frame.id : nil
+        }
+    }
+}
+

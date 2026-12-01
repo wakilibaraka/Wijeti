@@ -88,9 +88,8 @@ public final class PreferencesModel: ObservableObject {
     @Published public var developerMode: Bool = DeveloperMode.isEnabled
     @Published public var serverStatus: String = ""
     @Published public var serverHealthy: Bool = false
-    /// The two desktop-placement policies. Kept as app preferences, not widget settings: they
-    /// describe how the desktop is laid out, not how one widget renders.
-    @Published public var dockClearance: DockClearance = WidgetPlacementPreferences.load().dockClearance
+    /// The desktop-placement policy and its warning. Kept as app preferences, not widget
+    /// settings: they describe how the desktop is laid out, not how one widget renders.
     @Published public var overlapPolicy: WidgetOverlap = WidgetPlacementPreferences.load().overlap
     /// Whether an overlap the user did not ask for is pointed out. Widgets may overlap either
     /// way; this is only whether Wijeti says so.
@@ -127,7 +126,6 @@ public final class PreferencesModel: ObservableObject {
         launchAtLogin = LoginItem.isEnabled
         developerMode = DeveloperMode.isEnabled
         let placement = WidgetPlacementPreferences.load(defaults: defaults)
-        dockClearance = placement.dockClearance
         overlapPolicy = placement.overlap
         warnOnOverlap = placement.warnOnOverlap
         if let port = host.port {
@@ -145,25 +143,6 @@ public final class PreferencesModel: ObservableObject {
         developerMode = enabled
         UserDefaults.standard.set(enabled, forKey: DeveloperMode.defaultsKey)
         host.coordinator.setInspectable(enabled)
-    }
-
-    /// Forces widgets behind the KatiKati dock. The default keeps them clear; switching that
-    /// off is the user's call but it is worth a toast, because nothing else in the app says so.
-    public func setDockClearance(_ value: DockClearance) {
-        guard value != dockClearance else { return }
-        dockClearance = value
-        var placement = WidgetPlacementPreferences.load(defaults: defaults)
-        placement.dockClearance = value
-        placement.save(defaults: defaults)
-        host.coordinator.refresh()
-        if value == .allowUnderDock {
-            status = "Widgets may now sit behind the KatiKati dock."
-            warn(
-                "Widgets can now sit under the KatiKati dock. Turn \u{201c}Keep clear of the Dock\u{201d} back on to lift them clear."
-            )
-        } else {
-            status = "Widgets keep clear of the KatiKati dock and the system Dock."
-        }
     }
 
     /// Turns the overlap warning off or back on. Overlapping is allowed either way.
@@ -392,31 +371,19 @@ struct WidgetSettingsView: View {
         }
     }
 
-    /// Desktop placement: the default keeps widgets clear of KatiKati's dock and out of each
-    /// other's way. Both forcing options say what they cost, inline and in a toast.
+    /// Desktop placement. Widgets keep the whole desktop and are never moved for the dock or for
+    /// each other; the footer says so, because the previous version did move them.
     private var placementSection: some View {
-        let forced = model.dockClearance == .allowUnderDock || model.overlapPolicy == .stack
         return insetGroupedSection(
             badge: "dock.rectangle",
-            tone: forced ? .negative : .accent,
+            tone: .accent,
             title: "Desktop placement",
-            subtitle: forced
-                ? "Forced placement is on. Widgets can be hidden or stacked."
-                : "Widgets stay clear of the KatiKati dock and of each other.",
-            footer: forced
-                ? "KatiKati\u{2019}s dock position is published to Wijeti, so \u{201c}Keep clear\u{201d} also follows the dock to another display or edge."
-                : "The work area shrinks by the dock\u{2019}s height, and the layout scales to fit rather than overlapping."
+            subtitle: "Widgets stay where you put them. Wijeti warns when one may be covered by the "
+                + "Dock or by another widget.",
+            footer: "The Dock and KatiKati\u{2019}s dock are not reserved: nothing is nudged, shrunk or "
+                + "scaled out of their way."
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                Picker("KatiKati dock", selection: Binding(
-                    get: { model.dockClearance },
-                    set: { model.setDockClearance($0) }
-                )) {
-                    Text("Keep clear of the Dock").tag(DockClearance.keepClear)
-                    Text("Allow behind the Dock").tag(DockClearance.allowUnderDock)
-                }
-                .pickerStyle(.segmented)
-
                 Picker("Widget overlap", selection: Binding(
                     get: { model.overlapPolicy },
                     set: { model.setOverlapPolicy($0) }
@@ -426,22 +393,14 @@ struct WidgetSettingsView: View {
                 }
                 .pickerStyle(.segmented)
 
-                Toggle("Warn when widgets overlap", isOn: Binding(
+                Toggle("Warn when a widget may be covered", isOn: Binding(
                     get: { model.warnOnOverlap },
                     set: { model.setWarnOnOverlap($0) }
                 ))
                 .toggleStyle(.checkbox)
-                .help("Widgets may overlap. This only decides whether Wijeti says so.")
+                .help("Warns when a widget sits under the Dock or over another widget. "
+                      + "Widgets are never moved to prevent it.")
 
-                if model.dockClearance == .allowUnderDock {
-                    Label(
-                        "Widgets can sit behind the dock and be covered by it.",
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .labelStyle(.titleAndIcon)
-                }
                 if model.overlapPolicy == .stack {
                     Label(
                         "Widgets share one anchor and draw over one another.",

@@ -17,65 +17,30 @@ final class WidgetPlacementTests: XCTestCase {
 
     // MARK: - Work area
 
-    func testBottomDockBandIsTrimmedWithTheClearanceGap() {
-        // The system Dock has already taken 74 pt of `visibleFrame`; Dock II adds its own 72 pt.
+    /// KatiKati's band is reported, never reserved. Reserving it used to shrink the desktop, and the
+    /// layout then scaled cards into what was left, which moved and hid them; the warning replaces it.
+    func testDockBandDoesNotShrinkTheWorkArea() {
         let visible = CGRect(x: 0, y: 0, width: 1440, height: 826)
-        let area = WidgetWorkArea.area(
-            screen: screen, visible: visible,
-            bands: [band(CGRect(x: 0, y: 0, width: 1440, height: 72))],
-            clearance: .keepClear
+        let area = WidgetWorkArea.area(screen: screen, visible: visible)
+        XCTAssertEqual(area, visible, "a published dock band must not take desktop away")
+        XCTAssertEqual(
+            WidgetWorkArea.area(screen: screen, visible: screen),
+            screen,
+            "no band, no change"
         )
-        XCTAssertEqual(area.minY, 80, accuracy: 0.001, "dock height plus the 8 pt gap")
-        XCTAssertEqual(area.height, 746, accuracy: 0.001)
-        XCTAssertEqual(area.width, 1440, accuracy: 0.001)
     }
 
-    func testLeftDockBandIsTrimmed() {
-        let area = WidgetWorkArea.area(
-            screen: screen, visible: screen,
-            bands: [band(CGRect(x: 0, y: 0, width: 60, height: 900))],
-            clearance: .keepClear
+    /// What the warning is built on: a card sitting in the band is covered, one above it is not.
+    func testCardInsideTheBandIsReportedCovered() {
+        let bands = [band(CGRect(x: 0, y: 0, width: 1440, height: 72))]
+        let inBand = CGRect(x: 400, y: 10, width: 200, height: 120)
+        let above = CGRect(x: 400, y: 200, width: 200, height: 120)
+        XCTAssertGreaterThan(
+            WidgetWorkArea.coveredHeight(of: inBand, bands: bands, screen: screen),
+            0,
+            "a card low enough to sit behind the dock is what the toast quotes"
         )
-        XCTAssertEqual(area.minX, 68, accuracy: 0.001)
-        XCTAssertEqual(area.width, 1372, accuracy: 0.001)
-        XCTAssertEqual(area.height, 900, accuracy: 0.001)
-    }
-
-    func testRightDockBandIsTrimmed() {
-        let area = WidgetWorkArea.area(
-            screen: screen, visible: screen,
-            bands: [band(CGRect(x: 1380, y: 0, width: 60, height: 900))],
-            clearance: .keepClear
-        )
-        XCTAssertEqual(area.maxX, 1372, accuracy: 0.001)
-        XCTAssertEqual(area.width, 1372, accuracy: 0.001)
-    }
-
-    func testAutoHidingDockReservesNothing() {
-        let area = WidgetWorkArea.area(
-            screen: screen, visible: screen,
-            bands: [band(CGRect(x: 0, y: 0, width: 1440, height: 72), autoHide: true)],
-            clearance: .keepClear
-        )
-        XCTAssertEqual(area, screen, "a hidden dock is not on screen, so it reserves no desktop")
-    }
-
-    func testForcedClearanceKeepsTheWholeWorkArea() {
-        let area = WidgetWorkArea.area(
-            screen: screen, visible: screen,
-            bands: [band(CGRect(x: 0, y: 0, width: 1440, height: 72))],
-            clearance: .allowUnderDock
-        )
-        XCTAssertEqual(area, screen)
-    }
-
-    func testBandOnAnotherDisplayReservesNothing() {
-        let area = WidgetWorkArea.area(
-            screen: screen, visible: screen,
-            bands: [band(CGRect(x: 2000, y: 0, width: 1440, height: 72), uuid: "display-2")],
-            clearance: .keepClear
-        )
-        XCTAssertEqual(area, screen)
+        XCTAssertEqual(WidgetWorkArea.coveredHeight(of: above, bands: bands, screen: screen), 0)
     }
 
     func testCoveredReportsOnlyVisibleBandsOnThisDisplay() {
@@ -88,6 +53,27 @@ final class WidgetPlacementTests: XCTestCase {
             BridgeRect(clear), by: [band(CGRect(x: 0, y: 0, width: 1440, height: 72), autoHide: true)],
             on: BridgeRect(screen)
         ))
+    }
+
+    /// The real numbers from this Mac: KatiKati's dock is 46 pt tall, 1062 pt wide, 2 pt off the
+    /// bottom edge. A card whose lower edge reaches into it is reported; one just above is not.
+    func testWarningFindsOnlyTheCardsUnderTheDock() {
+        let bands = [band(CGRect(x: 297, y: 2, width: 1062, height: 46),
+                          uuid: "37D8832A-2D66-02CA-B9F7-8F30A301B230")]
+        let frames = [
+            (id: "calendar", rect: CGRect(x: 0, y: 126, width: 280, height: 200)),
+            (id: "music", rect: CGRect(x: 700, y: 10, width: 280, height: 160)),
+            (id: "weather", rect: CGRect(x: 700, y: 300, width: 280, height: 120)),
+        ]
+        XCTAssertEqual(
+            WidgetPlacementWarning.widgetsUnderDock(frames, bands: bands, screen: screen),
+            ["music"]
+        )
+        XCTAssertEqual(
+            WidgetPlacementWarning.widgetsUnderDock(frames, bands: [], screen: screen),
+            [],
+            "no published dock, nothing to warn about"
+        )
     }
 
     // MARK: - Layout invariants
@@ -187,16 +173,19 @@ final class WidgetPlacementTests: XCTestCase {
         XCTAssertEqual(decoded.widgetLayout.dockClearance, DockClearance.keepClear.rawValue)
     }
 
-    func testUnknownPolicyFallsBackToKeepClear() throws {
+    func testUnknownValuesFallBackAndTheWarningDefaultsOn() throws {
         let suite = "wijeti.placement.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set("nonsense", forKey: WidgetPlacementPreferences.dockClearanceKey)
-        XCTAssertEqual(WidgetPlacementPreferences.load(defaults: defaults).dockClearance, .keepClear)
+
+        defaults.set("nonsense", forKey: WidgetPlacementPreferences.overlapKey)
+        let loaded = WidgetPlacementPreferences.load(defaults: defaults)
+        XCTAssertEqual(loaded.overlap, .spread, "an unknown overlap value spreads rather than stacks")
+        XCTAssertTrue(loaded.warnOnOverlap, "an unset warning key means warn")
 
         var preferences = WidgetPlacementPreferences()
-        preferences.dockClearance = .allowUnderDock
         preferences.overlap = .stack
+        preferences.warnOnOverlap = false
         preferences.save(defaults: defaults)
         XCTAssertEqual(WidgetPlacementPreferences.load(defaults: defaults), preferences)
     }

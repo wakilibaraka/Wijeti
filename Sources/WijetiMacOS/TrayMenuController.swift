@@ -370,11 +370,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let root = NSMenuItem(title: "Desktop Widgets", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
 
-        let dock = makeMenuItem("Keep clear of KatiKati's dock", #selector(toggleDockClearance))
-        dock.state = placement.dockClearance == .keepClear ? .on : .off
-        submenu.addItem(dock)
-
-        let warn = makeMenuItem("Warn when widgets overlap", #selector(toggleOverlapWarning))
+        let warn = makeMenuItem("Warn when a widget may be covered", #selector(toggleOverlapWarning))
         warn.state = placement.warnOnOverlap ? .on : .off
         submenu.addItem(warn)
 
@@ -397,19 +393,6 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
     @objc private func toggleLockAllWidgets() {
         MainActor.assumeIsolated { host.toggleLockAllWidgets() }
-    }
-
-    @objc private func toggleDockClearance() {
-        var placement = WidgetPlacementPreferences.load()
-        placement.dockClearance = placement.dockClearance == .keepClear ? .allowUnderDock : .keepClear
-        placement.save()
-        host.coordinator.refresh()
-        if placement.dockClearance == .allowUnderDock {
-            WarningToastPresenter.show(
-                "Widgets may now sit behind KatiKati's dock. Turn \u{201c}Keep clear\u{201d} back on in Desktop Widgets.",
-                symbol: "dock.rectangle"
-            )
-        }
     }
 
     @objc private func toggleOverlapWarning() {

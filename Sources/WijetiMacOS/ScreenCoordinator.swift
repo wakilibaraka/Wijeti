@@ -58,6 +58,11 @@ public final class ScreenCoordinator {
     private var lastPublishedWidgets = ""
     /// The overlap the user was last told about, so a 1 Hz poll does not repeat the same toast.
     private var lastOverlapSignature = ""
+    /// Web widgets draw inside their page, so their frames are only knowable by asking it. Polled
+    /// at a slow rate (a warning does not need to be instant) and used by the dock/overlap check.
+    private var warnedWebFrames: [Int: [(id: String, rect: CGRect)]] = [:]
+    private var lastWebFramePoll = Date.distantPast
+    private var pollingWebFrames = false
     /// Per-display geometry authored in Edit Desktop Layout.
     private let layoutStore: WidgetLayoutStore
     private var editors: [String: WidgetLayoutEditorController] = [:]
@@ -114,24 +119,19 @@ public final class ScreenCoordinator {
         dockBands = bridge.katiKatiState?.dockBands ?? []
     }
 
-    /// The part of the display widgets may use: `visibleFrame` (the system Dock already removed)
-    /// with KatiKati's dock band trimmed off by the rule both apps share.
+    /// The part of the display widgets may use: the whole `visibleFrame` (the system Dock is
+    /// already removed from it). KatiKati's dock band is reported, never subtracted: reserving it
+    /// shrank the desktop and the layout then scaled cards to fit, which moved them out of sight.
     private func workArea(for screen: NSScreen) -> CGRect {
-        WidgetWorkArea.area(
-            screen: screen.frame,
-            visible: screen.visibleFrame,
-            bands: dockBands,
-            clearance: placement.dockClearance
-        )
+        WidgetWorkArea.area(screen: screen.frame, visible: screen.visibleFrame)
     }
 
-    /// Vertical and horizontal points a dock band took out of the work area, for the log line.
-    private func dockReserve(for screen: NSScreen) -> (vertical: Double, horizontal: Double) {
-        let area = workArea(for: screen)
-        return (
-            max(0, screen.visibleFrame.height - area.height),
-            max(0, screen.visibleFrame.width - area.width)
-        )
+    /// The height of the tallest visible dock band on this display, for the log line.
+    private func dockHeight(for screen: NSScreen) -> Double {
+        dockBands
+            .filter { !$0.autoHide && $0.rect.intersects(BridgeRect(screen.frame)) }
+            .map { $0.rect.height }
+            .max() ?? 0
     }
 
     private var dockBandsSignature: String {
@@ -143,9 +143,8 @@ public final class ScreenCoordinator {
 
     /// Per screen: each display can sit next to a different dock, or none at all.
     private func geometrySummary(for screen: NSScreen) -> String {
-        let reserve = dockReserve(for: screen)
-        return "dockReserve=\(Int(reserve.vertical + reserve.horizontal))pt "
-            + "policy=\(placement.dockClearance.rawValue) overlap=\(placement.overlap.rawValue) "
+        return "dock=\(Int(dockHeight(for: screen)))pt not-reserved "
+            + "overlap=\(placement.overlap.rawValue) "
             + "bands=\(dockBands.count)"
     }
 
@@ -159,7 +158,7 @@ public final class ScreenCoordinator {
         let screens = NSScreen.screens
         var wanted: [String: (window: DesktopWindow, controller: NativeWidgetCanvasController)] = [:]
         var webOwned: Set<String> = []
-        let policySignature = "\(placement.dockClearance.rawValue)|\(placement.overlap.rawValue)|\(dockBandsSignature)"
+        let policySignature = "\(placement.overlap.rawValue)|\(dockBandsSignature)"
         let policyChanged = policySignature != lastNativePolicy
         lastNativePolicy = policySignature
 
@@ -240,6 +239,7 @@ public final class ScreenCoordinator {
         }
 
         publishWidgets()
+        refreshWebFramesForWarnings()
         warnAboutOverlaps()
         applyStoredWebGeometries()
         refreshEditors()
@@ -319,11 +319,7 @@ public final class ScreenCoordinator {
     private func warnAboutOverlaps() {
         var pairs = 0
         var example = ""
-        for entry in nativeCanvases.values {
-            let frames = entry.controller.placements.map {
-                (id: $0.kind.rawValue,
-                 rect: CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height))
-            }
+        for frames in framesByScreen().values {
             for i in frames.indices where i + 1 < frames.count {
                 for j in frames.indices where j > i {
                     guard frames[i].rect.intersects(frames[j].rect) else { continue }
@@ -332,20 +328,116 @@ public final class ScreenCoordinator {
                 }
             }
         }
-        guard pairs > 0 else {
+        let underDock = widgetsCoveredByDock(
+            bands: bridge.katiKatiState?.dockBands ?? [],
+            screens: NSScreen.screens
+        )
+        guard pairs > 0 || !underDock.isEmpty else {
             lastOverlapSignature = ""
             return
         }
-        let signature = "\(pairs)|\(example)"
+        let signature = "\(pairs)|\(example)|\(underDock.sorted().joined(separator: ","))"
         guard signature != lastOverlapSignature else { return }
         lastOverlapSignature = signature
-        NSLog("overlap: %d pair(s), e.g. %@", pairs, example)
+        NSLog("overlap: %d pair(s), %d under the dock", pairs, underDock.count)
         guard WidgetPlacementPreferences.load(defaults: defaults).warnOnOverlap else { return }
         WarningToastPresenter.show(
-            "\(pairs) widget pair\(pairs == 1 ? "" : "s") overlap — \(example). "
-                + "Settings › Widgets can spread them out, or switch this warning off.",
+            Self.overlapWarning(pairs: pairs, example: example, underDock: underDock),
             symbol: "rectangle.on.rectangle"
         )
+    }
+
+    /// The copy for the desktop warning: what may be covered, and that nothing was moved to
+    /// prevent it. Widgets stay where the user put them; this is information only.
+    static func overlapWarning(pairs: Int, example: String, underDock: [String]) -> String {
+        var parts: [String] = []
+        if pairs > 0 {
+            parts.append("\(pairs) widget pair\(pairs == 1 ? "" : "s") overlap (\(example))")
+        }
+        if !underDock.isEmpty {
+            let count = underDock.count
+            let names = underDock.prefix(2).joined(separator: ", ")
+            parts.append("\(count) widget\(count == 1 ? "" : "s") may sit under the dock (\(names))")
+        }
+        return parts.joined(separator: "; ")
+            + ". Wijeti does not move widgets for you — drag them clear, or turn this warning off "
+            + "in Desktop Widgets."
+    }
+
+    /// Every widget's frame in Cocoa screen points, per screen: native placements converted from
+    /// their top-left canvas coordinates, plus the last web frames the pages reported.
+    @MainActor
+    private func framesByScreen() -> [Int: [(id: String, rect: CGRect)]] {
+        var result: [Int: [(id: String, rect: CGRect)]] = [:]
+        let screens = NSScreen.screens
+        for (key, entry) in nativeCanvases {
+            guard let screenID = Int(key.split(separator: "-").first ?? ""),
+                  screenID >= 1, screenID <= screens.count else { continue }
+            let area = workArea(for: screens[screenID - 1])
+            for card in entry.controller.placements {
+                result[screenID, default: []].append((
+                    id: card.kind.rawValue,
+                    rect: CGRect(x: area.minX + card.x,
+                                 y: area.maxY - card.y - card.height,
+                                 width: card.width, height: card.height)
+                ))
+            }
+        }
+        for (screenID, frames) in warnedWebFrames {
+            result[screenID, default: []].append(contentsOf: frames)
+        }
+        return result
+    }
+
+    /// Cards a visible dock band covers right now.
+    @MainActor
+    private func widgetsCoveredByDock(bands: [DockBand], screens: [NSScreen]) -> [String] {
+        guard !bands.isEmpty else { return [] }
+        var ids: [String] = []
+        for (screenID, frames) in framesByScreen() {
+            guard screenID >= 1, screenID <= screens.count else { continue }
+            ids += WidgetPlacementWarning.widgetsUnderDock(
+                frames, bands: bands, screen: screens[screenID - 1].frame
+            )
+        }
+        return ids
+    }
+
+    /// Asks each web page where its widgets are, at most every few seconds, so the dock and overlap
+    /// warnings cover imported widgets as well as native cards.
+    @MainActor
+    private func refreshWebFramesForWarnings() {
+        guard let state = lastState, !pollingWebFrames else { return }
+        guard Date().timeIntervalSince(lastWebFramePoll) > 8 else { return }
+        lastWebFramePoll = Date()
+        pollingWebFrames = true
+        var asked = 0
+        for (index, screen) in NSScreen.screens.enumerated() {
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard let web = windows[key] else { continue }
+                let ids = webWidgetIDs(state: state, screen: index + 1, layer: layer)
+                guard !ids.isEmpty else { continue }
+                asked += 1
+                web.controller.captureFrames(ids: ids) { [weak self] frames in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        // CSS frames are top-left of the page; bands are Cocoa bottom-left.
+                        self.warnedWebFrames[index + 1] = frames.map { id, rect in
+                            (id: id,
+                             rect: CGRect(x: rect.minX,
+                                          y: screen.frame.maxY - rect.minY - rect.height,
+                                          width: rect.width, height: rect.height))
+                        }
+                        self.warnAboutOverlaps()
+                    }
+                }
+            }
+        }
+        if asked == 0 { pollingWebFrames = false; return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            MainActor.assumeIsolated { self?.pollingWebFrames = false }
+        }
     }
 
     // MARK: - Edit Desktop Layout
@@ -592,24 +684,14 @@ public final class ScreenCoordinator {
         refreshEditors()
     }
 
-    /// One line for the menu bar: whether KatiKati's dock is known and whether widgets clear it.
+    /// One line for the menu bar: whether KatiKati's dock is known and how many widgets it
+    /// covers. Widgets are never moved out of its way, so this reports instead of correcting.
     public var dockStatus: String {
         guard let screen = NSScreen.main else { return "No display" }
-        let prefs = WidgetPlacementPreferences.load(defaults: defaults)
         let bands = bridge.katiKatiState?.dockBands ?? []
-        guard !bands.isEmpty else {
-            return prefs.dockClearance == .keepClear
-                ? "KatiKati dock: not published — start KatiKati to share it"
-                : "KatiKati dock: not published, widgets may sit behind it"
-        }
-        let area = WidgetWorkArea.area(
-            screen: screen.frame, visible: screen.visibleFrame,
-            bands: bands, clearance: prefs.dockClearance
-        )
-        let reserved = Int(max(0, screen.visibleFrame.height - area.height).rounded())
-        return prefs.dockClearance == .keepClear
-            ? "KatiKati dock: \(reserved) pt reserved, widgets keep clear"
-            : "KatiKati dock: \(reserved) pt, widgets may sit behind it"
+        guard !bands.isEmpty else { return "KatiKati dock: not published" }
+        let height = Int(dockHeight(for: screen).rounded())
+        return "KatiKati dock: \(height) pt — widgets are not moved, you are warned when one overlaps"
     }
 
     /// Writes where the cards actually are into `wijeti-state.json`, in Cocoa screen points, so
@@ -618,7 +700,8 @@ public final class ScreenCoordinator {
     @MainActor
     private func publishWidgets() {
         let layout = WidgetLayoutPublication(
-            dockClearance: placement.dockClearance.rawValue,
+            // Wijeti no longer moves widgets for the dock, so this says what it does.
+            dockClearance: DockClearance.allowUnderDock.rawValue,
             overlap: placement.overlap.rawValue
         )
         let screens = NSScreen.screens

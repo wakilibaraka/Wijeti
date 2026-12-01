@@ -3,17 +3,20 @@ import XCTest
 @testable import WijetiCore
 @testable import WijetiMacOS
 
-/// Drives the two switches in Settings › Widgets the way the pickers do — through
-/// `PreferencesModel.setDockClearance` / `setOverlapPolicy` — and proves the three things the
-/// user-visible promise depends on: the choice is persisted, the warning is said exactly once,
-/// and the very next layout pass lays out in the new work area.
+/// Drives the desktop-placement switch the way the picker does — through
+/// `PreferencesModel.setOverlapPolicy` and `setWarnOnOverlap` — and proves the three things the
+/// user-visible promise depends on: the choice is persisted, the warning is said exactly once, and
+/// the very next layout pass lays out in the same, whole work area.
+///
+/// A dock band is published here too, to prove the other half of that promise: it is reported, never
+/// reserved. Reserving it used to shrink the work area, and the layout then scaled cards to fit,
+/// which moved them out of sight.
 ///
 /// Everything runs against a scratch `UserDefaults` suite and a captured toast sink, so no real
 /// preference, widget directory or desktop is touched.
 @MainActor
 final class PlacementSettingsActionTests: XCTestCase {
-    /// `visibleFrame` of a 1440x900 display without a menu bar, so the only thing that can move
-    /// the work area is KatiKati's band.
+    /// `visibleFrame` of a 1440x900 display without a menu bar.
     private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
     private var visible: CGRect { screen }
     private let dockHeight = 74.0
@@ -39,10 +42,6 @@ final class PlacementSettingsActionTests: XCTestCase {
     }
 
     /// A scratch `UserDefaults` that keeps its values in memory.
-    ///
-    /// It is a real `UserDefaults`, so production's `save(defaults:)`/`load(defaults:)` calls run
-    /// exactly as they do against `.standard`, but a suite-backed one would leave its plist husk in
-    /// the user's Preferences folder, and a test run must not mark the machine it runs on.
     final class ScratchDefaults: UserDefaults {
         private var storage: [String: Any] = [:]
 
@@ -91,13 +90,9 @@ final class PlacementSettingsActionTests: XCTestCase {
 
     // MARK: - Recomputed layout
 
-    private func workArea(_ policy: DockClearance, bands: [DockBand]? = nil) -> CGRect {
-        WidgetWorkArea.area(
-            screen: screen,
-            visible: visible,
-            bands: bands ?? [band],
-            clearance: policy
-        )
+    /// The work area the app now uses: the whole visible frame, dock band and all.
+    private func workArea() -> CGRect {
+        WidgetWorkArea.area(screen: screen, visible: visible)
     }
 
     private func laidOut(_ overlap: WidgetOverlap, in area: CGRect) -> [NativeWidgetPlacement] {
@@ -143,94 +138,45 @@ final class PlacementSettingsActionTests: XCTestCase {
         "\(Int(area.width))x\(Int(area.height))"
     }
 
-    // MARK: - Keep clear + spread (the default the user starts from)
+    // MARK: - The default the user starts from
 
-    func testDefaultsAreKeepClearAndSpreadAndLeaveNoOverlap() {
+    func testDefaultsKeepTheWholeDesktopSpreadAndWarn() {
         let persisted = WidgetPlacementPreferences.load(defaults: defaults)
-        XCTAssertEqual(persisted.dockClearance, .keepClear)
         XCTAssertEqual(persisted.overlap, .spread)
+        XCTAssertTrue(persisted.warnOnOverlap, "an unexpected overlap is worth mentioning by default")
 
-        let area = workArea(persisted.dockClearance)
+        let area = workArea()
         let cards = laidOut(persisted.overlap, in: area)
         let overlaps = overlapPairs(cards)
         let inside = insideCount(cards, in: area)
-        let covered = dockCoveredCount(cards, in: area)
 
-        print("wijeti action: defaults persisted=\(persisted.dockClearance.rawValue)/\(persisted.overlap.rawValue) "
+        print("wijeti action: defaults persisted=\(persisted.overlap.rawValue) warn=\(persisted.warnOnOverlap) "
             + "toasts=\(toasts.lines.count) work=\(describe(area)) overlaps=\(overlaps) "
-            + "inside=\(inside)/\(cards.count) dockCovered=\(covered)")
+            + "inside=\(inside)/\(cards.count) dockCovered=\(dockCoveredCount(cards, in: area))")
 
-        XCTAssertEqual(area.height, screen.height - dockHeight - WidgetPlacementRules.defaultGap, accuracy: 0.001)
-        XCTAssertEqual(overlaps, 0)
+        XCTAssertEqual(area, screen, "the published dock band must not shrink the work area")
+        XCTAssertEqual(overlaps, 0, "the default layout does not stack cards")
         XCTAssertEqual(inside, cards.count)
-        XCTAssertEqual(covered, 0)
-        XCTAssertTrue(toasts.lines.isEmpty)
     }
 
-    // MARK: - Forced dock clearance through the real switch
+    /// The band is still published and still counted — as a warning, not as a reservation.
+    func testPublishedDockBandIsReportedNotReserved() {
+        let area = workArea()
+        XCTAssertEqual(area, screen)
 
-    func testAllowUnderDockPersistsWarnsOnceAndUntrimsTheWorkArea() {
-        let before = workArea(model.dockClearance)
-        let beforeCards = laidOut(model.overlapPolicy, in: before)
-        let beforeCovered = dockCoveredCount(beforeCards, in: before)
-
-        model.setDockClearance(.allowUnderDock)
-
-        let persisted = WidgetPlacementPreferences.load(defaults: defaults)
-        XCTAssertEqual(defaults.string(forKey: WidgetPlacementPreferences.dockClearanceKey), "allowUnderDock")
-        XCTAssertEqual(persisted.dockClearance, .allowUnderDock)
-
-        XCTAssertEqual(toasts.lines.count, 1, "one switch-on, one warning")
-        let copy = try? XCTUnwrap(toasts.lines.first)
-        XCTAssertEqual(copy?.contains("sit under the KatiKati dock"), true)
-
-        // The next pass reads the preference fresh, exactly like `ScreenCoordinator` does.
-        let after = workArea(persisted.dockClearance)
-        let afterCards = laidOut(persisted.overlap, in: after)
-        let afterOverlaps = overlapPairs(afterCards)
-        let afterInside = insideCount(afterCards, in: after)
-        let afterCovered = dockCoveredCount(afterCards, in: after)
-
-        print("wijeti action: setDockClearance(.allowUnderDock) persisted=\(persisted.dockClearance.rawValue) "
-            + "toasts=\(toasts.lines.count) copy=\"\(toasts.lines.first ?? "")\" "
-            + "workBefore=\(describe(before)) workAfter=\(describe(after)) dockCoveredBefore=\(beforeCovered) "
-            + "dockCoveredAfter=\(afterCovered) overlaps=\(afterOverlaps) inside=\(afterInside)/\(afterCards.count)")
-
-        XCTAssertEqual(after, screen, "the forced mode must not trim the dock band")
-        XCTAssertGreaterThan(afterCovered, beforeCovered, "cards reach the dock only once it is allowed")
-        XCTAssertEqual(afterInside, afterCards.count)
-        XCTAssertEqual(afterOverlaps, 0, "forcing the dock does not force overlap")
-        XCTAssertEqual(model.status, "Widgets may now sit behind the KatiKati dock.")
+        let inBand = CGRect(x: 400, y: 10, width: 200, height: 120)
+        XCTAssertGreaterThan(
+            WidgetWorkArea.coveredHeight(of: inBand, bands: [band], screen: screen),
+            0,
+            "a card in the band is what the ToastWarning quotes"
+        )
+        XCTAssertEqual(area.minY, screen.minY, "nothing is pushed up to make room for the dock")
     }
 
-    func testSwitchingTheSameValueBackOnIsSilent() {
-        model.setDockClearance(.allowUnderDock)
-        XCTAssertEqual(toasts.lines.count, 1)
-        model.setDockClearance(.allowUnderDock)   // the picker re-sends the current value
-        XCTAssertEqual(toasts.lines.count, 1, "re-selecting the active mode must not warn again")
-    }
-
-    func testKeepClearBackOnTrimsAndSaysNothing() {
-        model.setDockClearance(.allowUnderDock)
-        model.setDockClearance(.keepClear)
-
-        let persisted = WidgetPlacementPreferences.load(defaults: defaults)
-        let area = workArea(persisted.dockClearance)
-        let cards = laidOut(persisted.overlap, in: area)
-        print("wijeti action: setDockClearance(.keepClear) persisted=\(persisted.dockClearance.rawValue) "
-            + "toasts=\(toasts.lines.count) work=\(describe(area)) overlaps=\(overlapPairs(cards)) "
-            + "inside=\(insideCount(cards, in: area))/\(cards.count)")
-
-        XCTAssertEqual(persisted.dockClearance, .keepClear)
-        XCTAssertEqual(toasts.lines.count, 1, "only the switch-on warns")
-        XCTAssertEqual(area.height, screen.height - dockHeight - WidgetPlacementRules.defaultGap, accuracy: 0.001)
-        XCTAssertEqual(overlapPairs(cards), 0)
-    }
-
-    // MARK: - Forced overlap through the real switch
+    // MARK: - Stacking through the real switch
 
     func testAllowStackingPersistsWarnsOnceAndOverlapsInsideTheWorkArea() {
-        let area = workArea(model.dockClearance)
+        let area = workArea()
         let spread = laidOut(model.overlapPolicy, in: area)
         XCTAssertEqual(overlapPairs(spread), 0)
 
@@ -261,7 +207,7 @@ final class PlacementSettingsActionTests: XCTestCase {
         model.setOverlapPolicy(.spread)
 
         let persisted = WidgetPlacementPreferences.load(defaults: defaults)
-        let area = workArea(persisted.dockClearance)
+        let area = workArea()
         let cards = laidOut(persisted.overlap, in: area)
         print("wijeti action: setOverlapPolicy(.spread) persisted=\(persisted.overlap.rawValue) "
             + "toasts=\(toasts.lines.count) overlaps=\(overlapPairs(cards)) "
@@ -272,12 +218,24 @@ final class PlacementSettingsActionTests: XCTestCase {
         XCTAssertEqual(overlapPairs(cards), 0)
     }
 
-    // MARK: - Both forced at once, and after a restart
+    // MARK: - The warning switch, and a restart
 
-    func testBothForcedModesAreStableAcrossAReload() throws {
-        model.setDockClearance(.allowUnderDock)
+    func testWarningCanBeTurnedOffAndStaysOffAcrossAReload() {
+        model.setWarnOnOverlap(false)
+        XCTAssertFalse(WidgetPlacementPreferences.load(defaults: defaults).warnOnOverlap)
+
+        let relaunched = PreferencesModel(
+            host: Self.makeHost(scratch: scratch),
+            defaults: defaults.relaunched(),
+            warn: { _ in XCTFail("a reload must not warn") }
+        )
+        XCTAssertFalse(relaunched.warnOnOverlap)
+        XCTAssertEqual(toasts.lines.count, 0, "turning the warning off does not announce itself")
+    }
+
+    func testStackingIsStableAcrossAReload() throws {
         model.setOverlapPolicy(.stack)
-        XCTAssertEqual(toasts.lines.count, 2, "one warning per switch-on")
+        XCTAssertEqual(toasts.lines.count, 1, "one warning per switch-on")
 
         // A restart reads the persisted values from a brand-new defaults object.
         let relaunchedDefaults = defaults.relaunched()
@@ -287,23 +245,35 @@ final class PlacementSettingsActionTests: XCTestCase {
             warn: { _ in XCTFail("a reload must not re-warn") }
         )
 
-        XCTAssertEqual(relaunched.dockClearance, .allowUnderDock)
         XCTAssertEqual(relaunched.overlapPolicy, .stack)
 
         let persisted = WidgetPlacementPreferences.load(defaults: relaunchedDefaults)
-        let area = workArea(persisted.dockClearance)
+        let area = workArea()
         let cards = laidOut(persisted.overlap, in: area)
         let overlaps = overlapPairs(cards)
         let inside = insideCount(cards, in: area)
 
-        print("wijeti action: reload persisted=\(persisted.dockClearance.rawValue)/\(persisted.overlap.rawValue) "
+        print("wijeti action: reload persisted=\(persisted.overlap.rawValue) "
             + "toasts=\(toasts.lines.count) work=\(describe(area)) overlaps=\(overlaps) "
             + "inside=\(inside)/\(cards.count) dockCovered=\(dockCoveredCount(cards, in: area))")
 
-        XCTAssertEqual(persisted.dockClearance, .allowUnderDock)
         XCTAssertEqual(persisted.overlap, .stack)
         XCTAssertEqual(area, screen)
         XCTAssertGreaterThan(overlaps, 0)
         XCTAssertEqual(inside, cards.count)
+    }
+
+    // MARK: - The warning copy
+
+    func testWarningNamesTheDockAndSaysNothingWasMoved() {
+        let copy = ScreenCoordinator.overlapWarning(
+            pairs: 0,
+            example: "",
+            underDock: ["foreground", "background"]
+        )
+        print("wijeti action: warning copy=\"\(copy)\"")
+        XCTAssertTrue(copy.contains("may sit under the dock"))
+        XCTAssertTrue(copy.contains("2 widgets"))
+        XCTAssertTrue(copy.contains("does not move widgets"), "the copy must not promise a correction")
     }
 }

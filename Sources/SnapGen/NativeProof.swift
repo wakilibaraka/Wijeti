@@ -64,12 +64,10 @@ extension SnapGen {
             + "policy=\(stored?.widgetLayout.dockClearance ?? "nil") "
             + "overlap=\(stored?.widgetLayout.overlap ?? "nil")")
 
-        // The same rule the running app uses: `visibleFrame` minus KatiKati's published band.
+        // The same rule the running app uses: the whole visible frame, dock band and all.
         let area = WidgetWorkArea.area(
             screen: CGRect(origin: .zero, size: screenSize),
-            visible: CGRect(origin: .zero, size: screenSize),
-            bands: stored?.dockBands ?? [],
-            clearance: clearance
+            visible: CGRect(origin: .zero, size: screenSize)
         )
         let canvas = NativeWidgetSize(width: area.width, height: area.height)
         let kinds = NativeWidgetKind.allCases
