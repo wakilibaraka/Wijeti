@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+A lock screen studio: design the cards, place them, see it live.
+
+- **Settings › Wallpaper › Lock screen › Design…** (or `--show-lock-studio`) opens a window whose
+  preview is the lock surface itself. `LockScreenSurfaceView` draws both, so what is previewed is
+  what the overlay renders rather than a look-alike that can drift from it. It re-reads the bridge
+  every five seconds, and **Preview on my screen** flashes the real overlay for fifteen seconds.
+- Cards are placed by dragging them on the preview. The anchor is saved normalised (0…1) and
+  clamped at draw time against the measured stack, so a wide stack can never sit half off the
+  screen; saved values are limited to a band that keeps the cards clear of the clock above and the
+  password field below. Scale (0.75–1.5), spacing and a vertical stack are saved with it.
+- Five place presets (Middle, Below the clock, Above the field, Right side, Left rail) and five
+  whole-set presets (Essentials, Music first, Day ahead, Minimal, Everything) set the cards and
+  the placement in one click.
+- Two new cards: **Battery** (charge and charging state; absent on a Mac that has no battery) and
+  **Next up** (a countdown to the soonest real event, falling back to a holiday only when nothing
+  else is coming).
+- Six cards no longer run off the edge: the row wraps onto centred lines at 780 pt.
+- The card kinds moved to `WijetiCore`, so presets, settings and their tests need no screen.
+
 Desktop placement shared with KatiKati.
 
 - Wijeti and KatiKati now run one placement rule: `WidgetPlacementRules` lives in the bridge
@@ -43,12 +62,28 @@ Lock screen cards, and a fix for the one-second flash.
   name and password field below, and the stack had been landing on the password area.
 - A calendar card shows the date — the lock screen shows the time but no date — plus up to three
   upcoming events, or **No events** when the bridge has none.
+- The calendar card also carries Christian and Islamic holidays by default, computed on the machine
+  for the next 60 days: fixed feasts and the movable ones off the Gregorian computus (Good Friday,
+  Easter, Ascension, Pentecost), and the Islamic dates from Foundation's Umm al-Qura calendar
+  (New Year, Ashura, Mawlid, Ramadan, Eid al-Fitr, Arafah, Eid al-Adha). They merge with the
+  user's events in time order, count down as *Today* / *Tomorrow* / *Nd*, and keep their names
+  under busy-only detail because a public feast is not private. Dots are gold for Christian and
+  green for Islamic dates; an Islamic date is the computed one and can differ a day from a local
+  sighting.
 - Settings › Wallpaper › Lock screen › **Cards** picks which cards the surface draws (Calendar,
   Weather, Now playing, Glances). Settings files written before this show all of them; an empty
   list stays empty.
 - Fixed: after an unlock the panels stayed alive in the private space (which is what keeps them
   pinned), so "we have panels" let the next KatiKati publish put the cards back over the desktop.
   The surface now tracks whether it is actually showing and only refreshes then.
+- The **Now playing** card finally has a track to draw. Busy-only detail redacted music metadata
+  out of the shared bridge, so the file arrived with a duration and no title and the card's
+  `title != nil` test never passed. Busy-only is the calendar switch — its row says "Event
+  detail" — so it now hides event names only; music titles and artists pass through, as they do on
+  the system's own lock screen. Both copies of the bridge contract changed together (KatiKati's
+  `Vendor/WijetiBridge` is verbatim and hashes the same).
+- Cards are capped at 250 pt wide. The calendar rows carry a `Spacer` before their countdown, so
+  one card could take the whole width and push the others to the screen edges.
 - `--take-over` runs the prompt's Take Over action for every offered surface and keeps running;
   `--lock-screen-preview` draws the surface for a few seconds without locking, and logs the content
   plus the space read-back (`overlay pinned space=N pinned=1/1`).
