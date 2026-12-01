@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+A studio you can design in, and a dock it can be seen to respect.
+
+- The studio opens as large as the display allows with the preview centred, and the preview is a
+  **real-size lock screen scaled down** — `LockScreenSurfaceView` at the display's point size — so
+  card widths, the clock and the card positions are in the proportions the lock screen really has.
+  **Fit / 150% / 200%** zooms for reading text. The card and preset panels are compact lists sized
+  to the window instead of leaving half of it empty.
+- Cards are clamped into the band between the clock and the password field when they are drawn, so
+  a tall vertical stack can no longer climb over the time; an oversized stack is centred in the
+  band rather than overhanging either end.
+- **Desktop Widgets** in the menu bar carries the placement controls next to the widgets they
+  affect: *Keep clear of KatiKati's dock* with the dock's measured height beside it, *Warn when
+  widgets overlap*, and **Lock Screen Studio…**. The app menu gains **Lock Screen Studio…** (⇧⌘L),
+  and Settings › Widgets gains the overlap-warning switch.
+- Widgets may overlap. Wijeti names the pair once when it happens and says where to silence it;
+  the warning is a note, not a correction, and can be switched off in either place.
+- The dock band KatiKati publishes (46 pt on this Mac, trimmed with the shared 8 pt gap) is
+  reserved before anything is placed, for the native canvases and the web layers alike.
+
 A lock screen studio: design the cards, place them, see it live.
 
 - **Settings › Wallpaper › Lock screen › Design…** (or `--show-lock-studio`) opens a window whose
