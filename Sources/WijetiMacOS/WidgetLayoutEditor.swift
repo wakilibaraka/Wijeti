@@ -313,7 +313,10 @@ private final class WidgetLayoutEditorView: NSView {
             return
         }
         selectedID = item.id
-        guard !item.geometry.isLocked else { needsDisplay = true; return }
+        // ⌘ (or ⌘⌥) is an explicit override: it bypasses a locked card without unlocking it,
+        // so a locked widget can still be moved deliberately.
+        let bypassLock = event.modifierFlags.contains(.command)
+        guard !item.geometry.isLocked || bypassLock else { needsDisplay = true; return }
         geometryBeforeDrag = item.geometry
 
         if let handle = Handle.allCases.first(where: { handleRect($0, in: item.frame).contains(point) }) {
@@ -329,6 +332,8 @@ private final class WidgetLayoutEditorView: NSView {
         guard let drag, var item = selectedItem else { return }
         let point = convert(event.locationInWindow, from: nil)
         let optionDown = event.modifierFlags.contains(.option)
+        // ⌘ bypasses snapping entirely (free placement); ⌥ keeps the 8 pt grid.
+        let bypassSnap = event.modifierFlags.contains(.command)
         var snap = engine
         snap.gridSize = optionDown ? 8 : nil
         let siblings = items.filter { $0.id != item.id }.map(\.frame)
@@ -337,9 +342,16 @@ private final class WidgetLayoutEditorView: NSView {
         case let .move(start, origin):
             let delta = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
             let moved = start.offsetBy(dx: delta.x, dy: delta.y)
-            let result = snap.snap(moved, in: bounds, siblings: siblings)
-            item.frame = result.frame
-            guides = result.guides
+            if bypassSnap {
+                let clampedX = min(max(moved.minX, bounds.minX), bounds.maxX - moved.width)
+                let clampedY = min(max(moved.minY, bounds.minY), bounds.maxY - moved.height)
+                item.frame = CGRect(x: clampedX, y: clampedY, width: moved.width, height: moved.height)
+                guides = []
+            } else {
+                let result = snap.snap(moved, in: bounds, siblings: siblings)
+                item.frame = result.frame
+                guides = result.guides
+            }
         case let .resize(handle, start, startScale, origin):
             var frame = start
             let dx = point.x - origin.x
