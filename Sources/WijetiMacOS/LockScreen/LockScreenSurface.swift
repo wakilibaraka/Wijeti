@@ -8,20 +8,34 @@ import WijetiCore
 /// wide stack fully on the screen instead of half past its edge.
 enum LockScreenPlacement {
     static let margin: CGFloat = 16
+    /// The lock screen's own furniture: the clock owns the top of the display and the password
+    /// field owns the bottom. Cards live between them, so a tall stack cannot climb over the time.
+    static let topInsetFraction: CGFloat = 0.22
+    static let bottomInsetFraction: CGFloat = 0.14
 
     static func centre(for layout: LockScreenLayout, stack: CGSize, canvas: CGSize) -> CGPoint {
+        guard canvas.width > 1, canvas.height > 1 else { return .zero }
         let halfWidth = stack.width * layout.scale / 2
         let halfHeight = stack.height * layout.scale / 2
-        // A stack wider or taller than the canvas cannot be clamped inside it; centring is the
-        // only placement that is not obviously broken.
-        let fitsHorizontally = halfWidth * 2 + margin * 2 <= canvas.width
-        let fitsVertically = halfHeight * 2 + margin * 2 <= canvas.height
-        let x = fitsHorizontally
-            ? min(max(canvas.width * layout.anchorX, halfWidth + margin), canvas.width - halfWidth - margin)
+
+        let left = margin + halfWidth
+        let right = canvas.width - margin - halfWidth
+        let x = left <= right
+            ? min(max(canvas.width * layout.anchorX, left), right)
             : canvas.width / 2
-        let y = fitsVertically
-            ? min(max(canvas.height * layout.anchorY, halfHeight + margin), canvas.height - halfHeight - margin)
-            : canvas.height / 2
+
+        let top = max(margin, canvas.height * topInsetFraction) + halfHeight
+        let bottom = canvas.height - max(margin, canvas.height * bottomInsetFraction) - halfHeight
+        let y: CGFloat
+        if top <= bottom {
+            y = min(max(canvas.height * layout.anchorY, top), bottom)
+        } else {
+            // Taller than the free band (a long vertical stack): centre it in the band rather than
+            // letting it hang over the clock or the field.
+            let bandTop = max(margin, canvas.height * topInsetFraction)
+            let bandBottom = canvas.height - max(margin, canvas.height * bottomInsetFraction)
+            y = (bandTop + bandBottom) / 2
+        }
         return CGPoint(x: x, y: y)
     }
 }
@@ -313,7 +327,9 @@ struct LockScreenCardStack: View {
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .padding(12)
-            .frame(minWidth: 170, maxWidth: 250, alignment: .leading)
+            // Wide enough to hold a title and a countdown without wrapping, narrow enough that
+            // three still read as cards rather than a wall.
+            .frame(minWidth: 190, maxWidth: 280, alignment: .leading)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)

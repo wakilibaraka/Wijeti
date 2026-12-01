@@ -134,11 +134,25 @@ public final class LockScreenStudioWindowController: NSObject, NSWindowDelegate 
 
     public var isVisible: Bool { window?.isVisible == true }
 
+    /// The display the preview describes, in points.
+    ///
+    /// Not just its shape: the cards are drawn at real size, so the preview scales a real-size
+    /// lock screen down rather than laying real-size cards onto a shrunken canvas — which is what
+    /// made a five-card stack look like it covered the clock.
+    private var displaySize: CGSize {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        guard let frame = screen?.frame, frame.width > 1, frame.height > 1 else {
+            return CGSize(width: 1710, height: 1112)
+        }
+        return frame.size
+    }
+
     @MainActor
     public func show() {
         if window == nil {
             let model = LockScreenStudioModel(host: host)
-            let hosting = NSHostingController(rootView: LockScreenStudioView(model: model))
+            let root = LockScreenStudioView(model: model, display: displaySize)
+            let hosting = NSHostingController(rootView: root)
             // Without this the hosting controller reports its SwiftUI fitting height (1,255 pt)
             // and the window opens taller than the screen.
             hosting.sizingOptions = []
@@ -147,13 +161,23 @@ public final class LockScreenStudioWindowController: NSObject, NSWindowDelegate 
             window.styleMask = [.titled, .closable, .resizable]
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.contentMinSize = NSSize(width: 900, height: 620)
-            window.setContentSize(NSSize(width: 1080, height: 720))
+            window.contentMinSize = NSSize(width: 1000, height: 620)
+            // As large as the display allows: the preview is a whole lock screen at true scale,
+            // and every point of window width is legibility for the cards inside it.
+            let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+                ?? NSRect(x: 0, y: 0, width: 1480, height: 940)
+            window.setContentSize(NSSize(
+                width: min(1480, visible.width - 80),
+                height: min(940, visible.height - 80)
+            ))
             window.center()
             self.window = window
         } else if let hosting = window?.contentViewController as? NSHostingController<LockScreenStudioView> {
             // Reopening must show current settings, not the draft from the last session.
-            hosting.rootView = LockScreenStudioView(model: LockScreenStudioModel(host: host))
+            hosting.rootView = LockScreenStudioView(
+                model: LockScreenStudioModel(host: host),
+                display: displaySize
+            )
         }
         // Without the flag the window opens behind whatever the user was reading — macOS treats a
         // plain activate as "come forward if convenient".
@@ -177,18 +201,26 @@ public final class LockScreenStudioWindowController: NSObject, NSWindowDelegate 
 
 private struct LockScreenStudioView: View {
     @ObservedObject var model: LockScreenStudioModel
+    let display: CGSize
+
+    private var aspect: CGFloat { display.width / display.height }
 
     /// Sliders keep their own copy. A SwiftUI slider on macOS can call its binding's setter while
     /// it is being laid out, so binding straight to the saved draft let a window opening write a
     /// new value the user never chose.
     @State private var scale: Double = 1
     @State private var spacing: Double = 12
+    /// 1 fits the whole display. The cards are drawn at real size, so at Fit they are the size
+    /// they will really be — readable for layout, not for reading text; 2× is for that.
+    @State private var zoom: Double = 1
+
+    private let sidebar: CGFloat = 200
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            HStack(alignment: .top, spacing: 0) {
+            HStack(spacing: 0) {
                 cardList
                 Divider()
                 preview
@@ -203,208 +235,263 @@ private struct LockScreenStudioView: View {
         }
     }
 
+    // MARK: Header
+
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "rectangle.on.rectangle.angled")
-                .font(.system(size: 18, weight: .medium))
+            Image(systemName: "lock.rectangle.stack")
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Lock Screen Studio")
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Lock Screen")
                     .font(.system(size: 13, weight: .semibold))
-                Text("Drag the cards on the preview to place them; the preview is the surface itself.")
-                    .font(.system(size: 11))
+                Text("Drag the cards on the preview to place them.")
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button(model.livePreviewActive ? "Showing on screen…" : "Preview on my screen") {
+            Text("\(model.settings.widgets.count) of \(LockScreenWidget.allCases.count) cards")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+            Button(model.livePreviewActive ? "On screen…" : "Preview on my screen") {
                 model.previewOnScreen()
             }
             .disabled(model.livePreviewActive)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 
+    // MARK: Left panel
+
     private var cardList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("CARDS")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionTitle("Cards")
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     ForEach(LockScreenWidget.allCases) { widget in
                         Toggle(isOn: Binding(
                             get: { model.settings.shows(widget) },
                             set: { _ in model.toggle(widget) }
                         )) {
-                            Label {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(widget.title)
-                                        .font(.system(size: 12, weight: .medium))
-                                    Text(widget.detail)
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            } icon: {
-                                Image(systemName: widget.symbol)
-                            }
+                            Label(widget.title, systemImage: widget.symbol)
+                                .font(.system(size: 12))
                         }
                         .toggleStyle(.checkbox)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 4)
                         .disabled(widget == .battery && !model.showsBattery)
                         .help(widget == .battery && !model.showsBattery
                               ? "This Mac has no battery." : widget.detail)
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
-        }
-        .padding(14)
-        .frame(width: 240, alignment: .topLeading)
-    }
-
-    private var preview: some View {
-        VStack(spacing: 10) {
-            LockScreenPreviewCanvas(model: model)
-                .padding(.top, 4)
-            Text(String(format: "x %.2f   y %.2f   scale %.2f",
-                        model.settings.layout.anchorX,
-                        model.settings.layout.anchorY,
-                        model.settings.layout.scale))
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.secondary)
-            Text("Drag the cards to move them. The clock and the password field are drawn here only to show what not to cover.")
+            Divider()
+            Text("The clock and the password field are drawn on the preview only to show what the cards must not cover.")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: sidebar)
     }
 
-    private var inspector: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("PRESETS")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-                ForEach(LockScreenPreset.all) { preset in
-                    Button {
-                        model.apply(preset)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(preset.title).font(.system(size: 12, weight: .medium))
-                            Text(preset.detail)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(7)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.primary.opacity(0.05))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+    // MARK: Preview
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("PLACE")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
-                    ForEach(LockScreenLayoutPreset.all) { preset in
-                        Button(preset.title) { model.apply(preset) }
-                            .help(preset.detail)
-                            .frame(maxWidth: .infinity)
-                    }
+    private var preview: some View {
+        VStack(spacing: 8) {
+            LockScreenPreviewCanvas(model: model, display: display, zoom: zoom)
+            HStack(spacing: 12) {
+                Picker("Zoom", selection: $zoom) {
+                    Text("Fit").tag(1.0)
+                    Text("150%").tag(1.5)
+                    Text("200%").tag(2.0)
                 }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("SIZE")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Text("Scale").font(.system(size: 11))
-                    Slider(value: $scale, in: LockScreenLayout.Limits.scale, step: 0.05,
-                           onEditingChanged: { editing in
-                               model.setScale(scale)
-                               if !editing { model.commit() }
-                           })
-                        .onChange(of: scale) { _, value in model.setScale(value) }
-                }
-                HStack {
-                    Text("Spacing").font(.system(size: 11))
-                    Slider(value: $spacing, in: LockScreenLayout.Limits.spacing, step: 1,
-                           onEditingChanged: { editing in
-                               model.setSpacing(spacing)
-                               if !editing { model.commit() }
-                           })
-                        .onChange(of: spacing) { _, value in model.setSpacing(value) }
-                }
-                Toggle("Stack down the screen", isOn: Binding(
-                    get: { model.settings.layout.stacksVertically },
-                    set: { model.setVertical($0) }
-                ))
-                .toggleStyle(.checkbox)
-            }
-
-            Spacer(minLength: 0)
-
-            HStack {
-                Button("Reset") { model.reset() }
-                Spacer()
-                Text("\(model.settings.widgets.count) card(s)")
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 150)
+                Text("Shown to scale · \(Int(display.width))×\(Int(display.height)) pt")
                     .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(String(format: "x %.2f   y %.2f   scale %.2f",
+                            model.settings.layout.anchorX,
+                            model.settings.layout.anchorY,
+                            model.settings.layout.scale))
+                    .font(.system(size: 10, design: .monospaced))
+                Text(model.settings.layout.stacksVertically ? "Stacked" : "In a row")
+                    .font(.system(size: 10))
             }
+            .foregroundStyle(.secondary)
         }
-        .padding(14)
-        .frame(width: 240, alignment: .topLeading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+
+    // MARK: Right panel
+
+    private var inspector: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    sectionTitle("Presets")
+                    ForEach(LockScreenPreset.all) { preset in
+                        Button {
+                            model.apply(preset)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(preset.title)
+                                    .font(.system(size: 12))
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.right.circle")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color.primary.opacity(0.05))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(preset.detail)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    sectionTitle("Place")
+                    // One column: two columns truncated "Below the clock" to "Below the c…".
+                    VStack(spacing: 4) {
+                        ForEach(LockScreenLayoutPreset.all) { preset in
+                            Button(action: { model.apply(preset) }) {
+                                HStack(spacing: 6) {
+                                    Text(preset.title)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color.primary.opacity(0.05))
+                            )
+                            .help(preset.detail)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    sectionTitle("Size")
+                    HStack(spacing: 6) {
+                        Text("Scale").font(.system(size: 11))
+                        Slider(value: $scale, in: LockScreenLayout.Limits.scale, step: 0.05,
+                               onEditingChanged: { editing in
+                                   model.setScale(scale)
+                                   if !editing { model.commit() }
+                               })
+                            .onChange(of: scale) { _, value in model.setScale(value) }
+                    }
+                    HStack(spacing: 6) {
+                        Text("Spacing").font(.system(size: 11))
+                        Slider(value: $spacing, in: LockScreenLayout.Limits.spacing, step: 1,
+                               onEditingChanged: { editing in
+                                   model.setSpacing(spacing)
+                                   if !editing { model.commit() }
+                               })
+                            .onChange(of: spacing) { _, value in model.setSpacing(value) }
+                    }
+                    Toggle("Stack down the screen", isOn: Binding(
+                        get: { model.settings.layout.stacksVertically },
+                        set: { model.setVertical($0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11))
+                }
+
+                Divider()
+                Button("Reset to defaults") { model.reset() }
+                    .controlSize(.small)
+            }
+            .padding(12)
+        }
+        .frame(width: sidebar)
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.secondary)
+            .padding(.bottom, 1)
     }
 }
 
 /// The preview canvas: a mock lock screen at the display's aspect, with the real card stack inside.
 private struct LockScreenPreviewCanvas: View {
     @ObservedObject var model: LockScreenStudioModel
+    let display: CGSize
+    let zoom: Double
     @State private var dragStart: LockScreenLayout?
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack {
-                wallpaper
-                chrome(in: geometry.size)
-                // The real surface, not a mock: the preview and the lock screen share one view.
-                LockScreenSurfaceView(
-                    snapshot: model.snapshot,
-                    widgets: model.settings.widgets,
-                    layout: model.settings.layout,
-                    onDragChanged: { translation in
-                        let base = dragStart ?? model.settings.layout
-                        if dragStart == nil { dragStart = base }
-                        model.setAnchor(
-                            x: base.anchorX + translation.width / max(1, geometry.size.width),
-                            y: base.anchorY + translation.height / max(1, geometry.size.height)
-                        )
-                    },
-                    onDragEnded: {
-                        dragStart = nil
-                        model.commit()
-                    }
-                )
-                .animation(.easeOut(duration: 0.12), value: model.settings.layout)
+            // A real-size lock screen, scaled into the space available: card widths, the clock
+            // and the cards' positions are then all in the proportions the user will see.
+            let fit = min(geometry.size.width / display.width,
+                          geometry.size.height / display.height)
+            let scale = fit * zoom
+            let size = CGSize(width: display.width * scale, height: display.height * scale)
+            ScrollView([.horizontal, .vertical]) {
+                screen(scale: scale)
+                    .frame(width: size.width, height: size.height)
+                    .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
-            )
+            .scrollIndicators(zoom > 1 ? .automatic : .never)
         }
-        .aspectRatio(16.0 / 10.0, contentMode: .fit)
+    }
+
+    private func screen(scale: CGFloat) -> some View {
+        ZStack {
+            wallpaper
+            chrome(in: display)
+            // The real surface, not a mock: the preview and the lock screen share one view.
+            LockScreenSurfaceView(
+                snapshot: model.snapshot,
+                widgets: model.settings.widgets,
+                layout: model.settings.layout,
+                onDragChanged: { translation in
+                    let base = dragStart ?? model.settings.layout
+                    if dragStart == nil { dragStart = base }
+                    // Inside the scaled surface a translation is already in display points.
+                    model.setAnchor(
+                        x: base.anchorX + translation.width / max(1, display.width),
+                        y: base.anchorY + translation.height / max(1, display.height)
+                    )
+                },
+                onDragEnded: {
+                    dragStart = nil
+                    model.commit()
+                }
+            )
+            .animation(.easeOut(duration: 0.12), value: model.settings.layout)
+        }
+        .frame(width: display.width, height: display.height)
+        .scaleEffect(scale, anchor: .center)
+        // The layout size after scaling, so the rounded border hugs the visible screen.
+        .frame(width: display.width * scale, height: display.height * scale)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
     }
 
     private var wallpaper: some View {
@@ -417,7 +504,7 @@ private struct LockScreenPreviewCanvas: View {
         )
     }
 
-    /// The parts of the real lock UI the cards must leave alone, drawn at the same relative places.
+    /// The parts of the real lock UI the cards must leave alone, at the same relative places.
     private func chrome(in size: CGSize) -> some View {
         ZStack {
             VStack(spacing: 2) {
@@ -425,10 +512,10 @@ private struct LockScreenPreviewCanvas: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
                 Text(timeString())
-                    .font(.system(size: min(64, size.height * 0.16), weight: .thin, design: .rounded))
+                    .font(.system(size: min(72, size.height * 0.17), weight: .thin, design: .rounded))
                     .foregroundStyle(.white.opacity(0.75))
             }
-            .position(x: size.width / 2, y: size.height * 0.14)
+            .position(x: size.width / 2, y: size.height * 0.15)
 
             VStack(spacing: 3) {
                 Circle()
