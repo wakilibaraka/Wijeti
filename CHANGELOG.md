@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Interactive desktop layout editing, follow-ups.
+
+- Edit Desktop Layout (⌘E) now lets a locked widget be moved deliberately by holding ⌘ (or ⌘⌥);
+  holding ⌘ while dragging also bypasses snapping for free placement. The 8 pt grid remains on ⌥.
+- Per-widget window level (Behind Icons / Desktop / Floating) is now applied as draw order on
+  the shared native canvas and in the web layer, instead of being stored but ignored.
+- README and this changelog document the layout editor shortcut and controls.
+
 Music without KatiKati, and a stack order you choose.
 
 - The music card no longer needs KatiKati running. While KatiKati is up, its bridge is used as

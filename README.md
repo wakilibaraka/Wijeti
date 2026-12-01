@@ -140,6 +140,7 @@ widgets folder (`~/Library/Application Support/Wijeti/widgets`) yourself.
 | Shortcut | Action |
 | --- | --- |
 | `⌘L` | Widget Library |
+| `⌘E` | Edit Desktop Layout (drag, resize, snap, lock widgets) |
 | `⌘N` | Add Widgets (menu bar) |
 | `⌘,` | Preferences |
 | `⌘A` | Select all shown (Library) |
