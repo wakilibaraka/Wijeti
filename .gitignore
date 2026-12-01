@@ -25,3 +25,10 @@ VideoCache/
 
 # Release artifacts
 dist/
+
+# Catalog sync cache (disposable)
+Scripts/.cache/
+
+# Local preview artifacts
+.wijeti-preview/
+wijeti-fixes/

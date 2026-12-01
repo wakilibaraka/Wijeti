@@ -1,0 +1,1692 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wijeti — widget library, revisited</title>
+<style>
+  :root{
+    color-scheme: dark;
+    --bg:#0d0e11; --panel:#1c1d22; --panel-2:#212228; --side:#16171b;
+    --line:#ffffff14; --line-2:#ffffff0a;
+    --text:#e9eaee; --dim:#a4a9b4; --faint:#7b818d;
+    --accent:#0a84ff; --accent-soft:#0a84ff26;
+    --green:#32d74b; --amber:#ffd60a; --red:#ff453a;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+    --ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:
+      radial-gradient(1100px 520px at 12% -8%, #1b2436 0%, transparent 62%),
+      radial-gradient(900px 420px at 92% 4%, #241b2e 0%, transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font:13px/1.5 var(--ui);
+    -webkit-font-smoothing:antialiased;
+    padding:30px 24px 72px;
+  }
+  .page{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
+  h1{font-size:22px;font-weight:600;letter-spacing:-.01em;margin:0}
+  .lede{margin:6px 0 0;color:var(--dim);max-width:78ch}
+  .eyebrow{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);font-weight:600}
+
+  /* ── fix log ───────────────────────────────────────────────── */
+  .fixes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .fix{background:#ffffff07;border:1px solid var(--line-2);border-radius:10px;padding:11px 13px}
+  .fix b{display:block;font-size:12.5px;font-weight:600;margin-bottom:3px}
+  .fix span{color:var(--dim);font-size:12px;display:block}
+  .fix em{color:var(--faint);font-style:normal;font-family:var(--mono);font-size:11px}
+
+  /* ── window shell ──────────────────────────────────────────── */
+  .win{
+    background:linear-gradient(180deg,#24252b,#191a1f);
+    border:1px solid var(--line);border-radius:14px;
+    box-shadow:0 26px 60px #00000099, inset 0 1px 0 #ffffff12;
+    overflow:hidden;
+  }
+  .titlebar{display:flex;align-items:center;gap:14px;padding:9px 14px;background:#ffffff06;border-bottom:1px solid var(--line)}
+  .lights{display:flex;gap:8px}
+  .lights i{width:12px;height:12px;border-radius:50%;display:block}
+  .lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+  .tb-title{font-weight:600;font-size:12.5px;color:#d8dae0}
+  .tb-spacer{flex:1}
+  .tb-stat{color:var(--faint);font-size:12px;font-variant-numeric:tabular-nums}
+
+  .btn{
+    font:inherit;font-size:12px;color:var(--text);background:#ffffff12;border:1px solid #ffffff1f;
+    border-radius:7px;padding:4px 10px;cursor:pointer;white-space:nowrap;
+    transition:background .12s ease, border-color .12s ease;
+  }
+  .btn:hover{background:#ffffff1c}
+  .btn.primary{background:var(--accent);border-color:#0a84ffe6;color:#fff}
+  .btn.primary:hover{background:#2b95ff}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--accent)}
+  .btn.ghost:hover{background:#0a84ff1c}
+  .btn.small{padding:2px 8px;font-size:11.5px}
+  .btn.danger{color:var(--red)}
+  .link{background:none;border:0;padding:0;font:inherit;font-size:11.5px;color:var(--accent);cursor:pointer}
+  .link:hover{text-decoration:underline}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+
+  /* ── library window ────────────────────────────────────────── */
+  .library{height:640px;display:grid;grid-template-columns:236px minmax(360px,1fr) 340px}
+
+  .side{background:linear-gradient(180deg,#1a1b20,#141519);border-right:1px solid var(--line);padding:12px 8px;overflow:auto}
+  .side h2{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600;margin:12px 8px 6px}
+  .side h2:first-child{margin-top:2px}
+  .navitem{
+    display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:inherit;color:#d3d6dc;
+    background:none;border:0;border-radius:8px;padding:5px 8px;cursor:pointer;line-height:1.35;
+  }
+  .navitem:hover{background:#ffffff0d}
+  .navitem[aria-current="true"]{background:var(--accent);color:#fff}
+  .navitem .count{margin-left:auto;font-size:11px;opacity:.65;font-variant-numeric:tabular-nums}
+  .navitem .glyph{width:14px;height:14px;flex:none;opacity:.8}
+
+  /* installed widget rows in the sidebar: two lines max, never "…widget in…" */
+  .wrow{display:flex;align-items:flex-start;gap:7px;padding:5px 6px 5px 8px;border-radius:8px}
+  .wrow:hover{background:#ffffff0d}
+  .wrow .dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none;background:var(--green);box-shadow:0 0 6px #32d74b66}
+  .wrow.hidden .dot{background:#5c6270;box-shadow:none}
+  .wrow .names{min-width:0;flex:1}
+  .wrow .names b{display:block;font-weight:500;font-size:12px;line-height:1.3;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+  .wrow .names span{display:block;font-size:10.5px;color:var(--faint);margin-top:1px}
+  .wrow .names .wmeta{display:flex;align-items:center;gap:6px}
+  .wrow .names .wtag{font-size:9.5px;padding:0 5px;border-radius:999px;background:#ffffff12;border:1px solid #ffffff1f;color:#b9bec8}
+  .wrow .names .wtag.needs{background:#ffd60a1f;border-color:#ffd60a40;color:#ffdf5c}
+  .wrow.hidden .names{opacity:.45}
+  .wrow.needs .dot{background:var(--amber);box-shadow:0 0 6px #ffd60a55}
+  .eye{
+    flex:none;margin-top:1px;width:22px;height:20px;display:grid;place-items:center;border:0;border-radius:6px;
+    background:none;color:var(--faint);cursor:pointer;opacity:.55;
+  }
+  .wrow:hover .eye,.eye:focus-visible{opacity:1}
+  .eye:hover{background:#ffffff14;color:var(--text)}
+
+  .col-list{display:flex;flex-direction:column;min-width:0;min-height:0;background:#1a1b20}
+  .list-head{display:flex;align-items:flex-start;gap:12px;padding:14px 16px 10px}
+  .list-head h2{margin:0;font-size:15px;font-weight:600}
+  .list-head p{margin:1px 0 0;color:var(--faint);font-size:11.5px}
+  .list-head .btn{margin-left:auto}
+
+  .controls{padding:0 16px 10px;display:flex;flex-direction:column;gap:8px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{
+    font:inherit;font-size:11.5px;color:var(--dim);background:#ffffff0a;border:1px solid #ffffff12;
+    border-radius:999px;padding:2px 9px;cursor:pointer
+  }
+  .chip[aria-pressed="true"]{background:var(--accent-soft);border-color:#0a84ff66;color:#cfe4ff}
+  .search{display:flex;align-items:center;gap:7px;background:#ffffff0d;border:1px solid #ffffff19;border-radius:8px;padding:5px 9px}
+  .search:focus-within{border-color:#0a84ff88;box-shadow:0 0 0 3px #0a84ff2e}
+  .search input{flex:1;background:none;border:0;color:var(--text);font:inherit;font-size:12.5px;outline:none;min-width:0}
+  .search input::placeholder{color:var(--faint)}
+  .search kbd{font:11px var(--mono);color:var(--faint);border:1px solid #ffffff1f;border-radius:4px;padding:0 4px}
+
+  .rows{flex:1;overflow:auto;padding:0 10px 10px}
+  .row{
+    display:flex;align-items:flex-start;gap:11px;padding:9px 10px;border-radius:9px;cursor:pointer;
+    border:1px solid transparent;position:relative;
+  }
+  .row:hover{background:#ffffff0a}
+  .row[aria-current="true"]{background:linear-gradient(90deg,#0a84ff2e,#0a84ff14);border-color:#0a84ff4d}
+  .tile{
+    width:34px;height:34px;border-radius:9px;flex:none;display:grid;place-items:center;
+    background:linear-gradient(160deg,#3a3f4d,#252a35);border:1px solid #ffffff1f;font-size:15px
+  }
+  .rowtext{min-width:0;flex:1}
+  .rowname{display:flex;align-items:center;gap:7px;font-weight:600;font-size:12.5px;line-height:1.35}
+  .pill{font-size:10px;font-weight:600;letter-spacing:.02em;padding:1px 6px;border-radius:999px;background:#ffd60a26;color:#ffdf5c;border:1px solid #ffd60a40}
+  .rowdesc{color:var(--dim);font-size:11.5px;line-height:1.45;margin-top:1px}
+  .rowact{display:flex;align-items:center;gap:4px;flex:none;padding-top:1px}
+  .minibtn{
+    font:inherit;font-size:11.5px;border-radius:6px;padding:2px 9px;cursor:pointer;
+    background:#ffffff12;border:1px solid #ffffff1f;color:var(--text);white-space:nowrap;
+  }
+  .minibtn:hover{background:#ffffff20}
+  .minibtn.on{background:transparent;border-color:#ffffff1a;color:var(--faint)}
+  .minibtn.on:hover{background:#ff453a1f;border-color:#ff453a55;color:#ff8078}
+  .minibtn.on .on-label{display:inline}
+  .minibtn.on .hover-label{display:none}
+  .minibtn.on:hover .on-label{display:none}
+  .minibtn.on:hover .hover-label{display:inline}
+  .minibtn:not(.on) .hover-label{display:none}
+  .minibtn:not(.on) .on-label{display:none}
+  .minibtn.on .add-label{display:none}
+  .morebtn{
+    width:24px;height:24px;border-radius:6px;border:1px solid transparent;background:none;color:var(--faint);
+    cursor:pointer;font-size:14px;line-height:1;display:grid;place-items:center;
+  }
+  .morebtn:hover{background:#ffffff14;color:var(--text)}
+  .menu{
+    position:absolute;right:8px;top:38px;z-index:5;min-width:190px;padding:4px;
+    background:#2b2d34;border:1px solid #ffffff21;border-radius:9px;box-shadow:0 18px 40px #000a;
+  }
+  .menu button{
+    display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:inherit;font-size:12px;color:var(--text);
+    background:none;border:0;border-radius:6px;padding:5px 8px;cursor:pointer
+  }
+  .menu button:hover{background:var(--accent)}
+  .menu button.danger{color:#ff8078}
+  .menu button.danger:hover{background:#ff453a;color:#fff}
+  .menu hr{border:0;border-top:1px solid #ffffff1a;margin:4px 6px}
+  .menu.up{top:auto;bottom:38px}
+
+  .list-foot{display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid var(--line);color:var(--faint);font-size:11.5px}
+  .list-foot .link{margin-left:auto}
+
+  .empty{
+    display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;
+    padding:34px 24px;margin:8px 6px;border:1px dashed #ffffff1f;border-radius:12px;background:#ffffff05
+  }
+  .empty .glyphbig{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#ffffff0f;border:1px solid #ffffff1a;font-size:18px;margin-bottom:2px}
+  .empty b{font-size:13px}
+  .empty span{color:var(--dim);font-size:12px;max-width:34ch}
+  .empty .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:center}
+
+  /* error state that replaces the dead end */
+  .errorcard{margin:10px;border:1px solid #ffd60a40;background:linear-gradient(180deg,#3a3213 0%,#241f10 100%);border-radius:12px;padding:16px}
+  .errorcard h3{margin:0 0 4px;font-size:13.5px;display:flex;align-items:center;gap:7px}
+  .errorcard p{margin:0 0 10px;color:#e4dcc0;font-size:12px;max-width:52ch}
+  .pathbox{display:flex;align-items:center;gap:8px;background:#0000004d;border:1px solid #ffffff21;border-radius:7px;padding:5px 8px;margin-bottom:12px}
+  .pathbox code{font:11.5px var(--mono);color:#f0e9d2;overflow:auto;white-space:nowrap;flex:1}
+  .errorcard .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .errorcard .note{color:#bfb28d;font-size:11px;margin:10px 0 0}
+
+  .col-preview{display:flex;flex-direction:column;background:#141519;border-left:1px solid var(--line);min-width:0}
+  .prev-head{display:flex;align-items:center;gap:8px;padding:13px 16px 10px}
+  .prev-head h2{margin:0;font-size:13px;font-weight:600}
+  .badge{margin-left:auto;font-size:9.5px;letter-spacing:.07em;font-weight:700;padding:2px 7px;border-radius:999px;
+    background:#32d74b1f;border:1px solid #32d74b4d;color:#7ef09a}
+  .badge.sample{background:#ffd60a1f;border-color:#ffd60a40;color:#ffdf5c}
+  .stage{margin:0 16px;border-radius:12px;padding:14px;min-height:186px;display:grid;place-items:center;
+    background:radial-gradient(120% 100% at 30% 0%, #2a2e3c 0%, #17181e 70%);border:1px solid #ffffff12}
+  .prev-body{padding:12px 16px 16px;overflow:auto}
+  .prev-body h3{margin:0 0 3px;font-size:13px}
+  .prev-body p{margin:0 0 12px;color:var(--dim);font-size:12px}
+  dl.meta{display:grid;grid-template-columns:74px 1fr;gap:5px 10px;margin:0 0 14px;font-size:11.5px}
+  dl.meta dt{color:var(--faint)}
+  dl.meta dd{margin:0;color:#d5d8de;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  dl.meta dd code{font:11px var(--mono);color:#c8ccd4}
+  .prev-acts{display:flex;gap:8px;flex-wrap:wrap}
+  .prev-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:8px}
+  .prev-empty b{font-size:12.5px}
+  .prev-empty span{color:var(--faint);font-size:11.5px;max-width:26ch}
+
+  /* widget previews */
+  .w{width:236px;color:#fff;font-family:var(--ui)}
+  .wlabel{font-size:8.5px;letter-spacing:.14em;color:#ffffff8c;font-weight:700;margin-bottom:6px}
+  .w.clock{text-align:left}
+  .w.clock .time{font-size:44px;font-weight:300;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+  .w.clock .time sup{font-size:14px;font-weight:500;vertical-align:super;margin-left:3px;color:#ffffffb3}
+  .w.clock .time small{font-size:16px;color:#ffffff73;margin-left:4px;font-variant-numeric:tabular-nums}
+  .w.clock .date{margin-top:8px;font-size:11px;color:#ffffffa6}
+  .w.cal{width:246px;background:#ffffff14;border:1px solid #ffffff26;border-radius:10px;padding:9px 10px;backdrop-filter:blur(8px)}
+  .cal-top{display:flex;align-items:baseline;gap:6px;margin-bottom:5px}
+  .cal-top .d{font-size:24px;font-weight:300;line-height:1}
+  .cal-top .m{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:#ffffff99;font-weight:700}
+  .cal-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:1px;font-size:8px;text-align:center}
+  .cal-grid .h{color:#ffffff66;font-weight:700}
+  .cal-grid .wk{color:#ffffff40}
+  .cal-grid .out{color:#ffffff2e}
+  .cal-grid .today{background:#ff453a;border-radius:3px;color:#fff;font-weight:700}
+  .barsrow{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:10px;color:#ffffff9e;margin-bottom:6px}
+  .barsrow b{font-weight:600;color:#fff;font-variant-numeric:tabular-nums}
+  .track{grid-column:1/-1;height:3px;border-radius:2px;background:#ffffff26;overflow:hidden}
+  .track i{display:block;height:100%;border-radius:2px}
+  .w.weather{display:flex;align-items:flex-end;gap:12px}
+  .w.weather .t{font-size:40px;font-weight:200;line-height:.9}
+  .w.weather .c{font-size:10.5px;color:#ffffffa6;line-height:1.5}
+  .w.textcard{background:#ffffff12;border:1px solid #ffffff24;border-radius:10px;padding:11px 12px;font-size:11.5px;line-height:1.5;color:#ffffffd9}
+  .w.textcard .muted{color:#ffffff73;font-size:10.5px;margin-top:6px}
+
+  /* ── community gallery ─────────────────────────────────────── */
+  .community{position:relative;display:flex;flex-direction:column;min-height:0}
+  .c-head{display:flex;align-items:flex-end;gap:18px;padding:15px 18px 10px;flex-wrap:wrap}
+  .c-head h2{margin:2px 0 3px;font-size:17px;font-weight:600;letter-spacing:-.01em}
+  .c-head p{margin:0;color:var(--dim);font-size:12px;max-width:72ch}
+  .c-head .search{margin-left:auto;flex:1 1 300px;max-width:400px;min-width:240px}
+  .c-bar{display:flex;align-items:center;gap:10px;padding:0 18px 8px;flex-wrap:wrap}
+  .c-sort{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--faint)}
+  .c-sort select{font:inherit;font-size:12px;color:var(--text);background:#ffffff0f;border:1px solid #ffffff1f;border-radius:7px;padding:3px 8px}
+  .c-cats{display:flex;gap:6px;flex-wrap:wrap;padding:0 18px 12px;border-bottom:1px solid var(--line)}
+  .c-grid{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;
+    padding:14px 18px 16px;max-height:720px;overflow:auto;scrollbar-gutter:stable;
+  }
+  .c-card{
+    display:flex;flex-direction:column;background:#ffffff08;border:1px solid #ffffff14;border-radius:12px;
+    overflow:hidden;cursor:pointer;text-align:left;padding:0;font:inherit;color:inherit;
+    content-visibility:auto;contain-intrinsic-size:auto 268px;transition:border-color .12s ease, background .12s ease;
+  }
+  .c-card:hover{border-color:#ffffff2e;background:#ffffff0d}
+  .c-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .c-shot{position:relative;aspect-ratio:16/10;overflow:hidden;
+    background:radial-gradient(130% 110% at 28% 0%,#2b3040 0%,#191a20 62%,#121318 100%)}
+  .c-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:center;opacity:.92}
+  .c-shot::after{content:"";position:absolute;inset:0;border-radius:0;box-shadow:inset 0 0 0 1px #ffffff14;pointer-events:none}
+  .c-specimen{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:14px 15px;
+    background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);
+    background-size:22px 22px}
+  .c-specimen span{font-size:8px;letter-spacing:.14em;color:#ffffff59;font-weight:700}
+  .c-specimen b{font-size:15px;font-weight:300;line-height:1.2;color:#ffffffd9;word-break:break-word;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .c-specimen i{font-size:9.5px;color:#ffffff66;font-style:normal}
+  .c-status{position:absolute;top:8px;right:8px;z-index:2;font-size:9px;font-weight:700;letter-spacing:.05em;
+    padding:2px 7px;border-radius:999px;background:#00000073;border:1px solid #ffffff26;color:#e6e8ec;backdrop-filter:blur(6px)}
+  .c-status.on{background:#32d74b26;border-color:#32d74b66;color:#8bf2a4}
+  .c-status.official{background:#0a84ff2e;border-color:#0a84ff66;color:#bcdcff}
+  .c-status.noshot{background:#ffd60a1f;border-color:#ffd60a40;color:#ffdf5c}
+  .c-body{display:flex;flex-direction:column;gap:3px;padding:9px 11px 11px;min-width:0;flex:1}
+  .c-name{display:flex;align-items:center;gap:5px;font-weight:600;font-size:12.5px;line-height:1.3}
+  .c-name b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .c-star{color:#ffd60a;font-size:10px;flex:none}
+  .c-desc{color:var(--dim);font-size:11.5px;line-height:1.42;min-height:2.85em;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .c-by{display:flex;align-items:center;gap:5px;color:var(--faint);font-size:10.5px;margin-top:1px}
+  .c-av{width:14px;height:14px;border-radius:50%;flex:none;display:grid;place-items:center;
+    background:linear-gradient(150deg,#3a4050,#242833);border:1px solid #ffffff1f;font-size:7.5px;font-weight:700;color:#cfd4de}
+  .c-by span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .c-actions{display:flex;align-items:center;gap:6px;margin-top:7px}
+  .c-add{font:inherit;font-size:11px;border-radius:6px;padding:3px 9px;cursor:pointer;white-space:nowrap;
+    background:#ffffff12;border:1px solid #ffffff1f;color:var(--text)}
+  .c-add:hover{background:#ffffff20}
+  .c-add.on{background:#32d74b1c;border-color:#32d74b4d;color:#8bf2a4}
+  .c-add.on:hover{background:#ff453a1a;border-color:#ff453a55;color:#ff9b94}
+  .c-add .lb-on{display:none}
+  .c-add.on .lb-off{display:none}
+  .c-add.on .lb-on{display:inline}
+  .c-foot{display:flex;align-items:center;gap:12px;padding:9px 18px;border-top:1px solid var(--line);color:var(--faint);font-size:11.5px;flex-wrap:wrap}
+  .c-foot .c-src{font-family:var(--mono);font-size:10.5px;color:#71767f}
+  .c-pager{margin-left:auto;display:flex;gap:8px}
+  .c-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:44px 20px;
+    border:1px dashed #ffffff1f;border-radius:12px;background:#ffffff05;color:var(--dim);font-size:12px}
+  .c-empty b{color:var(--text);font-size:13px}
+
+  /* detail sheet */
+  .c-sheet{position:absolute;inset:0;z-index:40;display:grid;place-items:center;padding:24px;
+    background:#08090c99;backdrop-filter:blur(7px)}
+  .c-sheet[hidden]{display:none}
+  .c-sheet-card{width:100%;max-width:880px;max-height:100%;overflow:auto;display:grid;
+    grid-template-columns:minmax(0,1.12fr) minmax(310px,1fr);
+    background:linear-gradient(180deg,#26272e,#191a1f);border:1px solid #ffffff26;border-radius:14px;
+    box-shadow:0 30px 80px #000c, inset 0 1px 0 #ffffff14}
+  .c-sheet-stage{padding:16px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px;min-width:0}
+  .c-stage{position:relative;aspect-ratio:16/10;border-radius:10px;overflow:hidden;border:1px solid #ffffff17;
+    background:radial-gradient(130% 110% at 28% 0%,#2b3040 0%,#191a20 62%,#121318 100%);display:grid;place-items:center}
+  .c-stage.light{background:radial-gradient(120% 100% at 30% 0%,#f4f5f7 0%,#dfe3ea 60%,#c9cfda 100%)}
+  .c-stage.live{background:radial-gradient(80% 120% at 18% 110%,#3b1f4a 0%,transparent 60%),radial-gradient(70% 100% at 86% -10%,#123047 0%,transparent 62%),linear-gradient(160deg,#251b34,#101822 55%,#1d1524)}
+  .c-stage img{width:100%;height:100%;object-fit:cover;opacity:.94;transition:transform .16s ease;transform-origin:center}
+  .c-stage.light img{opacity:1}
+  .c-stage .c-specimen{padding:20px}
+  .c-wall{display:flex;gap:6px;flex-wrap:wrap}
+  .c-wall button{font:inherit;font-size:11px;padding:3px 9px;border-radius:999px;cursor:pointer;
+    background:#ffffff0d;border:1px solid #ffffff14;color:var(--dim)}
+  .c-wall button[aria-pressed="true"]{background:var(--accent-soft);border-color:#0a84ff66;color:#cfe4ff}
+  .c-hint{margin:0;color:var(--faint);font-size:11px}
+  .c-sheet-info{padding:16px;display:flex;flex-direction:column;gap:11px;min-width:0}
+  .c-sheet-top{display:flex;align-items:flex-start;gap:10px}
+  .c-sheet-top h3{margin:0 0 2px;font-size:15px;font-weight:600;line-height:1.3;word-break:break-word}
+  .c-sheet-top p{margin:0;color:var(--faint);font-size:11.5px}
+  .c-x{margin-left:auto;flex:none;width:24px;height:24px;border-radius:6px;border:1px solid transparent;
+    background:none;color:var(--faint);cursor:pointer;font-size:13px;line-height:1}
+  .c-x:hover{background:#ffffff14;color:var(--text)}
+  .c-tags{display:flex;gap:5px;flex-wrap:wrap}
+  .c-tag{font-size:9.5px;font-weight:600;padding:2px 7px;border-radius:999px;background:#ffffff0f;border:1px solid #ffffff1a;color:#c3c8d1}
+  .c-tag.blue{background:#0a84ff26;border-color:#0a84ff4d;color:#bcdcff}
+  .c-tag.amber{background:#ffd60a1f;border-color:#ffd60a3d;color:#ffdf5c}
+  .c-tag.red{background:#ff453a1f;border-color:#ff453a4d;color:#ff9b94}
+  .c-tag.green{background:#32d74b1c;border-color:#32d74b4d;color:#8bf2a4}
+  dl.c-meta{display:grid;grid-template-columns:76px 1fr;gap:5px 10px;margin:0;font-size:11.5px}
+  dl.c-meta dt{color:var(--faint)}
+  dl.c-meta dd{margin:0;color:#d5d8de;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  dl.c-meta dd code{font:10.5px var(--mono);color:#c8ccd4}
+  .c-cmd{border:1px solid #ffffff14;background:#ffffff06;border-radius:9px;padding:0;overflow:hidden}
+  .c-cmd summary{display:flex;align-items:center;gap:7px;padding:7px 10px;cursor:pointer;font-size:11.5px;color:#d5d8de;list-style:none}
+  .c-cmd summary::-webkit-details-marker{display:none}
+  .c-cmd summary::before{content:"▸";color:var(--faint);font-size:9px}
+  .c-cmd[open] summary::before{content:"▾"}
+  .c-cmd pre{margin:0;padding:8px 10px;border-top:1px solid #ffffff12;font:10.5px/1.55 var(--mono);color:#cfd4dd;
+    white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto;background:#00000033}
+  .c-cmd .c-warn{margin:0;padding:7px 10px;font-size:11px;line-height:1.45;color:#e7d9a8;background:#ffd60a10;border-top:1px solid #ffd60a26}
+  .c-cmd .c-nocmd{padding:8px 10px;font-size:11.5px;color:var(--faint)}
+  .c-placebox{border:1px solid #ffffff12;border-radius:9px;padding:9px 10px;background:#ffffff05}
+  .c-placehead{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--faint);margin-bottom:7px}
+  .c-placehead b{margin-left:auto;font-weight:600;color:#d5d8de;font-size:10.5px}
+  .c-placerow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .c-placegrid{display:grid;grid-template-columns:repeat(3,22px);gap:3px}
+  .c-placegrid button{width:22px;height:22px;border-radius:5px;border:1px solid #ffffff1a;background:#ffffff0a;cursor:pointer;padding:0}
+  .c-placegrid button[aria-pressed="true"]{background:var(--accent);border-color:#0a84ff}
+  .c-sliders{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:var(--faint);flex:1;min-width:150px}
+  .c-sliders label{display:flex;align-items:center;gap:7px}
+  .c-sliders input[type=range]{flex:1;accent-color:var(--accent);min-width:80px}
+  .c-sheet-acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:auto}
+  .c-sheet-acts a.btn{text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+  .c-sheet-acts .btn.on{background:#32d74b1c;border-color:#32d74b4d;color:#8bf2a4}
+
+  @media (max-width:1100px){ .c-grid{grid-template-columns:repeat(3,minmax(0,1fr))} }
+  @media (max-width:820px){ .c-grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-width:700px){
+    .c-sheet-card{grid-template-columns:1fr}
+    .c-sheet-stage{border-right:0;border-bottom:1px solid var(--line)}
+  }
+
+  /* community widgets placed on the desktop canvas */
+  .placed-layer{position:absolute;inset:0;z-index:2;pointer-events:none}
+  .placed{position:absolute;pointer-events:auto;border-radius:10px;overflow:hidden;border:1px solid #ffffff33;
+    background:#12131a99;backdrop-filter:blur(12px) saturate(120%);box-shadow:0 10px 26px #0008, inset 0 1px 0 #ffffff1a;
+    cursor:grab;touch-action:none;user-select:none}
+  .placed:active{cursor:grabbing}
+  .placed img{width:100%;height:100%;object-fit:cover;opacity:.9;pointer-events:none;display:block}
+  .placed.no-img{display:grid;place-items:center;padding:10px;background:linear-gradient(160deg,#252a35,#12131a)}
+  .placed .pl-name{position:absolute;left:6px;bottom:5px;right:18px;font-size:9.5px;font-weight:600;color:#fff;
+    text-shadow:0 1px 3px #000c;pointer-events:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .placed.no-img .pl-name{position:static;text-align:center;white-space:normal;line-height:1.35;font-size:10.5px;text-shadow:none}
+  .placed .pl-close{position:absolute;top:4px;right:4px;width:17px;height:17px;border-radius:50%;border:1px solid #ffffff2e;
+    background:#000000a6;color:#fff;font-size:9px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+  .placed .pl-close:hover{background:#ff453a}
+  .placed .pl-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;
+    background:linear-gradient(135deg,transparent 52%,#ffffff80 52%)}
+  .placed.is-drag{outline:1px solid #0a84ff;outline-offset:1px}
+
+  /* ── settings + desktop ────────────────────────────────────── */
+  .duo{display:grid;grid-template-columns:400px minmax(0,1fr);gap:22px;align-items:start}
+  .settings .body{padding:14px}
+  .set-head{display:flex;align-items:center;gap:11px;padding:13px 14px 11px;border-bottom:1px solid var(--line)}
+  .appicon{width:30px;height:30px;border-radius:9px;background:conic-gradient(from 210deg,#0a84ff,#5e5ce6,#32d74b,#0a84ff);
+    display:grid;place-items:center;font-size:13px;color:#fff;box-shadow:inset 0 0 0 1px #ffffff33}
+  .set-head b{display:block;font-size:13px}
+  .set-head span{display:block;color:var(--faint);font-size:11px}
+  .seg{margin-left:auto;display:flex;background:#ffffff0f;border:1px solid #ffffff14;border-radius:7px;padding:1px}
+  .seg button{font:inherit;font-size:11px;background:none;border:0;color:var(--dim);padding:2px 8px;border-radius:6px;cursor:pointer}
+  .seg button[aria-pressed="true"]{background:#484a52;color:#fff}
+  .card{background:#ffffff08;border:1px solid var(--line-2);border-radius:10px;padding:12px;margin-bottom:10px}
+  .card-h{display:flex;align-items:center;gap:9px;margin-bottom:8px}
+  .card-h .ic{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:#0a84ff26;border:1px solid #0a84ff40;font-size:12px}
+  .card-h b{font-size:12.5px}
+  .card-h span{display:block;color:var(--faint);font-size:11px}
+  .card hr{border:0;border-top:1px solid #ffffff12;margin:9px 0}
+  .setrow{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px}
+  .setrow .dot{width:6px;height:6px;border-radius:50%;background:var(--green);flex:none}
+  .setrow .dot.needs{background:var(--amber)}
+  .setrow .sz{margin-left:auto;color:var(--faint);font-size:10.5px}
+  .setrow .wtag{font-size:9.5px;padding:0 5px;border-radius:999px;background:#ffffff12;border:1px solid #ffffff1f;color:#b9bec8}
+  .set-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:16px 10px 6px}
+  .set-empty .glyphbig{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:#ffffff0f;border:1px solid #ffffff1a;font-size:17px}
+  .set-empty b{font-size:12.5px;margin-top:3px}
+  .set-empty span{color:var(--dim);font-size:11.5px;max-width:40ch}
+  .set-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--line);color:var(--faint);font-size:11px}
+  .set-foot .spacer{flex:1}
+
+  .desk-win .body{padding:14px}
+  .desk{
+    position:relative;border-radius:10px;overflow:hidden;padding:18px;
+    background:
+      radial-gradient(80% 120% at 18% 110%, #3b1f4a 0%, transparent 60%),
+      radial-gradient(70% 100% at 86% -10%, #123047 0%, transparent 62%),
+      linear-gradient(160deg,#251b34,#101822 55%,#1d1524);
+    border:1px solid #ffffff17;
+    display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:96px;gap:12px;
+  }
+  .tilew{
+    border-radius:10px;padding:9px 10px;color:#fff;
+    background:linear-gradient(180deg,#12131a99,#0b0c1199);
+    border:1px solid #ffffff26;
+    box-shadow:0 8px 20px #0006, inset 0 1px 0 #ffffff1a;
+    backdrop-filter:blur(14px) saturate(120%);
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .tilew .wlabel{margin-bottom:4px}
+  .tilew .big{font-size:22px;font-weight:300;letter-spacing:-.01em;line-height:1.1}
+  .tilew .sub{font-size:9.5px;color:#ffffffa6;margin-top:auto}
+  .tilew .bar{height:3px;border-radius:2px;background:#ffffff26;margin:3px 0 5px;overflow:hidden}
+  .tilew .bar i{display:block;height:100%;background:#5e5ce6;border-radius:2px}
+  .tilew.span2{grid-column:span 2}
+  .tilew.span3{grid-column:span 3}
+  .annot{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+  .annot div{font-size:11px;color:var(--dim);background:#ffffff07;border:1px solid var(--line-2);border-radius:8px;padding:7px 9px}
+  .annot b{color:var(--text);display:block;font-size:11.5px}
+
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;
+    background:#2c2e36;border:1px solid #ffffff24;border-radius:10px;padding:8px 14px;font-size:12.5px;
+    box-shadow:0 18px 40px #000a;transition:opacity .16s ease, transform .16s ease;z-index:50;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:1040px){
+    .library{grid-template-columns:212px 1fr;height:auto}
+    .col-preview{display:none}
+    .fixes{grid-template-columns:repeat(2,1fr)}
+    .duo{grid-template-columns:1fr}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important;animation:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div class="eyebrow">Wijeti · widget library pass</div>
+    <h1>Seven things every widget app gets wrong — and the fix</h1>
+    <p class="lede">Built from the captures in <em style="font-family:var(--mono);font-style:normal;color:var(--faint)">.wijeti-preview</em>.
+    The library below is interactive: search it, filter it, select a widget, break the library folder, empty the desktop.
+    Each control exists to show one specific repair.</p>
+  </header>
+
+  <section class="fixes" aria-label="Issues and fixes">
+    <div class="fix"><b>1 · Dead-end library error</b><span>The old panel showed a raw <em>/private/tmp</em> path and one button, “Reveal Library Folder”, which reveals nothing. Now: cause, copyable path, and three ways out.</span></div>
+    <div class="fix"><b>2 · Truncated widget names</b><span>Sidebar read “DigitalClock widget in…”. Names wrap to two lines; the size stays in its own slot and a tag flags hidden or needing setup.</span></div>
+    <div class="fix"><b>3 · Unlabelled trash button</b><span>A red bin sat next to a grey “Installed” label. Destructive work moved into a ⋯ menu that spells out “Remove from Desktop”.</span></div>
+    <div class="fix"><b>4 · No way to find a widget</b><span>Twelve rows, no search, no filters. Search covers descriptions too; filters and categories carry counts.</span></div>
+    <div class="fix"><b>5 · Silent sample data</b><span>Previews showed fake numbers and “Nothing playing” with no explanation. Every preview is labelled Live or Sample, and says how to become live.</span></div>
+    <div class="fix"><b>6 · Overlapping settings text</b><span>The empty state drew its sentence twice, centred on top of a left-aligned copy. Now: one headline, one sentence, two actions.</span></div>
+    <div class="fix"><b>7 · Widgets that collide</b><span>On the desktop the welcome card is sliced by the clock behind it and text clips. Safe margins, fixed slots, and a contrast scrim under every label.</span></div>
+  </section>
+
+  <!-- ══ Widget Library ═════════════════════════════════════════ -->
+  <section class="win library" aria-label="Widget Library window">
+    <div class="titlebar" style="grid-column:1/-1">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <span class="tb-title">Widget Library</span>
+      <span class="tb-spacer"></span>
+      <span class="tb-stat" id="chromeStat"></span>
+      <button class="btn small" id="showAll">Show All</button>
+      <button class="btn small" id="hideAll">Hide All</button>
+    </div>
+
+    <nav class="side" id="side" aria-label="Library sections"></nav>
+
+    <div class="col-list">
+      <div class="list-head">
+        <div>
+          <h2 id="listTitle">All widgets</h2>
+          <p id="listCount">12 bundled</p>
+        </div>
+        <button class="btn" id="installOwn">Install Your Own…</button>
+      </div>
+
+      <div class="controls">
+        <div class="chips" id="chips" role="group" aria-label="Filter widgets">
+          <button class="chip" data-filter="all" aria-pressed="true">All</button>
+          <button class="chip" data-filter="installed" aria-pressed="false">On desktop</button>
+          <button class="chip" data-filter="available" aria-pressed="false">Not on desktop</button>
+        </div>
+        <label class="search">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#7b818d" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <input id="q" type="search" placeholder="Search widgets and descriptions" aria-label="Search widgets and descriptions" autocomplete="off">
+          <kbd>/</kbd>
+        </label>
+      </div>
+
+      <div class="rows" id="rows" role="list" aria-label="Widgets"></div>
+
+      <div class="list-foot">
+        <span id="footStat"></span>
+        <button class="link" id="errToggle">Preview error state</button>
+      </div>
+    </div>
+
+    <div class="col-preview">
+      <div class="prev-head">
+        <h2>Preview</h2>
+        <span class="badge" id="prevBadge">Live</span>
+      </div>
+      <div class="stage" id="stage"></div>
+      <div class="prev-body" id="prevBody"></div>
+    </div>
+  </section>
+
+  <!-- ══ Community Gallery ═════════════════════════════════════ -->
+  <section class="win community" id="community" aria-label="Community widget gallery">
+    <div class="titlebar">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <span class="tb-title">Community Widgets</span>
+      <span class="tb-spacer"></span>
+      <span class="tb-stat" id="cStat">Loading catalog…</span>
+      <button class="btn small" id="cReset">Reset filters</button>
+    </div>
+
+    <div class="c-head">
+      <div>
+        <div class="eyebrow">Übersicht · community gallery</div>
+        <h2 id="cHeading">Widget gallery</h2>
+        <p id="cSub">Every widget from the tracesof.net gallery, merged with the official Übersicht repository.</p>
+      </div>
+      <label class="search">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#7b818d" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input id="cq" type="search" placeholder="Search names, authors, descriptions, commands" aria-label="Search the community gallery" autocomplete="off">
+      </label>
+    </div>
+
+    <div class="c-bar">
+      <div class="chips" id="cChips" role="group" aria-label="Widget source">
+        <button class="chip" data-src="all" aria-pressed="true">All</button>
+        <button class="chip" data-src="official" aria-pressed="false">Official repo</button>
+        <button class="chip" data-quick="newest" aria-pressed="false">Newest</button>
+        <button class="chip" data-src="installed" aria-pressed="false">Installed only</button>
+      </div>
+      <label class="c-sort" for="cSort">Sort
+        <select id="cSort">
+          <option value="featured">Featured</option>
+          <option value="newest">Newest</option>
+          <option value="name">A–Z</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="c-cats" id="cCats" role="group" aria-label="Widget categories"></div>
+    <div class="c-grid" id="cGrid" role="list" aria-label="Community widgets" aria-busy="true"></div>
+
+    <div class="c-foot">
+      <span id="cCount">Loading…</span>
+      <span class="c-src" id="cSrc"></span>
+      <div class="c-pager">
+        <button class="btn" id="cMore" hidden>Show 60 more</button>
+        <button class="btn primary" id="cAll" hidden>Load all</button>
+      </div>
+    </div>
+
+    <div class="c-sheet" id="cSheet" hidden></div>
+  </section>
+
+  <!-- ══ Settings + desktop ════════════════════════════════════ -->
+  <div class="duo">
+    <section class="win settings" aria-label="Wijeti Settings window">
+      <div class="set-head">
+        <div class="appicon" aria-hidden="true">◎</div>
+        <div><b>Wijeti</b><span>Settings</span></div>
+        <div class="seg" role="group" aria-label="Settings tabs">
+          <button aria-pressed="true">Widgets</button>
+          <button aria-pressed="false">General</button>
+          <button aria-pressed="false">Permissions</button>
+        </div>
+      </div>
+      <div class="body" id="setBody"></div>
+      <div class="set-foot">
+        <span>Widgets update on their own schedule.</span>
+        <span class="spacer"></span>
+        <button class="link" id="setEmptyToggle">Preview empty desktop</button>
+      </div>
+    </section>
+
+    <section class="win desk-win" aria-label="Desktop layer">
+      <div class="titlebar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <span class="tb-title">Desktop layer</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-stat">24 pt safe margin · fixed slots</span>
+      </div>
+      <div class="body">
+        <div class="desk" id="desk">
+          <div class="placed-layer" id="placedLayer" aria-label="Community widgets placed on the desktop"></div>
+          <div class="tilew span2">
+            <div class="wlabel">CLOCK</div>
+            <div class="big" id="deskClock">6:04</div>
+            <div class="sub" id="deskDate">Wednesday 18 November</div>
+          </div>
+          <div class="tilew">
+            <div class="wlabel">SYSTEM</div>
+            <div class="sub" style="margin:0 0 1px;color:#fff">CPU 12%</div>
+            <div class="bar"><i style="width:12%"></i></div>
+            <div class="sub" style="margin:0 0 1px;color:#fff">Memory 61%</div>
+            <div class="bar"><i style="width:61%;background:#32d74b"></i></div>
+            <div class="sub" style="margin-top:auto">Battery 88%</div>
+          </div>
+          <div class="tilew">
+            <div class="wlabel">WEATHER</div>
+            <div class="big">18°</div>
+            <div class="sub">Partly cloudy · set a location</div>
+          </div>
+          <div class="tilew span2">
+            <div class="wlabel">PROGRESS</div>
+            <div class="sub" style="margin:0 0 1px;color:#fff">Workday</div>
+            <div class="bar"><i style="width:72%"></i></div>
+            <div class="sub" style="margin:0 0 1px;color:#fff">Week</div>
+            <div class="bar"><i style="width:46%;background:#32d74b"></i></div>
+            <div class="sub" style="margin-top:auto">Ends at 17:00</div>
+          </div>
+          <div class="tilew span3">
+            <div class="wlabel">NOW PLAYING</div>
+            <div style="font-size:12px;font-weight:600">Nothing playing</div>
+            <div class="sub" style="margin-top:2px">Open Music or Spotify and this fills in</div>
+          </div>
+          <div class="tilew span3">
+            <div class="wlabel">CALENDAR</div>
+            <div style="display:flex;gap:10px;align-items:flex-start">
+              <div class="big" style="font-size:26px">18</div>
+              <div class="sub" style="margin:2px 0 0">Wednesday · week 47<br>No events today</div>
+            </div>
+          </div>
+        </div>
+        <div class="annot">
+          <div><b>Nothing overlaps</b>Widgets land in slots; a second widget takes the next free one.</div>
+          <div><b>Nothing clips</b>Long names wrap inside the tile and the tile grows, never over the edge.</div>
+          <div><b>Nothing vanishes</b>Every tile keeps a dark scrim so text stays legible on bright wallpaper.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const WIDGETS = [
+    { id:'clock', name:'Digital Clock', desc:'Large time with ticking seconds and the full date underneath.', cat:'Clock', size:'Large', refresh:'1 s', source:'Local time', installed:true, live:true, glyph:'🕒' },
+    { id:'calendar', name:'Liquid Glass Calendar', desc:'A translucent glass month calendar with week numbers and today\u2019s date.', cat:'Calendar', size:'Large', refresh:'1 h', source:'Calendar', installed:true, live:true, glyph:'🗓️' },
+    { id:'progress', name:'Day & Week Progress', desc:'How far through the workday and the week you are, with the time.', cat:'Productivity', size:'Medium', refresh:'1 min', source:'Local time', installed:true, glyph:'📊' },
+    { id:'weather', name:'Weather', desc:'Current conditions and a 3-day outlook from Open-Meteo, in your units.', cat:'Weather', size:'Medium', refresh:'15 min', source:'Open-Meteo', installed:true, needs:'Needs a location', glyph:'⛅' },
+    { id:'welcome', name:'Getting Started', desc:'The welcome card \u2014 a taste of what widgets look like, ready to edit or delete.', cat:'Other', size:'Large', refresh:'\u2014', source:'Bundled', installed:true, glyph:'👋' },
+    { id:'battery', name:'Battery, CPU & RAM', desc:'Battery charge with state, plus live CPU and memory load bars.', cat:'System', size:'Small', refresh:'5 s', source:'System', installed:false, glyph:'🔋' },
+    { id:'disk', name:'Disk & Load', desc:'Root disk usage and 1/5/15-minute load averages at a glance.', cat:'System', size:'Small', refresh:'30 s', source:'System', installed:false, glyph:'💾' },
+    { id:'crypto', name:'Crypto Ticker', desc:'Bitcoin and Ethereum prices with 24-hour change, every two minutes.', cat:'Finance', size:'Small', refresh:'2 min', source:'CoinGecko', installed:false, glyph:'₿' },
+    { id:'nowplaying', name:'Now Playing', desc:'The current track from Music or Spotify, with play state.', cat:'Music', size:'Medium', refresh:'2 s', source:'Music / Spotify', installed:false, glyph:'♫' },
+    { id:'lyrics', name:'Song Lyrics', desc:'Live lyrics for whatever is playing, from lyrics.ovh.', cat:'Lyrics', size:'Wide', refresh:'5 s', source:'lyrics.ovh', installed:false, glyph:'♪' },
+    { id:'quote', name:'Quote of the Day', desc:'A rotating quote \u2014 a new one every day, no network needed.', cat:'Quotes', size:'Medium', refresh:'1 day', source:'Bundled', installed:false, glyph:'❝' },
+    { id:'magic', name:'Magic 8-Ball', desc:'Click the ball for an answer. Pretty offline, purely for fun.', cat:'Fun', size:'Small', refresh:'\u2014', source:'Bundled', installed:false, glyph:'🎱' }
+  ];
+
+  const CAT_ORDER = ['Clock','Calendar','Weather','System','Music','Lyrics','Finance','Productivity','Fun','Quotes','Other'];
+  const LIB_PATH = '/Users/baraka/Library/Application Support/Wijeti/Widgets';
+
+  const state = { sel:'clock', filter:'all', cat:null, q:'', hidden:new Set(), error:false, settingsEmpty:false, menu:null };
+
+  const $ = (s, r=document) => r.querySelector(s);
+  const el = {
+    side:$('#side'), rows:$('#rows'), chips:$('#chips'), q:$('#q'), stage:$('#stage'), prevBody:$('#prevBody'),
+    prevBadge:$('#prevBadge'), listTitle:$('#listTitle'), listCount:$('#listCount'), footStat:$('#footStat'),
+    chromeStat:$('#chromeStat'), errToggle:$('#errToggle'), setBody:$('#setBody'), toast:$('#toast')
+  };
+
+  const installed = () => WIDGETS.filter(w => w.installed);
+
+  function toast(msg){
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.toast.classList.remove('show'), 2400);
+  }
+
+  function legacyCopy(text){
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    return ok;
+  }
+  function copyText(text, okMsg){
+    const done = () => toast(okMsg);
+    const fail = () => toast('Copy failed — select the text and press ⌘C');
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, () => (legacyCopy(text) ? done() : fail()));
+      return;
+    }
+    if (legacyCopy(text)) done(); else fail();
+  }
+  function diagnostics(){
+    return [
+      'Wijeti diagnostics',
+      `Library folder: ${LIB_PATH}`,
+      `Library status: ${state.error ? 'missing' : 'found'}`,
+      `Bundled widgets: ${WIDGETS.length}`,
+      `On desktop: ${installed().length}`,
+      `Hidden: ${state.hidden.size ? [...state.hidden].join(', ') : 'none'}`,
+      `Filter: ${state.filter}, category: ${state.cat || 'all'}, search: ${state.q || 'none'}`,
+      `Browser: ${navigator.userAgent}`
+    ].join('\n');
+  }
+
+  /* ── sidebar ─────────────────────────────────────────────── */
+  function renderSide(){
+    const onDesk = installed();
+    let html = '<h2>On your desktop</h2>';
+    if (!onDesk.length){
+      html += '<p style="margin:2px 8px 4px;font-size:11.5px;color:var(--faint)">Empty — add one from the library.</p>';
+    } else {
+      onDesk.forEach(w => {
+        const hidden = state.hidden.has(w.id);
+        html += `<div class="wrow${hidden?' hidden':''}${w.needs?' needs':''}" data-id="${w.id}">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="names">
+            <b title="${w.name}">${w.name}</b>
+            <span class="wmeta"><span class="wsize">${w.size}</span>${
+              hidden ? '<span class="wtag">Hidden</span>'
+              : w.needs ? `<span class="wtag needs">${w.needs}</span>` : ''}</span>
+          </span>
+          <button class="eye" data-eye="${w.id}" aria-pressed="${!hidden}" title="${hidden?'Show':'Hide'} ${w.name} on the desktop" aria-label="${hidden?'Show':'Hide'} ${w.name} on the desktop">
+            ${hidden
+              ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18"/><path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.5"/><path d="M6.4 7.6A17 17 0 0 0 3 12s4 6 9 6a9 9 0 0 0 3.4-.6"/></svg>'
+              : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>'}
+          </button>
+        </div>`;
+      });
+    }
+    html += '<h2>Library</h2>';
+    const navRow = (label, count, active, data) => `<button class="navitem" aria-current="${active}" ${data}>${label}<span class="count">${count}</span></button>`;
+    html += navRow('All widgets', WIDGETS.length, state.filter==='all' && !state.cat, 'data-nav="all"');
+    html += navRow('On desktop', installed().length, state.cat===null && state.filter==='installed', 'data-nav="installed"');
+    html += navRow('Free to add', WIDGETS.length - installed().length, state.cat===null && state.filter==='available', 'data-nav="available"');
+    CAT_ORDER.forEach(cat => {
+      const n = WIDGETS.filter(w => w.cat === cat).length;
+      if (!n) return;
+      html += `<button class="navitem" aria-current="${state.cat===cat}" data-cat="${cat}">${cat}<span class="count">${n}</span></button>`;
+    });
+    el.side.innerHTML = html;
+  }
+
+  el.side.addEventListener('click', e => {
+    const eye = e.target.closest('[data-eye]');
+    if (eye){
+      const id = eye.dataset.eye;
+      const w = WIDGETS.find(x => x.id === id);
+      if (state.hidden.has(id)){ state.hidden.delete(id); toast(`${w.name} is back on the desktop`); }
+      else { state.hidden.add(id); toast(`${w.name} hidden \u2014 still installed`); }
+      renderAll(); return;
+    }
+    const nav = e.target.closest('[data-nav]');
+    if (nav){
+      state.filter = nav.dataset.nav; state.cat = null;
+    }
+    const cat = e.target.closest('[data-cat]');
+    if (cat){ state.cat = cat.dataset.cat; state.filter = 'all'; }
+    if (nav || cat){ syncChips(); state.settingsEmpty = false; renderAll(); }
+  });
+
+  /* ── list ────────────────────────────────────────────────── */
+  function visible(){
+    const q = state.q.trim().toLowerCase();
+    return WIDGETS.filter(w => {
+      if (state.cat && w.cat !== state.cat) return false;
+      if (state.filter === 'installed' && !w.installed) return false;
+      if (state.filter === 'available' && w.installed) return false;
+      if (q && !(w.name + ' ' + w.desc + ' ' + w.cat).toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function renderList(){
+    if (state.error){
+      renderError();
+      return;
+    }
+    const list = visible();
+    el.listTitle.textContent = state.cat ? state.cat : (state.filter === 'installed' ? 'On desktop' : state.filter === 'available' ? 'Free to add' : 'All widgets');
+    el.listCount.textContent = `${list.length} ${list.length === 1 ? 'widget' : 'widgets'}${state.q ? ' matching' : ''}`;
+
+    if (!list.length){
+      el.rows.innerHTML = `<div class="empty">
+        <div class="glyphbig" aria-hidden="true">🔍</div>
+        <b>Nothing matches${state.q ? ` “${state.q.replace(/[<>&]/g,'')}”` : ''}</b>
+        <span>Try a different word, or clear the filters to see all ${WIDGETS.length} widgets.</span>
+        <div class="acts"><button class="btn" data-act="clearFilters">Clear filters</button></div>
+      </div>`;
+      return;
+    }
+
+    el.rows.innerHTML = list.map(w => {
+      const hidden = state.hidden.has(w.id);
+      return `<div class="row" role="listitem" tabindex="0" data-id="${w.id}" aria-current="${state.sel === w.id}">
+        <div class="tile" aria-hidden="true">${w.glyph}</div>
+        <div class="rowtext">
+          <div class="rowname">${w.name}${w.needs ? `<span class="pill">${w.needs}</span>` : ''}${hidden && w.installed ? '<span class="pill" style="background:#ffffff17;border-color:#ffffff24;color:#b9bec8">Hidden</span>' : ''}</div>
+          <div class="rowdesc">${w.desc}</div>
+        </div>
+        <div class="rowact">
+          <button class="minibtn${w.installed?' on':''}" data-toggle="${w.id}"
+            aria-label="${w.installed ? `Remove ${w.name} from the desktop` : `Add ${w.name} to the desktop`}"
+            title="${w.installed ? 'Remove from Desktop' : 'Add to Desktop'}">
+            <span class="on-label">On desktop</span><span class="hover-label">Remove</span><span class="add-label">Add</span>
+          </button>
+          <button class="morebtn" data-more="${w.id}" aria-haspopup="menu" aria-expanded="${state.menu===w.id}" title="More actions for ${w.name}" aria-label="More actions for ${w.name}">⋯</button>
+        </div>
+        ${state.menu === w.id ? `<div class="menu" role="menu" data-menu="${w.id}">
+          <button role="menuitem" data-menu-act="edit">Edit Widget…</button>
+          <button role="menuitem" data-menu-act="finder">Show in Finder</button>
+          <button role="menuitem" data-menu-act="size">Widget Size…</button>
+          <hr>
+          <button role="menuitem" class="danger" data-menu-act="remove">${w.installed ? 'Remove from Desktop' : 'Add to Desktop'}</button>
+        </div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  function renderError(){
+    el.listTitle.textContent = 'Library unavailable';
+    el.listCount.textContent = `${WIDGETS.length} bundled widgets still safe`;
+    el.rows.innerHTML = `<div class="errorcard" role="alert">
+      <h3><span aria-hidden="true">⚠️</span> Wijeti can\u2019t find your widget library</h3>
+      <p>The folder below is missing or was moved. Your widgets on the desktop keep running; nothing has been deleted.</p>
+      <div class="pathbox">
+        <code>${LIB_PATH}</code>
+        <button class="btn small" data-act="copyPath">Copy</button>
+      </div>
+      <div class="acts">
+        <button class="btn primary" data-act="chooseFolder">Choose Folder…</button>
+        <button class="btn" data-act="restore">Restore Bundled Widgets</button>
+        <button class="btn ghost" data-act="diagnostics">Copy Diagnostics</button>
+      </div>
+      <p class="note">Restoring rewrites the ${WIDGETS.length} bundled widgets into that folder. Widgets already on your desktop are left exactly as they are.</p>
+    </div>`;
+  }
+
+  el.rows.addEventListener('click', e => {
+    const act = e.target.closest('[data-act]');
+    if (act){
+      const a = act.dataset.act;
+      if (a === 'clearFilters'){ state.q = ''; state.filter = 'all'; state.cat = null; el.q.value = ''; syncChips(); renderAll(); }
+      if (a === 'copyPath') copyText(LIB_PATH, 'Library path copied');
+      if (a === 'chooseFolder') toast('Choose Folder… opens the standard picker');
+      if (a === 'restore'){ state.error = false; toast('Bundled widgets restored'); renderAll(); }
+      if (a === 'diagnostics') copyText(diagnostics(), 'Diagnostics copied — 12 widgets, 1 missing folder');
+      return;
+    }
+    const more = e.target.closest('[data-more]');
+    if (more){
+      state.menu = state.menu === more.dataset.more ? null : more.dataset.more;
+      renderList(); fitMenu(); return;
+    }
+    const menuAct = e.target.closest('[data-menu-act]');
+    if (menuAct){
+      const id = menuAct.closest('[data-menu]').dataset.menu;
+      const w = WIDGETS.find(x => x.id === id);
+      const a = menuAct.dataset.menuAct;
+      state.menu = null;
+      if (a === 'edit') toast(`Edit ${w.name} \u2014 opens its folder in your editor`);
+      if (a === 'finder') toast(`Revealed ${w.name} in Finder`);
+      if (a === 'size') toast(`${w.name}: Small \u00b7 Medium \u00b7 Large`);
+      if (a === 'remove'){ toggleInstall(w); return; }
+      renderList(); return;
+    }
+    const toggle = e.target.closest('[data-toggle]');
+    if (toggle){ toggleInstall(WIDGETS.find(x => x.id === toggle.dataset.toggle)); return; }
+    const row = e.target.closest('.row');
+    if (row){ state.sel = row.dataset.id; renderList(); renderPreview(); }
+  });
+
+  el.rows.addEventListener('keydown', e => {
+    if (e.target.closest('button')) return;
+    const rows = [...el.rows.querySelectorAll('.row')];
+    if (!rows.length) return;
+    const i = rows.findIndex(r => r.dataset.id === state.sel);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+      e.preventDefault();
+      const next = rows[Math.min(rows.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      state.sel = next.dataset.id; renderList(); renderPreview();
+      el.rows.querySelector(`[data-id="${state.sel}"]`)?.focus();
+    }
+    if (e.key === 'Home' || e.key === 'End'){
+      e.preventDefault();
+      state.sel = (e.key === 'Home' ? rows[0] : rows[rows.length-1]).dataset.id;
+      renderList(); renderPreview();
+      el.rows.querySelector(`[data-id="${state.sel}"]`)?.focus();
+    }
+    if (e.key === 'Enter' || e.key === ' '){
+      e.preventDefault();
+      toggleInstall(WIDGETS.find(w => w.id === state.sel));
+    }
+  });
+
+  function toggleInstall(w){
+    w.installed = !w.installed;
+    if (!w.installed) state.hidden.delete(w.id);
+    state.menu = null;
+    state.settingsEmpty = false;
+    toast(w.installed ? `${w.name} added to your desktop` : `${w.name} removed from your desktop`);
+    renderAll();
+  }
+
+  /* ── preview ─────────────────────────────────────────────── */
+  function clockParts(){
+    const d = new Date();
+    let h = d.getHours();
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return {
+      time: `${h}:${String(d.getMinutes()).padStart(2,'0')}`,
+      sec: String(d.getSeconds()).padStart(2,'0'),
+      ampm,
+      date: d.toLocaleDateString(undefined, { weekday:'long', day:'numeric', month:'long' })
+    };
+  }
+  function isoWeek(d){
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const day = t.getUTCDay() || 7;
+    t.setUTCDate(t.getUTCDate() + 4 - day);
+    const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+    return Math.ceil((((t - y0) / 86400000) + 1) / 7);
+  }
+  function stageHTML(w){
+    if (w.id === 'clock'){
+      const c = clockParts();
+      return `<div class="w clock"><div class="wlabel">CLOCK</div>
+        <div class="time">${c.time}<sup>${c.ampm}</sup><small>${c.sec}</small></div>
+        <div class="date">${c.date}</div></div>`;
+    }
+    if (w.id === 'calendar'){
+      const today = new Date();
+      const first = new Date(today.getFullYear(), today.getMonth(), 1);
+      const start = new Date(first); start.setDate(1 - first.getDay());
+      let cells = '<div class="cal-grid">';
+      ['W','S','M','T','W','T','F','S'].forEach((d,i) => { cells += `<div class="h">${d}</div>`; });
+      for (let row = 0; row < 6; row++){
+        const weekStart = new Date(start); weekStart.setDate(start.getDate() + row*7);
+        cells += `<div class="wk">${isoWeek(weekStart)}</div>`;
+        for (let i = 0; i < 7; i++){
+          const d = new Date(weekStart); d.setDate(weekStart.getDate() + i);
+          const cls = d.getMonth() !== today.getMonth() ? 'out' : (d.toDateString() === today.toDateString() ? 'today' : '');
+          cells += `<div class="${cls}">${d.getDate()}</div>`;
+        }
+      }
+      cells += '</div>';
+      return `<div class="w cal">
+        <div class="cal-top"><span class="d">${today.getDate()}</span>
+          <span class="m">${today.toLocaleDateString(undefined,{month:'short'})} ${today.getFullYear()}</span></div>
+        ${cells}</div>`;
+    }
+    if (w.id === 'battery')
+      return `<div class="w"><div class="wlabel">SYSTEM</div>
+        ${bar('Battery', 88, '#32d74b')}${bar('CPU', 12, '#0a84ff')}${bar('Memory', 61, '#5e5ce6')}</div>`;
+    if (w.id === 'disk')
+      return `<div class="w"><div class="wlabel">DISK &amp; LOAD</div>
+        ${bar('Macintosh HD', 28, '#0a84ff')}
+        <div class="barsrow"><span>Load 1m</span><b>1.84</b></div>
+        <div class="barsrow"><span>Load 5m</span><b>2.10</b></div></div>`;
+    if (w.id === 'progress')
+      return `<div class="w"><div class="wlabel">PROGRESS</div>
+        ${bar('Workday', 72, '#0a84ff')}${bar('Week', 46, '#32d74b')}
+        <div class="barsrow"><span>Workday ends</span><b>17:00</b></div></div>`;
+    if (w.id === 'weather')
+      return `<div class="w weather"><div>
+        <div class="wlabel">WEATHER · SAMPLE</div>
+        <div class="t">18°</div><div class="c">Partly cloudy<br>Thu 21° · Fri 20° · Sat 23°</div>
+        </div></div>`;
+    if (w.id === 'nowplaying')
+      return `<div class="w textcard"><div class="wlabel">NOW PLAYING</div>
+        <b>Nothing playing</b><div class="muted">Open Music or Spotify and this fills in.</div></div>`;
+    if (w.id === 'crypto')
+      return `<div class="w textcard"><div class="wlabel">CRYPTO · SAMPLE</div>
+        <b>₿ $83,637</b> <span style="color:#32d74b">+2.4%</span>
+        <div style="margin-top:4px"><b>Ξ $2,534</b> <span style="color:#ff453a">−1.1%</span></div></div>`;
+    if (w.id === 'quote')
+      return `<div class="w textcard"><div class="wlabel">QUOTE</div>
+        “The details are not the details. They make the design.”<div class="muted">Charles Eames</div></div>`;
+    if (w.id === 'lyrics')
+      return `<div class="w textcard"><div class="wlabel">LYRICS</div>
+        Play something and the words appear here, line by line.<div class="muted">Waiting for Music or Spotify</div></div>`;
+    if (w.id === 'magic')
+      return `<div class="w textcard" style="text-align:center"><div class="wlabel" style="text-align:left">MAGIC 8-BALL</div>
+        <div style="font-size:34px;margin:6px 0">🎱</div>
+        <b>Ask again later</b><div class="muted">Click on the desktop to ask</div></div>`;
+    return `<div class="w textcard"><div class="wlabel">GETTING STARTED</div>
+      <b>Hi, baraka</b><div class="muted">Drop a widget folder here, or use Install Your Own… in the library.</div></div>`;
+  }
+  function bar(label, pct, color){
+    return `<div class="barsrow"><span>${label}</span><b>${pct}%</b>
+      <div class="track"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+  }
+
+  function renderPreview(){
+    if (state.error){
+      el.prevBadge.className = 'badge sample'; el.prevBadge.textContent = 'Unavailable';
+      el.stage.innerHTML = `<div class="prev-empty"><div style="font-size:26px" aria-hidden="true">📁</div>
+        <b>No preview</b><span>Fix the library folder and previews come back.</span></div>`;
+      el.prevBody.innerHTML = `<h3>Widgets keep running</h3>
+        <p style="margin-bottom:0">Your ${installed().length} desktop widgets are unaffected and keep updating.</p>`;
+      return;
+    }
+    const w = WIDGETS.find(x => x.id === state.sel);
+    if (!w){
+      el.prevBadge.className = 'badge'; el.prevBadge.textContent = '—';
+      el.stage.innerHTML = `<div class="prev-empty"><div style="font-size:26px" aria-hidden="true">🖼️</div>
+        <b>Select a widget to preview</b><span>Pick one from the list, or drop a .zip or folder anywhere in this window.</span></div>`;
+      el.prevBody.innerHTML = '';
+      return;
+    }
+    el.prevBadge.className = 'badge' + (w.live ? '' : ' sample');
+    el.prevBadge.textContent = w.live ? 'Live' : 'Sample data';
+    el.stage.innerHTML = stageHTML(w);
+
+    const sampleNote = w.live ? '' : w.id === 'weather'
+      ? 'Showing sample weather. Set a location and this becomes live.'
+      : w.id === 'nowplaying' ? 'Shows your real track as soon as Music or Spotify is playing.'
+      : 'Sample values to show the layout. Add it and it fills with real data.';
+
+    el.prevBody.innerHTML = `
+      <h3>${w.name}</h3>
+      <p>${w.desc}</p>
+      <dl class="meta">
+        <dt>Category</dt><dd>${w.cat}</dd>
+        <dt>Size</dt><dd>${w.size}</dd>
+        <dt>Refreshes</dt><dd>${w.refresh}</dd>
+        <dt>Source</dt><dd>${w.source}</dd>
+        <dt>Folder</dt><dd><code>Widgets/${w.id}.wget</code></dd>
+      </dl>
+      ${sampleNote ? `<p style="color:#c9b26a;font-size:11.5px;margin-top:-4px">${sampleNote}</p>` : ''}
+      <div class="prev-acts">
+        <button class="btn ${w.installed ? '' : 'primary'}" data-prev="toggle">${w.installed ? 'Remove from Desktop' : 'Add to Desktop'}</button>
+        ${w.needs ? '<button class="btn" data-prev="locate">Set a Location…</button>' : ''}
+        <button class="btn" data-prev="finder">Show in Finder</button>
+      </div>`;
+  }
+
+  el.prevBody.addEventListener('click', e => {
+    const b = e.target.closest('[data-prev]');
+    if (!b) return;
+    const w = WIDGETS.find(x => x.id === state.sel);
+    if (b.dataset.prev === 'toggle') toggleInstall(w);
+    if (b.dataset.prev === 'locate') toast('Location set — weather is live now');
+    if (b.dataset.prev === 'finder') toast(`Revealed ${w.name} in Finder`);
+  });
+
+  /* ── settings ────────────────────────────────────────────── */
+  function renderSettings(){
+    const items = installed();
+    if (!items.length || state.settingsEmpty){
+      el.setBody.innerHTML = `
+        <div class="card">
+          <div class="card-h"><span class="ic" aria-hidden="true">▦</span>
+            <div><b>On your desktop</b><span>Nothing installed yet.</span></div></div>
+          <div class="set-empty">
+            <div class="glyphbig" aria-hidden="true">🪟</div>
+            <b>Your desktop is quiet</b>
+            <span>Add a clock, the weather, or your system stats. They sit behind your windows and update on their own.</span>
+            <div class="acts" style="display:flex;gap:8px;margin-top:9px">
+              <button class="btn primary" data-set="library">Browse the Widget Library…</button>
+              <button class="btn" data-set="example">See an example</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="ic" style="background:#32d74b26;border-color:#32d74b40" aria-hidden="true">＋</span>
+            <div><b>Add widgets</b><span>Browse bundled widgets or install your own.</span></div></div>
+          <hr>
+          <div style="display:flex;gap:8px">
+            <button class="btn" data-set="library">Open Widget Library…</button>
+            <button class="btn" data-set="install">Install Your Own…</button>
+          </div>
+        </div>`;
+    } else {
+      el.setBody.innerHTML = `
+        <div class="card">
+          <div class="card-h"><span class="ic" aria-hidden="true">▦</span>
+            <div><b>On your desktop</b><span>${items.length} widget${items.length===1?'':'s'} · ${state.hidden.size ? `${state.hidden.size} hidden` : 'all visible'}</span></div></div>
+          <hr>
+          ${items.map(w => `<div class="setrow">
+            <span class="dot${w.needs?' needs':''}" aria-hidden="true"></span>
+            <span>${w.name}</span>
+            ${state.hidden.has(w.id) ? '<span class="wtag">Hidden</span>' : ''}
+            <span class="sz">${w.size}</span>
+          </div>`).join('')}
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="ic" style="background:#32d74b26;border-color:#32d74b40" aria-hidden="true">＋</span>
+            <div><b>Add widgets</b><span>Browse bundled widgets or install your own.</span></div></div>
+          <hr>
+          <div style="display:flex;gap:8px">
+            <button class="btn" data-set="library">Open Widget Library…</button>
+            <button class="btn" data-set="empty">Preview empty state</button>
+          </div>
+        </div>`;
+    }
+  }
+
+  el.setBody.addEventListener('click', e => {
+    const b = e.target.closest('[data-set]');
+    if (!b) return;
+    if (b.dataset.set === 'empty'){ state.settingsEmpty = true; renderAll(); return; }
+    if (b.dataset.set === 'install'){ toast('Drop a widget folder anywhere in the library'); return; }
+    toast(b.dataset.set === 'example' ? 'Getting Started shows you around' : 'Widget Library is already open');
+  });
+
+  $('#setEmptyToggle').addEventListener('click', () => {
+    state.settingsEmpty = !state.settingsEmpty;
+    renderAll();
+  });
+
+  /* ── chrome / misc ───────────────────────────────────────── */
+  function renderChrome(){
+    const n = installed().length;
+    el.chromeStat.textContent = `${n} of ${WIDGETS.length} widgets on desktop${state.hidden.size ? ` · ${state.hidden.size} hidden` : ''}`;
+    el.footStat.textContent = state.error
+      ? `Library folder missing · ${WIDGETS.length} bundled widgets intact`
+      : `${WIDGETS.length} bundled · ${n} on desktop`;
+    el.errToggle.textContent = state.error ? 'Back to catalog' : 'Preview error state';
+    $('#setEmptyToggle').textContent = state.settingsEmpty ? 'Preview with widgets' : 'Preview empty desktop';
+  }
+
+  function syncChips(){
+    [...el.chips.children].forEach(c => c.setAttribute('aria-pressed', String(c.dataset.filter === state.filter && !state.cat)));
+  }
+  el.chips.addEventListener('click', e => {
+    const c = e.target.closest('[data-filter]');
+    if (!c) return;
+    state.filter = c.dataset.filter; state.cat = null; state.error = false;
+    syncChips(); renderAll();
+  });
+
+  el.q.addEventListener('input', () => { state.q = el.q.value; renderList(); });
+
+  el.errToggle.addEventListener('click', () => {
+    state.error = !state.error;
+    state.settingsEmpty = false;
+    renderAll();
+  });
+
+  $('#showAll').addEventListener('click', () => {
+    if (!installed().length) return toast('Nothing on the desktop yet');
+    state.hidden.clear(); toast('All widgets visible'); renderAll();
+  });
+  $('#hideAll').addEventListener('click', () => {
+    const n = installed();
+    if (!n.length) return toast('Nothing on the desktop yet');
+    n.forEach(w => state.hidden.add(w.id)); toast('All widgets hidden \u2014 still installed'); renderAll();
+  });
+  $('#installOwn').addEventListener('click', () => toast('Drop a .zip or a widget folder to install it'));
+
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement !== el.q){ e.preventDefault(); el.q.focus(); }
+    if (e.key === 'Escape'){
+      if (document.activeElement === el.q){ el.q.value = ''; state.q = ''; renderList(); el.q.blur(); }
+      if (state.menu){ state.menu = null; renderList(); }
+    }
+  });
+  document.addEventListener('click', e => {
+    if (!state.menu) return;
+    if (e.target.closest('.menu') || e.target.closest('[data-more]')) return;
+    state.menu = null; renderList();
+  });
+
+  function fitMenu(){
+    const m = el.rows.querySelector('.menu');
+    if (!m) return;
+    if (m.getBoundingClientRect().bottom > el.rows.getBoundingClientRect().bottom - 8) m.classList.add('up');
+  }
+
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    toast(f ? `${f.name} ready to install — drop it on the desktop to place it` : 'Drop a .zip or a widget folder to install it');
+  });
+
+  function renderAll(){ renderSide(); renderList(); renderPreview(); renderSettings(); renderChrome(); }
+
+  // live bits: clock in the preview and the desktop strip
+  function tick(){
+    const c = clockParts();
+    const t = el.stage.querySelector('.w.clock .time');
+    if (t) t.innerHTML = `${c.time}<sup>${c.ampm}</sup><small>${c.sec}</small>`;
+    const dt = el.stage.querySelector('.w.clock .date');
+    if (dt) dt.textContent = c.date;
+    const dc = $('#deskClock'), dd = $('#deskDate');
+    if (dc && dd){
+      dc.textContent = c.time;
+      dd.textContent = c.date.replace(',', '');
+    }
+  }
+
+  renderAll();
+  setInterval(tick, 1000);
+})();
+</script>
+<script>
+(() => {
+  "use strict";
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const CAT_ORDER = ['Clock & Calendar','System & Metric','Weather','Now Playing','Network','Productivity','Finance','Dev','Fun & Media','Minimal','Other'];
+  const RISK = {
+    'read-only': { label: 'Read-only', tone: 'green', note: 'This command only reads system state.' },
+    network: { label: 'Uses the network', tone: 'amber', note: 'This command talks to a server or another machine every time it refreshes.' },
+    destructive: { label: 'Can change your Mac', tone: 'red', note: 'This command can modify files, settings or running processes. Read it before enabling.' },
+    unclassified: { label: 'Not reviewed', tone: '', note: 'The command did not match a known read-only pattern. Read it before enabling.' },
+    none: { label: 'No shell command', tone: '', note: '' },
+  };
+  const PAGE = 60;
+
+  const state = {
+    widgets: [], source: null, q: '', category: 'All', sourceFilter: 'all', sort: 'featured',
+    installed: new Set(), limit: PAGE, sheet: null, contrast: 'dark', anchor: 'top-right', scale: 100,
+  };
+
+  const el = {
+    grid: $('#cGrid'), cats: $('#cCats'), chips: $('#cChips'), q: $('#cq'), sort: $('#cSort'),
+    count: $('#cCount'), stat: $('#cStat'), sub: $('#cSub'), src: $('#cSrc'),
+    more: $('#cMore'), all: $('#cAll'), sheet: $('#cSheet'), layer: $('#placedLayer'),
+    heading: $('#cHeading'),
+  };
+
+  /* ── helpers ───────────────────────────────────────────────── */
+  function toast(msg){
+    const t = $('#toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+  function ago(ts){
+    if (!ts) return 'Unknown';
+    const days = Math.round((Date.now() - ts) / 86400000);
+    if (days <= 0) return 'Recently';
+    if (days === 1) return 'Yesterday';
+    if (days < 30) return `${days} days ago`;
+    const months = Math.round(days / 30.4);
+    if (months < 12) return `${months} month${months === 1 ? '' : 's'} ago`;
+    const years = (days / 365.25).toFixed(1).replace(/\.0$/, '');
+    return `${years} year${years === '1' ? '' : 's'} ago`;
+  }
+  const initials = name => (String(name || '?').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2) || '?').toUpperCase();
+
+  function matches(w){
+    if (state.sourceFilter === 'official' && !w.inOfficialRepo) return false;
+    if (state.sourceFilter === 'installed' && !state.installed.has(w.id)) return false;
+    if (state.category !== 'All' && w.category !== state.category) return false;
+    if (!state.q) return true;
+    const q = state.q.toLowerCase();
+    return [w.name, w.author, w.description, w.command, w.category, w.sourcePath, w.license]
+      .some(v => v && String(v).toLowerCase().includes(q));
+  }
+
+  function filtered(){
+    const list = state.widgets.filter(matches);
+    if (state.sort === 'newest') list.sort((a, b) => (b.modifiedAt || 0) - (a.modifiedAt || 0));
+    else if (state.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
+    else list.sort((a, b) => (Number(b.featured) - Number(a.featured)) || a.name.localeCompare(b.name));
+    return list;
+  }
+
+  /* ── chrome ────────────────────────────────────────────────── */
+  function renderChrome(){
+    const total = state.widgets.length;
+    const official = state.widgets.filter(w => w.inOfficialRepo).length;
+    const installed = state.installed.size;
+    el.stat.textContent = `${total} widgets · ${installed} on desktop`;
+    el.sub.textContent = `${total} widgets from the tracesof.net gallery and the official Übersicht repo — ${official} verified upstream.`;
+    const commit = state.source?.commit ? state.source.commit.slice(0, 8) : '';
+    el.src.textContent = commit ? `source ${commit} · synced ${ago(new Date(state.source.generatedAt).getTime())}` : '';
+    [...el.chips.children].forEach(b => {
+      b.setAttribute('aria-pressed', b.dataset.quick
+        ? String(state.sort === 'newest')
+        : String(b.dataset.src === state.sourceFilter));
+    });
+    el.chips.querySelector('[data-src="all"]').textContent = `All (${total})`;
+    el.chips.querySelector('[data-src="official"]').textContent = `Official repo (${official})`;
+    el.chips.querySelector('[data-src="installed"]').textContent = `Installed only (${installed})`;
+  }
+
+  function renderCats(){
+    const counts = {};
+    for (const w of state.widgets) counts[w.category] = (counts[w.category] || 0) + 1;
+    const cats = ['All', ...CAT_ORDER.filter(c => counts[c])];
+    el.cats.innerHTML = cats.map(cat => {
+      const n = cat === 'All' ? state.widgets.length : counts[cat] || 0;
+      return `<button class="chip" data-cat="${escapeHTML(cat)}" aria-pressed="${cat === state.category}">${escapeHTML(cat)} <span style="opacity:.6">${n}</span></button>`;
+    }).join('');
+  }
+
+  /* ── cards ─────────────────────────────────────────────────── */
+  function cardHTML(w){
+    const installed = state.installed.has(w.id);
+    const status = installed ? '<span class="c-status on">On desktop</span>'
+      : w.inOfficialRepo ? '<span class="c-status official">Official</span>'
+      : !w.screenshot ? '<span class="c-status noshot">No screenshot</span>' : '';
+    const preview = w.screenshot
+      ? `<img src="CommunityWidgets/${escapeHTML(w.screenshot)}" alt="" loading="lazy" decoding="async">`
+      : `<div class="c-specimen" aria-hidden="true"><span>NO SCREENSHOT</span><b>${escapeHTML(w.name)}</b><i>${escapeHTML(w.author)}</i></div>`;
+    const desc = w.description || `No description provided in the upstream repo.`;
+    return `<div class="c-card" role="listitem" tabindex="0" data-card="${escapeHTML(w.id)}" aria-label="${escapeHTML(w.name)} by ${escapeHTML(w.author)}">
+      <div class="c-shot">${preview}${status}</div>
+      <div class="c-body">
+        <div class="c-name">${w.featured ? '<span class="c-star" aria-hidden="true">★</span>' : ''}<b>${escapeHTML(w.name)}</b></div>
+        <div class="c-desc">${escapeHTML(desc)}</div>
+        <div class="c-by"><span class="c-av" aria-hidden="true">${escapeHTML(initials(w.author))}</span><span>${escapeHTML(w.author)}</span></div>
+        <div class="c-actions">
+          <button class="c-add ${installed ? 'on' : ''}" data-add="${escapeHTML(w.id)}" aria-pressed="${installed}">
+            <span class="lb-off">+ Add to Desktop</span><span class="lb-on">On desktop</span>
+          </button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderGrid(){
+    const list = filtered();
+    const shown = list.slice(0, state.limit);
+    el.grid.setAttribute('aria-busy', 'false');
+    el.grid.innerHTML = shown.length
+      ? shown.map(cardHTML).join('')
+      : `<div class="c-empty"><b>No widgets match</b><span>Try another word, clear the category, or switch the source filter.</span><button class="btn" data-clear>Clear filters</button></div>`;
+    const noun = list.length === 1 ? 'widget' : 'widgets';
+    el.count.textContent = `Showing ${shown.length} of ${list.length} ${noun}${state.q ? ' matching' : ''}`;
+    el.more.hidden = shown.length >= list.length;
+    el.more.textContent = `Show ${Math.min(PAGE, list.length - shown.length)} more`;
+    el.all.hidden = shown.length >= list.length;
+    el.all.textContent = `Load all ${list.length}`;
+  }
+
+  function render(){
+    renderChrome();
+    renderCats();
+    renderGrid();
+  }
+
+  /* ── install / desktop placement ───────────────────────────── */
+  function place(w){
+    if (!el.layer || el.layer.querySelector(`[data-placed="${w.id}"]`)) return;
+    const index = el.layer.children.length;
+    const node = document.createElement('div');
+    node.className = `placed${w.screenshot ? '' : ' no-img'}`;
+    node.dataset.placed = w.id;
+    node.style.width = '190px';
+    node.style.height = '118px';
+    const width = el.layer.clientWidth || 900;
+    const height = el.layer.clientHeight || 420;
+    node.style.left = `${Math.max(10, width - 210 - (index % 3) * 26)}px`;
+    node.style.top = `${Math.max(10, height - 140 - Math.floor(index / 3) * 32)}px`;
+    node.innerHTML = `${w.screenshot ? `<img src="CommunityWidgets/${escapeHTML(w.screenshot)}" alt="">` : ''}
+      <span class="pl-name">${escapeHTML(w.name)}</span>
+      <button class="pl-close" aria-label="Remove ${escapeHTML(w.name)} from the desktop">✕</button>
+      <span class="pl-resize" aria-hidden="true"></span>`;
+    el.layer.appendChild(node);
+  }
+
+  function unplace(id){
+    const node = el.layer?.querySelector(`[data-placed="${id}"]`);
+    if (node) node.remove();
+  }
+
+  function toggleAdd(id){
+    const w = state.widgets.find(x => x.id === id);
+    if (!w) return;
+    if (state.installed.has(id)){
+      state.installed.delete(id);
+      unplace(id);
+      toast(`${w.name} removed from the desktop`);
+    } else {
+      state.installed.add(id);
+      place(w);
+      toast(`${w.name} added to your desktop`);
+    }
+    render();
+    if (state.sheet?.id === id) renderSheet(w);
+  }
+
+  /* ── detail sheet ──────────────────────────────────────────── */
+  const placeGridAnchors = ['top-left','top-center','top-right','middle-left','center','middle-right','bottom-left','bottom-center','bottom-right'];
+  function placeGrid(anchor){
+    return placeGridAnchors.map(value => `<button data-anchor="${value}" aria-pressed="${value === anchor}" aria-label="Anchor ${value.replace('-', ' ')}"></button>`).join('');
+  }
+
+  function renderSheet(w){
+    const risk = RISK[w.commandRisk] || RISK.none;
+    const installed = state.installed.has(w.id);
+    const stage = w.screenshot
+      ? `<img src="CommunityWidgets/${escapeHTML(w.screenshot)}" alt="${escapeHTML(w.name)} preview" style="transform:scale(${state.scale / 100})">`
+      : `<div class="c-specimen" aria-hidden="true"><span>NO SCREENSHOT PROVIDED</span><b>${escapeHTML(w.name)}</b><i>${escapeHTML(w.category)} · ${escapeHTML(w.author)}</i></div>`;
+    el.sheet.innerHTML = `<div class="c-sheet-card" role="dialog" aria-modal="true" aria-labelledby="csName">
+      <div class="c-sheet-stage">
+        <div class="c-stage ${state.contrast}" id="csStage">${stage}</div>
+        <div class="c-wall" role="group" aria-label="Preview background">
+          <button data-wall="dark" aria-pressed="${state.contrast === 'dark'}">Dark wallpaper</button>
+          <button data-wall="light" aria-pressed="${state.contrast === 'light'}">Light wallpaper</button>
+          <button data-wall="live" aria-pressed="${state.contrast === 'live'}">Live desktop</button>
+        </div>
+        <p class="c-hint">Widgets assume a wallpaper behind them. Switch the backdrop to check white-on-white and black-on-black.</p>
+      </div>
+      <div class="c-sheet-info">
+        <div class="c-sheet-top">
+          <div><h3 id="csName">${escapeHTML(w.name)}</h3><p>by ${escapeHTML(w.author)}</p></div>
+          <button class="c-x" data-close aria-label="Close details">✕</button>
+        </div>
+        <div class="c-tags">
+          ${w.inOfficialRepo ? '<span class="c-tag blue">Official submodule</span>' : w.inOfficialTree ? '<span class="c-tag blue">Official repo folder</span>' : '<span class="c-tag">Community feed</span>'}
+          <span class="c-tag">${escapeHTML(w.category)}</span>
+          ${w.featured ? '<span class="c-tag amber">Featured</span>' : ''}
+          ${w.command
+            ? `<span class="c-tag ${w.commandRisk === 'destructive' ? 'red' : w.commandRisk === 'network' ? 'amber' : 'green'}">${escapeHTML(risk.label)}</span>`
+            : w.commandKind === 'function'
+              ? '<span class="c-tag">JS command</span>'
+              : w.commandKind === 'expression'
+                ? '<span class="c-tag amber">Command built at runtime</span>'
+                : '<span class="c-tag">No command</span>'}
+        </div>
+        <dl class="c-meta">
+          <dt>Updated</dt><dd>${ago(w.modifiedAt)}</dd>
+          <dt>License</dt><dd title="${escapeHTML(w.license)}">${escapeHTML(w.license)}</dd>
+          <dt>Refreshes</dt><dd>${escapeHTML(w.refresh || 'On demand')}</dd>
+          <dt>Anchor</dt><dd>${escapeHTML(w.anchorLabel)}</dd>
+          <dt>Entry</dt><dd><code>${escapeHTML(w.entry || 'unknown')}</code> · ${escapeHTML(w.entryType)}</dd>
+          ${w.commandSource && w.commandSource !== w.entry ? `<dt>Command in</dt><dd><code>${escapeHTML(w.commandSource)}</code></dd>` : ''}
+          <dt>Folder</dt><dd title="${escapeHTML(w.sourcePath)}"><code>${escapeHTML(w.sourcePath)}</code></dd>
+        </dl>
+        <details class="c-cmd" ${w.commandRisk === 'destructive' ? 'open' : ''}>
+          <summary>Shell command &amp; source ${w.command ? `<span class="c-tag ${risk.tone}" style="margin-left:auto">${escapeHTML(risk.label)}</span>` : ''}</summary>
+          ${w.command
+            ? `<pre>${escapeHTML(w.command)}</pre>${w.commandKind === 'template' ? '<p class="c-warn">Template — <code>#{…}</code> / <code>${…}</code> placeholders are filled in at runtime.</p>' : ''}${risk.note ? `<p class="c-warn">${escapeHTML(risk.note)}</p>` : ''}`
+            : w.commandKind === 'function'
+              ? `<p class="c-nocmd">This widget runs a JavaScript command function — there is no shell string to display. Inspect the source before enabling it.</p>`
+              : w.commandKind === 'expression'
+                ? `<p class="c-nocmd">This widget builds its command at runtime, so no literal shell string can be shown. Inspect the source before enabling it.</p>`
+                : `<p class="c-nocmd">This widget declares no shell command. Its entry script only renders markup, so there is nothing to run.</p>`}
+        </details>
+        <div class="c-placebox">
+          <div class="c-placehead">Placement <b>${escapeHTML(state.anchor)} · ${state.scale}%</b></div>
+          <div class="c-placerow">
+            <div class="c-placegrid" role="group" aria-label="Screen anchor">${placeGrid(state.anchor)}</div>
+            <div class="c-sliders">
+              <label>Scale <input type="range" id="csScale" min="75" max="150" step="5" value="${state.scale}"></label>
+              <label><input type="checkbox" checked> All screens</label>
+              <label><input type="checkbox"> Float above windows</label>
+            </div>
+          </div>
+        </div>
+        <div class="c-sheet-acts">
+          <button class="btn ${installed ? 'on' : 'primary'}" data-act="add">${installed ? 'On desktop — remove' : '+ Add to Desktop'}</button>
+          ${w.downloadUrl ? `<a class="btn" href="${escapeHTML(w.downloadUrl)}" target="_blank" rel="noopener noreferrer">Download .zip</a>` : ''}
+          ${w.repoUrl ? `<a class="btn ghost" href="${escapeHTML(w.repoUrl)}" target="_blank" rel="noopener noreferrer">Upstream GitHub</a>` : ''}
+        </div>
+      </div>
+    </div>`;
+    el.sheet.hidden = false;
+    el.sheet.querySelector('[data-close]')?.focus();
+  }
+
+  function openSheet(id){
+    const w = state.widgets.find(x => x.id === id);
+    if (!w) return;
+    state.sheet = w;
+    state.contrast = 'dark';
+    state.anchor = placeGridAnchors.includes(w.anchorLabel) ? w.anchorLabel : 'center';
+    state.scale = 100;
+    renderSheet(w);
+  }
+
+  function closeSheet(){
+    state.sheet = null;
+    el.sheet.hidden = true;
+    el.sheet.innerHTML = '';
+  }
+
+  /* ── events ────────────────────────────────────────────────── */
+  el.grid.addEventListener('click', e => {
+    const add = e.target.closest('[data-add]');
+    if (add){ e.stopPropagation(); toggleAdd(add.dataset.add); return; }
+    if (e.target.closest('[data-clear]')){
+      state.q = ''; state.category = 'All'; state.sourceFilter = 'all'; el.q.value = '';
+      state.limit = PAGE; render(); return;
+    }
+    const card = e.target.closest('[data-card]');
+    if (card) openSheet(card.dataset.card);
+  });
+
+  el.grid.addEventListener('keydown', e => {
+    const card = e.target.closest('[data-card]');
+    if (!card) return;
+    if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openSheet(card.dataset.card); return; }
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    const cards = [...el.grid.querySelectorAll('[data-card]')];
+    const i = cards.indexOf(card);
+    const next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? cards[i + 1] : cards[i - 1];
+    if (next){ e.preventDefault(); next.focus(); }
+  });
+
+  el.cats.addEventListener('click', e => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    state.category = b.dataset.cat;
+    state.limit = PAGE;
+    render();
+  });
+
+  el.chips.addEventListener('click', e => {
+    const quick = e.target.closest('[data-quick="newest"]');
+    if (quick) {
+      state.sort = 'newest';
+      el.sort.value = 'newest';
+      state.limit = PAGE;
+      render();
+      return;
+    }
+    const b = e.target.closest('[data-src]');
+    if (!b) return;
+    state.sourceFilter = b.dataset.src;
+    state.limit = PAGE;
+    render();
+  });
+
+  el.q.addEventListener('input', () => {
+    state.q = el.q.value.trim();
+    state.limit = PAGE;
+    renderGrid();
+  });
+
+  el.sort.addEventListener('change', () => {
+    state.sort = el.sort.value;
+    state.limit = PAGE;
+    render();
+  });
+
+  el.more.addEventListener('click', () => { state.limit += PAGE; renderGrid(); });
+  el.all.addEventListener('click', () => { state.limit = filtered().length; renderGrid(); });
+  $('#cReset').addEventListener('click', () => {
+    state.q = ''; state.category = 'All'; state.sourceFilter = 'all'; state.sort = 'featured'; state.limit = PAGE;
+    el.q.value = ''; el.sort.value = 'featured';
+    render();
+  });
+
+  el.sheet.addEventListener('click', e => {
+    if (e.target === el.sheet || e.target.closest('[data-close]')){ closeSheet(); return; }
+    const wall = e.target.closest('[data-wall]');
+    if (wall && state.sheet){
+      state.contrast = wall.dataset.wall;
+      const stage = el.sheet.querySelector('#csStage');
+      stage.className = `c-stage ${state.contrast}`;
+      [...el.sheet.querySelectorAll('[data-wall]')].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wall === state.contrast)));
+      return;
+    }
+    const anchor = e.target.closest('[data-anchor]');
+    if (anchor && state.sheet){
+      state.anchor = anchor.dataset.anchor;
+      const box = el.sheet.querySelector('.c-placehead b');
+      if (box) box.textContent = `${state.anchor} · ${state.scale}%`;
+      [...el.sheet.querySelectorAll('[data-anchor]')].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.anchor === state.anchor)));
+      const img = el.sheet.querySelector('#csStage img');
+      if (img) img.style.transformOrigin = state.anchor.replace('-', ' ');
+      return;
+    }
+    const act = e.target.closest('[data-act="add"]');
+    if (act && state.sheet){ toggleAdd(state.sheet.id); }
+  });
+
+  el.sheet.addEventListener('input', e => {
+    if (e.target.id !== 'csScale' || !state.sheet) return;
+    state.scale = Number(e.target.value);
+    const box = el.sheet.querySelector('.c-placehead b');
+    if (box) box.textContent = `${state.anchor} · ${state.scale}%`;
+    const img = el.sheet.querySelector('#csStage img');
+    if (img) img.style.transform = `scale(${state.scale / 100})`;
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (state.sheet) closeSheet();
+  });
+
+  /* desktop drag + resize */
+  let drag = null;
+  el.layer.addEventListener('pointerdown', e => {
+    const node = e.target.closest('[data-placed]');
+    if (!node) return;
+    if (e.target.closest('.pl-close')){
+      e.stopPropagation();
+      toggleAdd(node.dataset.placed);
+      return;
+    }
+    drag = {
+      node,
+      mode: e.target.closest('.pl-resize') ? 'resize' : 'move',
+      x: e.clientX, y: e.clientY,
+      left: node.offsetLeft, top: node.offsetTop,
+      width: node.offsetWidth, height: node.offsetHeight,
+    };
+    node.classList.add('is-drag');
+    try { node.setPointerCapture?.(e.pointerId); } catch { /* synthetic or unsupported pointer */ }
+    e.preventDefault();
+  });
+  el.layer.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    const maxX = el.layer.clientWidth - (drag.mode === 'resize' ? 120 : drag.node.offsetWidth);
+    const maxY = el.layer.clientHeight - (drag.mode === 'resize' ? 70 : drag.node.offsetHeight);
+    const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max));
+    if (drag.mode === 'move'){
+      drag.node.style.left = `${clamp(drag.left + dx, 0, maxX)}px`;
+      drag.node.style.top = `${clamp(drag.top + dy, 0, maxY)}px`;
+    } else {
+      drag.node.style.width = `${clamp(drag.width + dx, 120, el.layer.clientWidth - drag.left)}px`;
+      drag.node.style.height = `${clamp(drag.height + dy, 70, el.layer.clientHeight - drag.top)}px`;
+    }
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag.node.classList.remove('is-drag');
+    drag = null;
+  };
+  el.layer.addEventListener('pointerup', endDrag);
+  el.layer.addEventListener('pointercancel', endDrag);
+
+  /* ── load ──────────────────────────────────────────────────── */
+  fetch('CommunityWidgets/catalog.json')
+    .then(res => { if (!res.ok) throw new Error(`catalog.json responded ${res.status}`); return res.json(); })
+    .then(data => {
+      state.widgets = Array.isArray(data.widgets) ? data.widgets : [];
+      state.source = data.source || {};
+      render();
+    })
+    .catch(err => {
+      el.grid.setAttribute('aria-busy', 'false');
+      el.grid.innerHTML = `<div class="c-empty"><b>Community catalog not found</b><span>${escapeHTML(err.message)}. Run <code>bun Scripts/sync-community-widgets.mjs</code>, then reload.</span></div>`;
+      el.count.textContent = 'Catalog unavailable';
+      el.stat.textContent = 'Catalog unavailable';
+    });
+})();
+</script>
+</body>
+</html>
