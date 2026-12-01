@@ -87,6 +87,13 @@ struct WidgetLibraryView: View {
                 .frame(width: 76)
                 .help("Switch between grid and list")
 
+                Button {
+                    model.toggleLayoutEditing()
+                } label: {
+                    Label("Edit Layout", systemImage: "rectangle.3.group")
+                }
+                .help("Edit Desktop Layout (⌘E): drag, resize, snap and lock widgets on the desktop")
+
                 if model.selectMode {
                     Button("Done") { model.exitSelectMode() }
                         .keyboardShortcut(.escape, modifiers: [])
@@ -956,6 +963,14 @@ struct WidgetLibraryView: View {
             }
             .toggleStyle(.switch)
             .controlSize(.small)
+            WidgetGeometryEditor(
+                widgetID: widget.id,
+                initial: model.geometry(for: widget.id)
+                    ?? WidgetGeometry(frame: CGRect(x: 0, y: 0, width: 320, height: 180)),
+                onApply: { model.applyGeometry($0, for: widget.id) },
+                onCenter: { model.centerOnScreen(widget.id) },
+                onReset: { model.resetGeometry(for: widget.id) }
+            )
             HStack(spacing: 8) {
                 Button("Rename or Change Category…") { model.beginCustomize(widget) }
                 Button("Reveal") { model.revealOnDisk(widget) }
@@ -1125,6 +1140,14 @@ struct WidgetLibraryView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                WidgetGeometryEditor(
+                    widgetID: widget.id,
+                    initial: model.geometry(for: widget.id)
+                        ?? WidgetGeometry(frame: CGRect(x: 0, y: 0, width: 320, height: 180)),
+                    onApply: { model.applyGeometry($0, for: widget.id) },
+                    onCenter: { model.centerOnScreen(widget.id) },
+                    onReset: { model.resetGeometry(for: widget.id) }
+                )
             } else if model.isInstalled(preset) {
                 Text("Installed. Settings appear once the widget server picks it up.")
                     .font(.callout).foregroundStyle(.secondary)

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import WebKit
+import WijetiCore
 
 /// Hosts one widget web view and speaks the two message-handler channels the widget
 /// client expects. Ported from `UBWebViewController`.
@@ -38,6 +39,14 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
                 forMainFrameOnly: true
             )
         )
+        // Imported widgets often hardcode their own position and can grow scrollbars when the
+        // host frame changes. The desktop window is the sole placement authority once the user
+        // edits a widget, and the page itself must never scroll behind the wallpaper.
+        controller.addUserScript(WKUserScript(
+            source: "html,body{overflow:hidden !important;margin:0 !important;background:transparent !important;}",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
 
         webView.navigationDelegate = self
         // A transparent web view is what lets widgets float on the wallpaper, and macOS offers
@@ -72,6 +81,81 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
     func reload() {
         guard let mainURL else { return }
         webView.load(URLRequest(url: mainURL))
+    }
+
+    /// Moves and sizes imported widgets inside the page. The native window stays screen-sized,
+    /// so a widget's own `top`/`left`/`right`/`bottom` rules are overridden and its element is
+    /// placed with a transform in display-local points.
+    func apply(geometries: [String: WidgetGeometry]) {
+        guard !geometries.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: geometries.mapValues { geometry in
+                  ["x": geometry.x, "y": geometry.y, "width": geometry.width,
+                   "height": geometry.height, "scale": geometry.contentScale,
+                   "z": geometry.zIndex]
+              }),
+              let json = String(data: data, encoding: .utf8)
+        else { return }
+        let script = """
+        (function(g){for (var id in g) { var el = document.getElementById(id); if (!el) continue;
+          var v = g[id], s = el.style;
+          s.setProperty('position','absolute','important');
+          s.setProperty('top','0','important'); s.setProperty('left','0','important');
+          s.setProperty('right','auto','important'); s.setProperty('bottom','auto','important');
+          s.setProperty('margin','0','important');
+          s.setProperty('transform','translate3d(' + v.x + 'px,' + v.y + 'px,0) scale(' + v.scale + ')','important');
+          s.setProperty('transform-origin','top left','important');
+          s.setProperty('width', v.width + 'px','important');
+          s.setProperty('height', v.height + 'px','important');
+          s.setProperty('overflow','hidden','important');
+          s.setProperty('z-index', String(1000 + v.z),'important');
+          s.setProperty('--wijeti-width', v.width + 'px');
+          s.setProperty('--wijeti-height', v.height + 'px');
+        } window.dispatchEvent(new Event('resize')); })(\(json));
+        """
+        webView.evaluateJavaScript(script)
+    }
+
+    /// Removes the editor's inline overrides so the widget's own CSS positions it again.
+    func clearGeometry(ids: [String]) {
+        guard !ids.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: ids),
+              let json = String(data: data, encoding: .utf8) else { return }
+        let script = """
+        (function(ids){ids.forEach(function(id){var el=document.getElementById(id);if(!el)return;
+          ['position','top','left','right','bottom','margin','transform','transform-origin',
+           'width','height','overflow','z-index','--wijeti-width','--wijeti-height']
+            .forEach(function(p){el.style.removeProperty(p);});});
+          window.dispatchEvent(new Event('resize'));})(\(json));
+        """
+        webView.evaluateJavaScript(script)
+    }
+
+    /// Reads the laid-out rectangles of the requested widget elements, so the native editor
+    /// overlay can hit-test widgets it does not render itself. Points, top-left origin.
+    func captureFrames(ids: [String], completion: @escaping ([String: CGRect]) -> Void) {
+        guard !ids.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: ids),
+              let json = String(data: data, encoding: .utf8)
+        else { completion([:]); return }
+        let script = """
+        (function(ids){var out={};ids.forEach(function(id){var el=document.getElementById(id);
+          if(!el)return;var r=el.getBoundingClientRect();
+          if(r.width>0&&r.height>0)out[id]={x:r.x,y:r.y,w:r.width,h:r.height};});return out;})(\(json))
+        """
+        webView.evaluateJavaScript(script) { value, _ in
+            guard let raw = value as? [String: [String: Double]] else { completion([:]); return }
+            var frames: [String: CGRect] = [:]
+            for (id, rect) in raw {
+                frames[id] = CGRect(x: rect["x"] ?? 0, y: rect["y"] ?? 0,
+                                    width: rect["w"] ?? 0, height: rect["h"] ?? 0)
+            }
+            completion(frames)
+        }
+    }
+
+    /// Proportional zoom for ⌘-scroll; the editor uses window resize for frame edits instead.
+    func setZoom(_ zoom: Double) {
+        webView.pageZoom = min(max(zoom, 0.5), 2.5)
     }
 
     /// Nudges WebKit to repaint, which a transparent desktop-level window otherwise skips

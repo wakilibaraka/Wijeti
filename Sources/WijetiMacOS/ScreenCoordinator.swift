@@ -58,19 +58,38 @@ public final class ScreenCoordinator {
     private var lastPublishedWidgets = ""
     /// The overlap the user was last told about, so a 1 Hz poll does not repeat the same toast.
     private var lastOverlapSignature = ""
+    /// Per-display geometry authored in Edit Desktop Layout.
+    private let layoutStore: WidgetLayoutStore
+    private var editors: [String: WidgetLayoutEditorController] = [:]
+    private var editingLayout = false
+    /// Last DOM rectangles reported by each web layer, keyed `screen-layer`.
+    private var webFrameCache: [String: [String: CGRect]] = [:]
+    /// Signature of the last geometry pushed into each web layer, so the 1 Hz poll does not
+    /// re-run JavaScript that changes nothing.
+    private var lastWebGeometrySignature = ""
+    /// Called when the editor's Hide button is used; HostApp owns the settings message.
+    public var onHideWidget: ((String) -> Void)?
+
+    public var isEditingLayout: Bool { editingLayout }
 
     public init(argvPath: String, openExternal: @escaping (URL) -> Void,
-                defaults: UserDefaults = .standard) {
+                defaults: UserDefaults = .standard,
+                layoutStore: WidgetLayoutStore = WidgetLayoutStore()) {
         self.argvPath = argvPath
         self.openExternal = openExternal
         self.defaults = defaults
+        self.layoutStore = layoutStore
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, let port = self.lastPort else { return }
-            self.apply(port: port)
+            MainActor.assumeIsolated {
+                guard let self, let port = self.lastPort else { return }
+                self.reanchorLayouts()
+                self.apply(port: port)
+                self.refreshEditors()
+            }
         }
     }
 
@@ -159,6 +178,7 @@ public final class ScreenCoordinator {
                 case .native(let kinds):
                     webOwned.insert(key)
                     let area = workArea(for: screen)
+                    let uuid = ScreenIdentity.uuid(for: screen)
                     let canvas = NativeWidgetSize(width: Double(area.width), height: Double(area.height))
                     if let existing = nativeCanvases[key] {
                         let moved = existing.window.frame != area
@@ -168,7 +188,8 @@ public final class ScreenCoordinator {
                         }
                         if moved || existing.controller.kinds != kinds || policyChanged {
                             existing.controller.present(
-                                kinds, canvas: canvas, overlap: placement.overlap
+                                kinds, canvas: canvas, overlap: placement.overlap,
+                                geometries: geometries(for: kinds, display: uuid)
                             )
                             NSLog("native: relaid layer %@ work=%dx%d window=%dx%d %@", key,
                                   Int(area.width), Int(area.height),
@@ -183,7 +204,8 @@ public final class ScreenCoordinator {
                     let controller = NativeWidgetCanvasController()
                     controller.view.autoresizingMask = [.width, .height]
                     controller.view.frame = CGRect(origin: .zero, size: area.size)
-                    controller.present(kinds, canvas: canvas, overlap: placement.overlap)
+                    controller.present(kinds, canvas: canvas, overlap: placement.overlap,
+                                       geometries: geometries(for: kinds, display: uuid))
                     window.contentView = controller.view
                     window.orderFrontRegardless()
                     wanted[key] = (window, controller)
@@ -219,6 +241,73 @@ public final class ScreenCoordinator {
 
         publishWidgets()
         warnAboutOverlaps()
+        applyStoredWebGeometries()
+        refreshEditors()
+    }
+
+    /// Pushes persisted geometry into imported web widgets. Runs when the signature changes,
+    /// not on every poll, because each call crosses into JavaScript.
+    @MainActor
+    private func applyStoredWebGeometries() {
+        guard let state = lastState else { return }
+        var signature = ""
+        for (index, screen) in NSScreen.screens.enumerated() {
+            let uuid = ScreenIdentity.uuid(for: screen)
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard windows[key] != nil else { continue }
+                for id in webWidgetIDs(state: state, screen: index + 1, layer: layer) {
+                    if let geometry = layoutStore.geometry(for: id, display: uuid) {
+                        signature += "\(key):\(id):\(geometry.x),\(geometry.y),"
+                            + "\(geometry.width),\(geometry.height),\(geometry.contentScale);"
+                    }
+                }
+            }
+        }
+        guard signature != lastWebGeometrySignature else { return }
+        lastWebGeometrySignature = signature
+        for (index, screen) in NSScreen.screens.enumerated() {
+            let uuid = ScreenIdentity.uuid(for: screen)
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard let web = windows[key] else { continue }
+                var geometries: [String: WidgetGeometry] = [:]
+                for id in webWidgetIDs(state: state, screen: index + 1, layer: layer) {
+                    if let geometry = layoutStore.geometry(for: id, display: uuid) {
+                        geometries[id] = geometry
+                    }
+                }
+                if !geometries.isEmpty { web.controller.apply(geometries: geometries) }
+            }
+        }
+    }
+
+    @MainActor
+    private func applyStoredWebGeometry(screen screenIndex: Int, layer: WidgetLayer) {
+        guard let state = lastState, screenIndex >= 1,
+              screenIndex <= NSScreen.screens.count else { return }
+        let screen = NSScreen.screens[screenIndex - 1]
+        let uuid = ScreenIdentity.uuid(for: screen)
+        let key = "\(screenIndex)-\(layer.rawValue)"
+        guard let web = windows[key] else { return }
+        var geometries: [String: WidgetGeometry] = [:]
+        for id in webWidgetIDs(state: state, screen: screenIndex, layer: layer) {
+            if let geometry = layoutStore.geometry(for: id, display: uuid) {
+                geometries[id] = geometry
+            }
+        }
+        if !geometries.isEmpty { web.controller.apply(geometries: geometries) }
+    }
+
+    /// Stored geometry for exactly the kinds on a canvas, keyed by kind id.
+    private func geometries(for kinds: [NativeWidgetKind], display: String) -> [String: WidgetGeometry] {
+        var result: [String: WidgetGeometry] = [:]
+        for kind in kinds {
+            if let geometry = layoutStore.geometry(for: kind.rawValue, display: display) {
+                result[kind.rawValue] = geometry
+            }
+        }
+        return result
     }
 
     /// Points out overlapping widgets, once per shape of overlap.
@@ -257,6 +346,250 @@ public final class ScreenCoordinator {
                 + "Settings › Widgets can spread them out, or switch this warning off.",
             symbol: "rectangle.on.rectangle"
         )
+    }
+
+    // MARK: - Edit Desktop Layout
+
+    /// Turns the per-display editor overlays on or off. Web and native widgets share one
+    /// overlay, so a drag on either kind produces the same `WidgetGeometry`.
+    @MainActor
+    public func setEditingLayout(_ enabled: Bool) {
+        guard enabled != editingLayout else { return }
+        editingLayout = enabled
+        if enabled {
+            reanchorLayouts()
+            rebuildEditors()
+            NSLog("layout editor: on (%d display(s), %d stored widget(s))",
+                  NSScreen.screens.count, layoutStore.document.displays.count)
+        } else {
+            for editor in editors.values { editor.hide() }
+            editors.removeAll()
+            NSLog("layout editor: off")
+        }
+    }
+
+    @MainActor
+    public func toggleEditingLayout() {
+        setEditingLayout(!editingLayout)
+    }
+
+    /// Locks or unlocks every widget currently laid out natively.
+    @MainActor
+    public func setAllWidgetsLocked(_ locked: Bool) {
+        let screens = NSScreen.screens
+        for (key, canvas) in nativeCanvases {
+            guard let screenIndex = Int(key.split(separator: "-").first ?? ""),
+                  screenIndex >= 1, screenIndex <= screens.count else { continue }
+            let uuid = ScreenIdentity.uuid(for: screens[screenIndex - 1])
+            var geometries = canvas.controller.geometries
+            for placement in canvas.controller.placements {
+                var geometry = geometries[placement.kind.rawValue]
+                    ?? WidgetGeometry(frame: CGRect(x: placement.x, y: placement.y,
+                                                    width: placement.width, height: placement.height))
+                geometry.isLocked = locked
+                geometries[placement.kind.rawValue] = geometry
+                layoutStore.set(geometry, for: placement.kind.rawValue, display: uuid,
+                                displayFrame: screens[screenIndex - 1].frame)
+            }
+            canvas.controller.setGeometries(geometries)
+        }
+        for (key, frames) in webFrameCache {
+            guard let screenIndex = Int(key.split(separator: "-").first ?? ""),
+                  screenIndex >= 1, screenIndex <= screens.count else { continue }
+            let screen = screens[screenIndex - 1]
+            let uuid = ScreenIdentity.uuid(for: screen)
+            for (id, frame) in frames {
+                var geometry = layoutStore.geometry(for: id, display: uuid) ?? WidgetGeometry(frame: frame)
+                geometry.isLocked = locked
+                layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
+            }
+        }
+        refreshEditors()
+        NSLog("layout editor: all widgets %@", locked ? "locked" : "unlocked")
+    }
+
+    @MainActor
+    public var allWidgetsLocked: Bool {
+        var any = false
+        for canvas in nativeCanvases.values {
+            for placement in canvas.controller.placements {
+                any = true
+                if canvas.controller.geometries[placement.kind.rawValue]?.isLocked != true { return false }
+            }
+        }
+        return any
+    }
+
+    @MainActor
+    private func reanchorLayouts() {
+        var frames: [String: CGRect] = [:]
+        for screen in NSScreen.screens {
+            frames[ScreenIdentity.uuid(for: screen)] = screen.frame
+        }
+        guard !frames.isEmpty else { return }
+        layoutStore.reanchor(to: frames)
+    }
+
+    @MainActor
+    private func rebuildEditors() {
+        guard editingLayout else { return }
+        let screens = NSScreen.screens
+        var wanted: [String: WidgetLayoutEditorController] = [:]
+        for (index, screen) in screens.enumerated() {
+            let uuid = ScreenIdentity.uuid(for: screen)
+            let area = workArea(for: screen)
+            let editor = editors[uuid] ?? WidgetLayoutEditorController(displayUUID: uuid, workArea: area)
+            editor.onChange = { [weak self] id, geometry in
+                self?.persist(geometry, for: id, display: uuid, screen: screen, screenIndex: index + 1)
+            }
+            editor.onHide = { [weak self] id in self?.onHideWidget?(id) }
+            editor.onExit = { [weak self] in self?.setEditingLayout(false) }
+            let cached = cachedWebFrames(screenIndex: index + 1)
+            let items = editorItems(screenIndex: index + 1, screen: screen, webFrames: cached, area: area)
+            editor.show(items: items)
+            wanted[uuid] = editor
+
+            // Imported widgets live inside the page; their frames are read once after the
+            // editor opens, then merged into the same overlay.
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard let web = windows[key], let state = lastState else { continue }
+                let ids = webWidgetIDs(state: state, screen: index + 1, layer: layer)
+                guard !ids.isEmpty else { continue }
+                web.controller.captureFrames(ids: ids) { [weak self, weak editor] frames in
+                    MainActor.assumeIsolated {
+                        guard let self, let editor, self.editingLayout else { return }
+                        self.webFrameCache[key] = frames
+                        editor.refresh(items: self.editorItems(
+                            screenIndex: index + 1, screen: screen,
+                            webFrames: self.cachedWebFrames(screenIndex: index + 1), area: area
+                        ))
+                    }
+                }
+            }
+        }
+        for (uuid, editor) in editors where wanted[uuid] == nil {
+            editor.hide()
+        }
+        editors = wanted
+    }
+
+    @MainActor
+    private func refreshEditors() {
+        guard editingLayout else { return }
+        for (index, screen) in NSScreen.screens.enumerated() {
+            let uuid = ScreenIdentity.uuid(for: screen)
+            guard let editor = editors[uuid] else { continue }
+            editor.refresh(items: editorItems(
+                screenIndex: index + 1, screen: screen,
+                webFrames: cachedWebFrames(screenIndex: index + 1), area: workArea(for: screen)
+            ))
+        }
+    }
+
+    private func cachedWebFrames(screenIndex: Int) -> [String: CGRect] {
+        let prefix = "\(screenIndex)-"
+        return webFrameCache
+            .filter { $0.key.hasPrefix(prefix) }
+            .values
+            .reduce(into: [:]) { $0.merge($1) { _, new in new } }
+    }
+
+    @MainActor
+    private func editorItems(screenIndex: Int, screen: NSScreen,
+                             webFrames: [String: CGRect], area: CGRect) -> [WidgetLayoutEditorController.Item] {
+        let uuid = ScreenIdentity.uuid(for: screen)
+        var itemsByID: [String: WidgetLayoutEditorController.Item] = [:]
+        for layer in WidgetLayer.allCases {
+            let key = "\(screenIndex)-\(layer.rawValue)"
+            if let canvas = nativeCanvases[key] {
+                let frames = canvas.controller.frames
+                for placement in canvas.controller.placements {
+                    let id = placement.kind.rawValue
+                    let defaultFrame = CGRect(x: placement.x, y: placement.y,
+                                              width: placement.width, height: placement.height)
+                    let frame = frames[id] ?? defaultFrame
+                    let geometry = canvas.controller.geometries[id] ?? WidgetGeometry(frame: defaultFrame)
+                    itemsByID[id] = WidgetLayoutEditorController.Item(
+                        id: id, title: id, frame: frame, defaultFrame: defaultFrame,
+                        geometry: geometry, isWeb: false
+                    )
+                }
+            }
+            if windows[key] != nil {
+                for (id, frame) in webFrames {
+                    let geometry = layoutStore.geometry(for: id, display: uuid) ?? WidgetGeometry(frame: frame)
+                    itemsByID[id] = WidgetLayoutEditorController.Item(
+                        id: id, title: lastState?.widgets[id]?.filePath ?? id,
+                        frame: geometry.frame, defaultFrame: frame,
+                        geometry: geometry, isWeb: true
+                    )
+                }
+            }
+        }
+        return itemsByID.values.sorted { $0.id < $1.id }
+    }
+
+    private func webWidgetIDs(state: WidgetStateResponse, screen: Int, layer: WidgetLayer) -> [String] {
+        state.widgets.values.compactMap { widget in
+            let settings = state.settings(for: widget.id)
+            guard settings.isVisible(onScreen: screen),
+                  settings.inBackground == (layer == .background),
+                  NativeWidgetRouting.kind(for: widget.id, filePath: widget.filePath) == nil
+            else { return nil }
+            return widget.id
+        }
+    }
+
+    @MainActor
+    private func persist(_ geometry: WidgetGeometry, for id: String, display uuid: String,
+                         screen: NSScreen, screenIndex: Int) {
+        layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
+        var handledByNative = false
+        for layer in WidgetLayer.allCases {
+            let key = "\(screenIndex)-\(layer.rawValue)"
+            if let canvas = nativeCanvases[key],
+               canvas.controller.kinds.contains(where: { $0.rawValue == id }) {
+                var geometries = canvas.controller.geometries
+                geometries[id] = geometry
+                canvas.controller.setGeometries(geometries)
+                handledByNative = true
+            }
+            if !handledByNative, let web = windows[key] {
+                web.controller.apply(geometries: [id: geometry])
+            }
+        }
+    }
+
+    @MainActor
+    public func geometry(for id: String, on screen: NSScreen) -> WidgetGeometry? {
+        layoutStore.geometry(for: id, display: ScreenIdentity.uuid(for: screen))
+    }
+
+    @MainActor
+    public func applyGeometry(_ geometry: WidgetGeometry, for id: String, on screen: NSScreen) {
+        guard let index = NSScreen.screens.firstIndex(of: screen) else { return }
+        persist(geometry, for: id, display: ScreenIdentity.uuid(for: screen),
+                screen: screen, screenIndex: index + 1)
+        refreshEditors()
+    }
+
+    @MainActor
+    public func resetGeometry(for id: String, on screen: NSScreen) {
+        layoutStore.remove(id, display: ScreenIdentity.uuid(for: screen))
+        for layer in WidgetLayer.allCases {
+            guard let index = NSScreen.screens.firstIndex(of: screen) else { return }
+            let key = "\(index + 1)-\(layer.rawValue)"
+            if let canvas = nativeCanvases[key],
+               canvas.controller.kinds.contains(where: { $0.rawValue == id }) {
+                var geometries = canvas.controller.geometries
+                geometries.removeValue(forKey: id)
+                canvas.controller.setGeometries(geometries)
+            }
+            windows[key]?.controller.clearGeometry(ids: [id])
+        }
+        lastWebGeometrySignature = ""
+        refreshEditors()
     }
 
     /// One line for the menu bar: whether KatiKati's dock is known and whether widgets clear it.
@@ -361,6 +694,11 @@ public final class ScreenCoordinator {
                     controller.webView.frame = CGRect(origin: .zero, size: area.size)
                     controller.onOpenExternal = openExternal
                     window.contentView = controller.webView
+                    controller.onLoadFinished = { [weak self] in
+                        MainActor.assumeIsolated {
+                            self?.applyStoredWebGeometry(screen: screenID, layer: layer)
+                        }
+                    }
                     controller.load(
                         url: URL(string: "http://127.0.0.1:\(port)/\(screenID)/\(layer.rawValue)")!,
                         in: window
@@ -449,5 +787,21 @@ public final class ScreenCoordinator {
             entry.window.close()
         }
         nativeCanvases.removeAll()
+    }
+}
+
+/// Stable identity for layout persistence. `NSScreen` only exposes a display number, which can
+/// change when displays are rearranged; the CoreGraphics UUID survives unplug/replug.
+@MainActor
+enum ScreenIdentity {
+    static func uuid(for screen: NSScreen) -> String {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        if let number = screen.deviceDescription[key] as? NSNumber {
+            let displayID = CGDirectDisplayID(number.uint32Value)
+            if let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() {
+                return CFUUIDCreateString(nil, uuid) as String
+            }
+        }
+        return "name:\(screen.localizedName)"
     }
 }

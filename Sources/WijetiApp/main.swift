@@ -177,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pollInterval: options.pollInterval
         )
         self.host = host
+        host.coordinator.onHideWidget = { [weak host] id in host?.setHidden(true, for: id) }
 
         tray = TrayMenuController(host: host)
         preferences = PreferencesWindowController(host: host)
@@ -498,6 +499,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             key: "l",
             modifiers: [.command, .shift]
         )
+        addMenuItem(
+            to: widgetsMenu,
+            title: "Edit Desktop Layout",
+            action: #selector(toggleLayoutEditing(_:)),
+            key: "e",
+            modifiers: [.command]
+        )
+        addMenuItem(
+            to: widgetsMenu,
+            title: "Lock All Widgets",
+            action: #selector(toggleLockAllWidgets(_:)),
+            key: "",
+            modifiers: []
+        )
         widgetsMenu.addItem(
             withTitle: "Open Widgets Folder",
             action: #selector(openWidgetFolder(_:)),
@@ -564,6 +579,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showPreferences(_ sender: Any?) { preferences.show() }
     @objc private func showLibrary(_ sender: Any?) { library.show() }
     @objc private func showLockStudio(_ sender: Any?) { host.lockScreenStudio.show() }
+    @objc private func toggleLayoutEditing(_ sender: Any?) { host.toggleLayoutEditing() }
+    @objc private func toggleLockAllWidgets(_ sender: Any?) { host.toggleLockAllWidgets() }
     @objc private func openWidgetFolder(_ sender: Any?) { host.revealWidgetDirectory() }
     @objc private func closeKeyWindow(_ sender: Any?) { NSApp.keyWindow?.performClose(nil) }
     @objc private func refreshAllWidgets(_ sender: Any?) { host.refreshWidgets() }

@@ -75,6 +75,8 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         addWidgets.keyEquivalent = "n"
         menu.addItem(addWidgets)
         menu.addItem(makeMenuItem("Lock Screen Studio…", #selector(openLockStudio)))
+        menu.addItem(makeMenuItem("Edit Desktop Layout", #selector(toggleLayoutEditing)))
+        menu.addItem(makeMenuItem("Lock All Widgets", #selector(toggleLockAllWidgets)))
         let refreshAll = makeMenuItem("Refresh All Widgets", #selector(refreshAll))
         refreshAll.keyEquivalent = "r"
         menu.addItem(refreshAll)
@@ -387,6 +389,14 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
     @objc private func openLockStudio() {
         MainActor.assumeIsolated { host.lockScreenStudio.show() }
+    }
+
+    @objc private func toggleLayoutEditing() {
+        MainActor.assumeIsolated { host.toggleLayoutEditing() }
+    }
+
+    @objc private func toggleLockAllWidgets() {
+        MainActor.assumeIsolated { host.toggleLockAllWidgets() }
     }
 
     @objc private func toggleDockClearance() {

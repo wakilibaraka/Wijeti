@@ -134,24 +134,36 @@ public struct NativeWidgetCanvasView: View {
     let placements: [NativeWidgetPlacement]
     let data: NativeWidgetData
     let date: Date
+    /// Geometry authored in Edit Desktop Layout, keyed by `NativeWidgetKind.rawValue`.
+    /// Absent entries keep the deterministic `NativeWidgetLayout` position.
+    let geometries: [String: WidgetGeometry]
 
-    public init(placements: [NativeWidgetPlacement], data: NativeWidgetData, date: Date) {
+    public init(placements: [NativeWidgetPlacement], data: NativeWidgetData, date: Date,
+                geometries: [String: WidgetGeometry] = [:]) {
         self.placements = placements
         self.data = data
         self.date = date
+        self.geometries = geometries
     }
 
     public var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(placements.enumerated()), id: \.offset) { _, placement in
+                let geometry = geometries[placement.kind.rawValue]
+                let width = geometry?.width ?? placement.width
+                let height = geometry?.height ?? placement.height
+                let x = geometry?.x ?? placement.x
+                let y = geometry?.y ?? placement.y
                 NativeWidgetCardView(
                     kind: placement.kind,
                     content: NativeWidgetModel.content(for: placement.kind, data: data, at: date),
                     style: .style(for: placement.kind)
                 )
-                .frame(width: placement.width, height: placement.height)
-                .offset(x: placement.x, y: placement.y)
+                .frame(width: width, height: height)
+                .scaleEffect(geometry?.contentScale ?? 1, anchor: .topLeading)
+                .offset(x: x, y: y)
+                .zIndex(Double(geometry?.zIndex ?? 0))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -174,6 +186,24 @@ public final class NativeWidgetCanvasController {
     private var data: NativeWidgetData
     private var date: Date
     private(set) public var kinds: [NativeWidgetKind] = []
+    /// Persisted frames for the kinds on this canvas, applied over the layout defaults.
+    public private(set) var geometries: [String: WidgetGeometry] = [:]
+
+    /// Frames actually on screen, for the layout editor's hit testing.
+    public var frames: [String: CGRect] {
+        var result: [String: CGRect] = [:]
+        for placement in placements {
+            if let geometry = geometries[placement.kind.rawValue] {
+                result[placement.kind.rawValue] = geometry.frame
+            } else {
+                result[placement.kind.rawValue] = CGRect(
+                    x: placement.x, y: placement.y,
+                    width: placement.width, height: placement.height
+                )
+            }
+        }
+        return result
+    }
 
     public init(bridge: BridgeHost = BridgeHost(), date: Date = Date()) {
         self.bridge = bridge
@@ -188,9 +218,11 @@ public final class NativeWidgetCanvasController {
     public func present(
         _ kinds: [NativeWidgetKind],
         canvas explicitCanvas: NativeWidgetSize? = nil,
-        overlap: WidgetOverlap = .spread
+        overlap: WidgetOverlap = .spread,
+        geometries: [String: WidgetGeometry] = [:]
     ) {
         self.kinds = kinds
+        self.geometries = geometries
         let bounds = view.bounds.size
         let size = explicitCanvas ?? NativeWidgetSize(
             width: bounds.width > 0 ? Double(bounds.width) : 1440,
@@ -214,12 +246,20 @@ public final class NativeWidgetCanvasController {
 
     /// The line the livecheck greps for: it names the native path and the values it drew.
     public var summary: String {
-        "native canvas: \(kinds.map(\.rawValue).joined(separator: ",")) city=\(data.cityName ?? "nil") "
+        "native canvas: \(kinds.map(\.rawValue).joined(separator: ",")) custom=\(geometries.count) "
+            + "city=\(data.cityName ?? "nil") "
             + "track=\(data.trackTitle ?? "nil") cpu=\(data.cpuLoad.map { String(format: "%.2f", $0) } ?? "nil")"
     }
 
+    public func setGeometries(_ geometries: [String: WidgetGeometry]) {
+        self.geometries = geometries
+        refresh()
+    }
+
     private func refresh() {
-        hosting.rootView = NativeWidgetCanvasView(placements: placements, data: data, date: date)
+        hosting.rootView = NativeWidgetCanvasView(
+            placements: placements, data: data, date: date, geometries: geometries
+        )
     }
 
     /// Card content is drawn from the bridge block KatiKati publishes; host metrics are measured

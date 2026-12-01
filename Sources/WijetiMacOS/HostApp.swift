@@ -343,6 +343,26 @@ public final class HostApp {
         updateSettings(widgetID) { $0.hidden = hidden }
     }
 
+    // MARK: - Desktop layout
+
+    /// Toggles the per-display Edit Desktop Layout overlay (⌘E).
+    @MainActor
+    public func toggleLayoutEditing() {
+        coordinator.toggleEditingLayout()
+    }
+
+    @MainActor
+    public var isEditingLayout: Bool { coordinator.isEditingLayout }
+
+    /// Locks or unlocks every native card, so a normal click can never move one by accident.
+    @MainActor
+    public func toggleLockAllWidgets() {
+        coordinator.setAllWidgetsLocked(!coordinator.allWidgetsLocked)
+    }
+
+    @MainActor
+    public var allWidgetsLocked: Bool { coordinator.allWidgetsLocked }
+
     // MARK: - Bulk visibility
 
     /// The widgets that are currently visible (i.e. not hidden).

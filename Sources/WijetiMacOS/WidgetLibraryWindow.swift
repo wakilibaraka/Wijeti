@@ -1072,6 +1072,45 @@ public final class WidgetLibraryModel: ObservableObject {
 
     // MARK: - Installed widgets
 
+    // MARK: - Desktop layout
+
+    public var isEditingLayout: Bool { host.isEditingLayout }
+    public var allWidgetsLocked: Bool { host.allWidgetsLocked }
+
+    public func toggleLayoutEditing() { host.toggleLayoutEditing() }
+    public func toggleLockAllWidgets() { host.toggleLockAllWidgets() }
+
+    /// The widget's authored geometry on the main display, or nil when it still uses the
+    /// deterministic default layout.
+    public func geometry(for widgetID: String) -> WidgetGeometry? {
+        guard let screen = NSScreen.main else { return nil }
+        return host.coordinator.geometry(for: widgetID, on: screen)
+    }
+
+    public func applyGeometry(_ geometry: WidgetGeometry, for widgetID: String) {
+        guard let screen = NSScreen.main else { return }
+        host.coordinator.applyGeometry(geometry, for: widgetID, on: screen)
+        status = "Placed \(widgetID) at \(Int(geometry.x)), \(Int(geometry.y))"
+    }
+
+    public func resetGeometry(for widgetID: String) {
+        guard let screen = NSScreen.main else { return }
+        host.coordinator.resetGeometry(for: widgetID, on: screen)
+        status = "Reset \(widgetID) to its default position"
+    }
+
+    public func centerOnScreen(_ widgetID: String) {
+        guard let screen = NSScreen.main else { return }
+        let area = screen.visibleFrame
+        let current = host.coordinator.geometry(for: widgetID, on: screen)
+            ?? WidgetGeometry(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        var centered = current
+        centered.x = (area.width - current.width) / 2
+        centered.y = (area.height - current.height) / 2
+        host.coordinator.applyGeometry(centered, for: widgetID, on: screen)
+        status = "Centered \(widgetID)"
+    }
+
     public func setVisible(_ visible: Bool, for id: String) {
         host.updateSettings(id) { $0.hidden = !visible }
         reload()
