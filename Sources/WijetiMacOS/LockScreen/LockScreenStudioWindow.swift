@@ -51,12 +51,16 @@ final class LockScreenStudioModel: ObservableObject {
         commit()
     }
 
-    /// Reorders the stack. The array order *is* the stack order, so this is the whole feature.
-    func moveCard(from offsets: IndexSet, to destination: Int) {
+    /// Reorders the stack while a drag is in progress. The array order *is* the stack order, so
+    /// mutating it is the whole feature; `commit()` persists once the drag ends.
+    func moveCardDraft(from index: Int, to target: Int) {
         var order = settings.widgets
-        order.move(fromOffsets: offsets, toOffset: destination)
+        guard order.indices.contains(index), order.indices.contains(target), index != target else {
+            return
+        }
+        let item = order.remove(at: index)
+        order.insert(item, at: target)
         settings.widgets = order
-        commit()
     }
 
     /// Live placement, no write: called on every drag tick and slider step.
@@ -277,28 +281,26 @@ private struct LockScreenStudioView: View {
             sectionTitle("Cards in the stack")
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
-            List {
-                Section {
-                    ForEach(model.settings.widgets) { widget in
-                        cardRow(widget, shown: true)
-                    }
-                    // Dragging a row here is what sets the stack order; the array is the order.
-                    .onMove { offsets, destination in
-                        model.moveCard(from: offsets, to: destination)
-                    }
-                }
-                if !hiddenWidgets.isEmpty {
-                    Section("Hidden") {
-                        ForEach(hiddenWidgets) { widget in
-                            cardRow(widget, shown: false)
-                        }
+            // A plain `List` with `.onMove` draws rows but never accepts a drag outside an editable
+            // context, which is exactly what happened here: the rows looked right and moved nothing.
+            // This owns its gesture instead, so a real drag reorders.
+            CardOrderList(model: model)
+                .padding(.horizontal, 8)
+                .padding(.top, 2)
+            if !hiddenWidgets.isEmpty {
+                sectionTitle("Hidden")
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                VStack(spacing: 0) {
+                    ForEach(hiddenWidgets) { widget in
+                        cardRow(widget, shown: false)
                     }
                 }
+                .padding(.horizontal, 8)
             }
-            .listStyle(.inset)
-            .frame(maxHeight: .infinity)
+            Spacer(minLength: 0)
             Divider()
-            Text("Drag a card to reorder the stack. Ticking one adds it at the end. The clock and password field are drawn on the preview only to show what the cards must not cover.")
+            Text("Drag a card up or down to reorder the stack. Ticking one adds it at the end. The clock and password field are drawn on the preview only to show what the cards must not cover.")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -311,6 +313,7 @@ private struct LockScreenStudioView: View {
         LockScreenWidget.allCases.filter { !model.settings.shows($0) }
     }
 
+    @ViewBuilder
     private func cardRow(_ widget: LockScreenWidget, shown: Bool) -> some View {
         Toggle(isOn: Binding(
             get: { shown },
@@ -324,7 +327,7 @@ private struct LockScreenStudioView: View {
         }
         .toggleStyle(.checkbox)
         .disabled(widget == .battery && shown && !model.showsBattery)
-        .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 8))
+        .padding(.vertical, 2)
         .help(widget == .battery && shown && !model.showsBattery
               ? "This Mac has no battery." : widget.detail)
     }
