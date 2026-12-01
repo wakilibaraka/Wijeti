@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+Music without KatiKati, and a stack order you choose.
+
+- The music card no longer needs KatiKati running. While KatiKati is up, its bridge is used as
+  before; with it closed, Wijeti reads the system's own Now Playing one-shot through the bundled
+  MediaRemote adapter (`perl mediaremote-adapter.pl … get`), which covers every player including
+  YouTube Music. The bridge file is no longer trusted once its writer is gone — its pid is checked —
+  so a closed KatiKati cannot freeze the last track on the lock screen forever. No adapter, no perl
+  or no track simply means no card; `--now-playing` prints what the fallback reads.
+- The card list in the studio **is** the stack order: drag a row to reorder, tick one to add it at
+  the end, and the saved layout draws the cards in exactly that order — the surface iterates the
+  saved list rather than the enum. Order survives a reload, and duplicates or unknown names in a
+  hand-edited file are dropped.
+
 A studio you can design in, and a dock it can be seen to respect.
 
 - The studio opens as large as the display allows with the preview centred, and the preview is a
