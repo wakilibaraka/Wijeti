@@ -38,6 +38,16 @@ public enum WidgetWindowLevel: String, CaseIterable, Codable, Sendable {
     case desktop
     case floatingAboveApps
 
+    /// Relative draw order for a shared canvas or web layer. Higher tiers draw above
+    /// lower ones; `zIndex` then orders widgets within the same tier.
+    public var stackingPriority: Int {
+        switch self {
+        case .behindDesktopIcons: return 0
+        case .desktop: return 1
+        case .floatingAboveApps: return 2
+        }
+    }
+
     public var displayName: String {
         switch self {
         case .behindDesktopIcons: return "Behind Icons"
