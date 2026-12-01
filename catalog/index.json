@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-01T01:21:13.077Z",
+  "sourceCommit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b",
+  "counts": {
+    "widgets": 555,
+    "katikati": 6,
+    "official": 197,
+    "hosted": 6,
+    "thumbnails": 515
+  },
+  "categories": [
+    {
+      "name": "Clock & Calendar",
+      "count": 104
+    },
+    {
+      "name": "System & Telemetry",
+      "count": 64
+    },
+    {
+      "name": "Weather",
+      "count": 46
+    },
+    {
+      "name": "Now Playing & Media",
+      "count": 45
+    },
+    {
+      "name": "Network & IP",
+      "count": 30
+    },
+    {
+      "name": "Productivity & Tasks",
+      "count": 38
+    },
+    {
+      "name": "Finance & Crypto",
+      "count": 29
+    },
+    {
+      "name": "Developer & Git",
+      "count": 15
+    },
+    {
+      "name": "Minimal & Quotes",
+      "count": 17
+    },
+    {
+      "name": "Other",
+      "count": 167
+    }
+  ],
+  "collections": [
+    {
+      "id": "katikati",
+      "name": "KatiKati Originals",
+      "count": 6
+    },
+    {
+      "id": "curated",
+      "name": "Curated",
+      "count": 0
+    }
+  ],
+  "paths": {
+    "widgets": "catalog/widgets.json",
+    "wallpapers": "catalog/wallpapers.json",
+    "thumbs": "media/thumbs/"
+  },
+  "baseUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/",
+  "source": {
+    "feed": "https://tracesof.net/uebersicht-widgets/widgets.json",
+    "repo": "https://github.com/felixhageloh/uebersicht-widgets",
+    "commit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b"
+  }
+}

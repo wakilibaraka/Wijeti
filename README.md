@@ -224,3 +224,29 @@ Wijeti is built in spare time and is free. If it is useful to you, you can help 
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). 
+## Web gallery and hosted widget catalog
+
+The browsable gallery is `wijeti-v5.html`. It reads `catalog/widgets.json`, which
+indexes **KatiKati Originals**, the official Übersicht collection and the wider
+community feed, with self-contained thumbnails under `media/thumbs/`.
+
+- **Remote entry point:** [`catalog/index.json`](catalog/index.json) — counts,
+  categories, and paths for `widgets.json` and `wallpapers.json`.
+- **KatiKati Originals:** [`widgets/katikati/`](widgets/katikati) — six first-party
+  widgets with `widget.json` manifests, GPL-3.0 licensing and preview thumbnails.
+- **Hosted widgets** download directly from this repository; community widgets keep
+  their upstream `.zip` URL and repo link.
+- **Wallpapers:** [`catalog/wallpapers.json`](catalog/wallpapers.json) stores metadata
+  only. Large video files belong in GitHub Releases — see
+  [`wallpapers/README.md`](wallpapers/README.md).
+
+Rebuild and check the catalog with:
+
+```sh
+bun Scripts/sync-community-widgets.mjs
+bun Scripts/sync-community-widgets.mjs --check
+bun Scripts/validate-catalog.mjs --check
+```
+
+`catalog/guards.json` records floors for widget, KatiKati, official, thumbnail and
+per-category counts; CI fails if a change drops below them.

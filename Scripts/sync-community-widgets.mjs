@@ -24,8 +24,10 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const SCRIPT_DIR = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(SCRIPT_DIR, '..');
-const OUT_DIR = path.join(ROOT, 'CommunityWidgets');
-const THUMB_DIR = path.join(OUT_DIR, 'thumbs');
+const OUT_DIR = path.join(ROOT, 'catalog');
+const THUMB_DIR = path.join(ROOT, 'media', 'thumbs');
+const WIDGETS_DIR = path.join(ROOT, 'widgets');
+const RAW_BASE = 'https://raw.githubusercontent.com/wakilibaraka/Wijeti/main';
 const CACHE_DIR = path.join(SCRIPT_DIR, '.cache');
 const HTTP_CACHE = path.join(CACHE_DIR, 'http');
 const STAGE = path.join(os.tmpdir(), 'wijeti-widget-sync');
@@ -49,14 +51,19 @@ const FEATURED = [
 const CATEGORY_RULES = [
   ['Clock & Calendar', /\b(clock|watch|calendar|date|week ?number|weekday|time in words|word clock|countdown|timer|stopwatch|pomodoro|kanji|world ?clock)\b/i],
   ['Weather', /\b(weather|forecast|temperature|wttr|meteo|air[- ]?quality|moon|sunrise|sunset|apod|astronom|uv index|climate|earth view)\b/i],
-  ['Now Playing', /\b(now playing|spotify|itunes|music|song|lyrics|track|rdio|xiami|album|playbox|sound|audio|player)\b/i],
-  ['Finance', /\b(crypto|bitcoin|\bbtc\b|ethereum|\beth\b|coin|stock|ticker|price|market|currency|d[oö]viz|exchange rate|portfolio|finance|binance)\b/i],
-  ['Network', /\b(network|\bwifi\b|\bssid\b|\bip\b|public ip|ping|throughput|bandwidth|\bvpn\b|\bdns\b|inet\b|tx[- ]speed|connection|url status)\b/i],
-  ['System & Metric', /\b(\bcpu\b|\bram\b|memory|disk|battery|uptime|\bload\b|fan|process|docker|swap|sensor|system status|\bsys\b|iostats|charging|power|thermal)\b/i],
-  ['Productivity', /\b(todo|to-do|task|reminder|event|\bical\b|things\b|trello|jira|github|gitlab|notification|\bmail\b|inbox|zendesk|schedule|habit|memo|project|pull request|contributions|word of the day|bookmark|news)\b/i],
-  ['Dev', /\b(docker|jenkins|\bci\b|build|brew|npm|stack ?exchange|commit|\blog\b|deploy|repository|branch)\b/i],
-  ['Fun & Media', /\b(xkcd|matrix|game|\b8.?ball\b|photo|slideshow|video|youtube|picture|image|tarot|quote|joke|ascii|ipod|movie|anime|bible|quran|trivia)\b/i],
-  ['Minimal', /\b(minimal|text only|bare|simple|clean|mono|typograph)\b/i],
+  ['Now Playing & Media', /\b(now playing|spotify|itunes|music|song|lyrics|track|rdio|xiami|album|playbox|sound|audio|player|video|youtube|slideshow|photo|movie|anime|ipod)\b/i],
+  ['Finance & Crypto', /\b(crypto|bitcoin|\bbtc\b|ethereum|\beth\b|coin|stock|ticker|price|market|currency|d[oö]viz|exchange rate|portfolio|finance|binance)\b/i],
+  ['Network & IP', /\b(network|\bwifi\b|\bssid\b|\bip\b|public ip|ping|throughput|bandwidth|\bvpn\b|\bdns\b|inet\b|tx[- ]speed|connection|url status)\b/i],
+  ['System & Telemetry', /\b(\bcpu\b|\bram\b|memory|disk|battery|uptime|\bload\b|fan|process|docker|swap|sensor|system status|\bsys\b|iostats|charging|power|thermal|storage|awake)\b/i],
+  ['Developer & Git', /\b(github|gitlab|git\b|commit|pull request|contributions|jenkins|\bci\b|build|deploy|docker|brew|npm|stack ?exchange|repository|branch|kubernetes)\b/i],
+  ['Productivity & Tasks', /\b(todo|to-do|task|reminder|event|\bical\b|things\b|trello|jira|notification|\bmail\b|inbox|zendesk|schedule|habit|memo|project|bookmark|news)\b/i],
+  ['Minimal & Quotes', /\b(minimal|text only|bare|simple|clean|mono|typograph|quote|word of the day|saying)\b/i],
+];
+
+const CATEGORY_ORDER = [
+  'Clock & Calendar', 'System & Telemetry', 'Weather', 'Now Playing & Media',
+  'Network & IP', 'Productivity & Tasks', 'Finance & Crypto', 'Developer & Git',
+  'Minimal & Quotes', 'Other',
 ];
 
 const DESTRUCTIVE = /\b(rm|rmdir|mv|dd|sudo|chmod|chown|killall|pkill|kill|launchctl|defaults\s+write|osascript|shutdown|reboot|halt|mkfs|csrutil|spctl|tccutil|chflags)\b/;
@@ -753,6 +760,70 @@ const scriptScore = name => (/^index\.(jsx|js|coffee)$/i.test(name) ? 100 : 0)
   + (/\.jsx$/i.test(name) ? 12 : /\.coffee$/i.test(name) ? 8 : 0)
   - name.length / 100;
 
+/** First-party widgets hosted in this repo, described by widgets/<collection>/<slug>/widget.json. */
+async function loadHostedWidgets(failures) {
+  const hosted = [];
+  for (const collection of ['katikati', 'curated']) {
+    const base = path.join(WIDGETS_DIR, collection);
+    let entries = [];
+    try { entries = await fs.readdir(base, { withFileTypes: true }); } catch { continue; }
+    for (const item of entries) {
+      if (!item.isDirectory() || item.name.startsWith('.')) continue;
+      const dir = path.join(base, item.name);
+      const manifestPath = path.join(dir, 'widget.json');
+      let manifest;
+      try {
+        manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+      } catch (err) {
+        failures.push({ id: `${collection}/${item.name}`, url: manifestPath, reason: `widget.json ${err.code === 'ENOENT' ? 'missing' : 'is not valid JSON'}` });
+        continue;
+      }
+      const entry = manifest.entry || 'index.jsx';
+      if (!(await exists(path.join(dir, entry)))) {
+        failures.push({ id: `${collection}/${item.name}`, url: path.join(dir, entry), reason: `entry ${entry} is missing` });
+        continue;
+      }
+      const id = manifest.id || `${collection}-${item.name}`;
+      const screenshot = manifest.screenshot || `media/thumbs/${id}.jpg`;
+      const rel = `widgets/${collection}/${item.name}`;
+      hosted.push({
+        id,
+        name: manifest.name || titleCase(item.name),
+        author: manifest.author || 'Emmanuel Baraka (Wakili Baraka)',
+        description: manifest.description || null,
+        repoUrl: manifest.repoUrl || `https://github.com/wakilibaraka/Wijeti/tree/main/${rel}`,
+        downloadUrl: manifest.downloadUrl || `${RAW_BASE}/${rel}/${entry}`,
+        screenshot: (await exists(path.join(ROOT, screenshot))) ? screenshot : null,
+        screenshotSource: null,
+        category: CATEGORY_ORDER.includes(manifest.category) ? manifest.category : 'Other',
+        entry,
+        entryType: manifest.entryType || (/\.[jt]sx?$/i.test(entry) ? 'jsx' : 'html'),
+        refresh: manifest.refresh || null,
+        command: manifest.command || null,
+        commandKind: manifest.commandKind || (manifest.command ? 'shell' : 'none'),
+        commandExpression: null,
+        commandRisk: manifest.commandRisk || riskOf(manifest.command),
+        anchor: null,
+        anchorLabel: manifest.anchor || 'center',
+        license: manifest.license || 'No license specified',
+        commit: null,
+        modifiedAt: null,
+        featured: !!manifest.featured,
+        inOfficialRepo: false,
+        inOfficialTree: false,
+        collection,
+        verified: manifest.verified !== false,
+        hosted: true,
+        version: manifest.version || null,
+        sourcePath: `widgets/${collection}/${item.name}`,
+        user: 'wakilibaraka',
+        repo: 'Wijeti',
+      });
+    }
+  }
+  return hosted;
+}
+
 /* ── thumbnails ─────────────────────────────────────────────────────── */
 
 async function makeThumb(id, imageUrl) {
@@ -1025,6 +1096,7 @@ async function sync() {
   });
 
   const widgets = prepared.filter(Boolean);
+  widgets.push(...await loadHostedWidgets(failures));
   const live = widgets.filter(w => w.inOfficialRepo).length;
   console.log(`metadata: ${widgets.length} widgets · ${live} official · ${failures.length} failures`);
 
@@ -1080,7 +1152,7 @@ async function sync() {
     for (const url of attempts) {
       result = await makeThumb(w.id, url);
       if (result === 'ok' || result === 'cached') {
-        w.screenshot = `thumbs/${w.id}.jpg`;
+        w.screenshot = `media/thumbs/${w.id}.jpg`;
         w.screenshotSource = url;
         thumbStats[result] = (thumbStats[result] || 0) + 1;
         return;
@@ -1091,6 +1163,7 @@ async function sync() {
     if (attempts.length) failures.push({ id: w.sourcePath, url: attempts[0], reason: `screenshot ${result}` });
   });
   console.log('thumbnail results:', thumbStats);
+  for (const w of widgets) w.thumbnailUrl = w.screenshot || null;
 
   widgets.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -1123,33 +1196,80 @@ async function sync() {
     entries: auditEntries,
   };
 
+  const generatedAt = new Date().toISOString();
+  const categoryCounts = widgets.reduce((acc, w) => { acc[w.category] = (acc[w.category] || 0) + 1; return acc; }, {});
+  const hostedCount = widgets.filter(w => w.hosted).length;
+  const katikatiCount = widgets.filter(w => w.collection === 'katikati').length;
+  const officialRepoCount = widgets.filter(w => w.inOfficialRepo).length;
+
   const catalog = {
+    version: 1,
     source: {
       feeds: [FEED_URL, SOURCE_REPO],
       repo: SOURCE_REPO,
       commit,
-      generatedAt: new Date().toISOString(),
+      generatedAt,
       totalCount: widgets.length,
-      feedCount: widgets.filter(w => !w.inOfficialRepo && !w.inOfficialTree).length,
-      officialSubmoduleCount: widgets.filter(w => w.inOfficialRepo).length,
+      feedCount: widgets.filter(w => !w.hosted && !w.inOfficialRepo && !w.inOfficialTree).length,
+      officialSubmoduleCount: officialRepoCount,
       officialRepoCount: widgets.filter(w => w.inOfficialRepo || w.inOfficialTree).length,
+      katikatiCount,
+      hostedCount,
       thumbsDownloaded: widgets.filter(w => w.screenshot).length,
       failures,
     },
     widgets,
   };
+
+  const index = {
+    version: 1,
+    generatedAt,
+    sourceCommit: commit,
+    counts: {
+      widgets: widgets.length,
+      katikati: katikatiCount,
+      official: officialRepoCount,
+      hosted: hostedCount,
+      thumbnails: widgets.filter(w => w.screenshot).length,
+    },
+    categories: CATEGORY_ORDER.map(name => ({ name, count: categoryCounts[name] || 0 })).filter(c => c.count),
+    collections: [
+      { id: 'katikati', name: 'KatiKati Originals', count: katikatiCount },
+      { id: 'curated', name: 'Curated', count: widgets.filter(w => w.collection === 'curated').length },
+    ],
+    paths: {
+      widgets: 'catalog/widgets.json',
+      wallpapers: 'catalog/wallpapers.json',
+      thumbs: 'media/thumbs/',
+    },
+    baseUrl: `${RAW_BASE}/`,
+    source: { feed: FEED_URL, repo: SOURCE_REPO, commit },
+  };
+
   await fs.mkdir(OUT_DIR, { recursive: true });
-  await fs.writeFile(path.join(OUT_DIR, 'catalog.json'), JSON.stringify(catalog, null, 2));
+  await fs.writeFile(path.join(OUT_DIR, 'widgets.json'), JSON.stringify(catalog, null, 2));
+  await fs.writeFile(path.join(OUT_DIR, 'index.json'), JSON.stringify(index, null, 2));
   await fs.writeFile(path.join(OUT_DIR, 'no-command-audit.json'), JSON.stringify(audit, null, 2));
-  console.log(`wrote CommunityWidgets/catalog.json · ${widgets.length} widgets`);
+
+  const wallpapersPath = path.join(OUT_DIR, 'wallpapers.json');
+  if (!(await exists(wallpapersPath))) {
+    await fs.writeFile(wallpapersPath, JSON.stringify({
+      version: 1,
+      generatedAt,
+      note: 'Curated wallpaper packs. Large video files belong in GitHub Releases; this file stores metadata and URLs only.',
+      packs: [],
+    }, null, 2));
+  }
+
+  console.log(`wrote catalog/widgets.json · ${widgets.length} widgets (${katikatiCount} KatiKati, ${hostedCount} hosted)`);
   console.log(`audit: ${noCommand.length} widgets without a shell command · ${JSON.stringify(verdicts)}`);
   report(catalog);
 }
 
 async function check() {
-  const file = path.join(OUT_DIR, 'catalog.json');
+  const file = path.join(OUT_DIR, 'widgets.json');
   if (!(await exists(file))) {
-    console.error('no catalog.json — run the sync first');
+    console.error('no catalog/widgets.json — run the sync first');
     process.exitCode = 1;
     return;
   }
@@ -1166,7 +1286,7 @@ async function check() {
   const thumbs = widgets.filter(w => w.screenshot);
   const missingFiles = [];
   for (const w of thumbs) {
-    try { if (!(await fs.stat(path.join(OUT_DIR, w.screenshot))).size) missingFiles.push(w.id); }
+    try { if (!(await fs.stat(path.join(ROOT, w.screenshot))).size) missingFiles.push(w.id); }
     catch { missingFiles.push(w.id); }
   }
   console.log(`thumbnail coverage: ${thumbs.length}/${widgets.length} (${((thumbs.length / Math.max(1, widgets.length)) * 100).toFixed(1)}%) · missing files: ${missingFiles.length}`);
@@ -1194,6 +1314,19 @@ async function check() {
   } else {
     console.log('no-command audit missing — run the sync');
     process.exitCode = 1;
+  }
+
+  const indexPath = path.join(OUT_DIR, 'index.json');
+  if (!(await exists(indexPath))) {
+    console.log('catalog/index.json missing — run the sync');
+    process.exitCode = 1;
+  } else {
+    const index = JSON.parse(await fs.readFile(indexPath, 'utf8'));
+    if (index.counts?.widgets !== widgets.length) {
+      console.log(`index count mismatch: index ${index.counts?.widgets} vs catalog ${widgets.length}`);
+      process.exitCode = 1;
+    }
+    console.log(`index: ${index.counts.widgets} widgets · ${index.counts.katikati} KatiKati · ${index.counts.hosted} hosted · ${index.categories.length} categories`);
   }
 
   const ids = new Set();

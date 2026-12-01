@@ -1,0 +1,39 @@
+name: Validate catalog
+
+on:
+  push:
+    paths:
+      - 'catalog/**'
+      - 'widgets/**'
+      - 'media/**'
+      - 'wallpapers/**'
+      - 'Scripts/validate-catalog.mjs'
+      - 'Scripts/sync-community-widgets.mjs'
+      - '.github/workflows/validate-catalog.yml'
+  pull_request:
+    paths:
+      - 'catalog/**'
+      - 'widgets/**'
+      - 'media/**'
+      - 'wallpapers/**'
+      - 'Scripts/validate-catalog.mjs'
+      - 'Scripts/sync-community-widgets.mjs'
+      - '.github/workflows/validate-catalog.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-catalog-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Validate hosted catalog
+        run: bun Scripts/validate-catalog.mjs --check
+      - name: Verify catalog and audit counts
+        run: bun Scripts/sync-community-widgets.mjs --check

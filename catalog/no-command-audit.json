@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-01T01:05:18.048Z",
+  "generatedAt": "2026-12-01T01:21:13.077Z",
   "sourceCommit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b",
-  "totalWidgets": 549,
-  "noCommand": 177,
+  "totalWidgets": 555,
+  "noCommand": 179,
   "verdicts": {
     "explicit-empty": 44,
     "no-command-key": 38,
     "function-command": 44,
-    "unreadable-source": 46,
+    "unreadable-source": 48,
     "unresolved-expression": 5
   },
   "entries": [
@@ -535,6 +535,21 @@
       "license": "MIT",
       "repoUrl": "https://github.com/jke48222/daily-tarot-widget",
       "downloadUrl": "https://raw.githubusercontent.com/jke48222/daily-tarot-widget/master/daily-tarot.widget.zip"
+    },
+    {
+      "id": "katikati-desktop-to-do",
+      "name": "Desktop To-Do",
+      "entry": "index.jsx",
+      "entryType": "jsx",
+      "commandKind": "none",
+      "verdict": "unreadable-source",
+      "filesScanned": 0,
+      "evidence": [],
+      "refresh": "60 s",
+      "anchor": "top-right",
+      "license": "GPL-3.0",
+      "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/desktop-to-do",
+      "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/desktop-to-do/index.jsx"
     },
     {
       "id": "diel",
@@ -1748,6 +1763,21 @@
       "license": "No license specified",
       "repoUrl": "https://github.com/t4k3r0/qotd.widget",
       "downloadUrl": "https://raw.githubusercontent.com/T4K3R0/qotd.widget/master/qotd.widget.zip"
+    },
+    {
+      "id": "katikati-quick-capture",
+      "name": "Quick Capture",
+      "entry": "index.jsx",
+      "entryType": "jsx",
+      "commandKind": "none",
+      "verdict": "unreadable-source",
+      "filesScanned": 0,
+      "evidence": [],
+      "refresh": "60 s",
+      "anchor": "bottom-left",
+      "license": "GPL-3.0",
+      "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/quick-capture",
+      "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/quick-capture/index.jsx"
     },
     {
       "id": "ubersicht-quote-of-the-day",
