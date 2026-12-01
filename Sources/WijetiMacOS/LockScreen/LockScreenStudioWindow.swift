@@ -478,11 +478,15 @@ private struct LockScreenPreviewCanvas: View {
     var body: some View {
         GeometryReader { geometry in
             // A real-size lock screen, scaled into the space available: card widths, the clock
-            // and the cards' positions are then all in the proportions the user will see.
-            let fit = min(geometry.size.width / display.width,
-                          geometry.size.height / display.height)
-            let scale = fit * zoom
-            let size = CGSize(width: display.width * scale, height: display.height * scale)
+            // and the cards' positions are then all in the proportions the user will see. The
+            // maths lives in core so its proportions can be asserted at every zoom.
+            let preview = LockScreenPreviewGeometry(
+                display: display,
+                canvas: geometry.size,
+                zoom: zoom
+            )
+            let scale = preview.scale
+            let size = preview.screenSize
             ScrollView([.horizontal, .vertical]) {
                 screen(scale: scale)
                     .frame(width: size.width, height: size.height)
