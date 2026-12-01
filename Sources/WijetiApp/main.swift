@@ -27,6 +27,9 @@ struct Options {
     var lockScreenPreview = false
     /// `--show-dynamic-studio`: open the library on Desktop → Dynamic Creator, for UI review.
     var showDynamicStudio = false
+    /// `--show-lock-studio`: open the lock screen studio, for captures and for trying the design
+    /// without walking through Settings first.
+    var showLockStudio = false
     /// `--dynamic-studio-samples`: with the studio flag, seed four temporary gradient frames.
     var dynamicStudioSamples = false
     /// `--dynamic-live-test`: seed samples and apply them live for a runtime check.
@@ -100,6 +103,8 @@ struct Options {
                 takeOver = true
             case "--lock-screen-preview":
                 lockScreenPreview = true
+            case "--show-lock-studio":
+                showLockStudio = true
             case "--show-dynamic-studio":
                 showDynamicStudio = true
             case "--dynamic-studio-samples":
@@ -312,6 +317,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // First-launch onboarding, before anything else. It is the intro surface, so it
         // should be the first thing the user sees, and it clears itself on dismiss.
         onboarding.show()
+
+        if options.showLockStudio {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.host.lockScreenStudio.show()
+            }
+        }
 
         if options.showDynamicStudio {
             let seedSamples = options.dynamicStudioSamples

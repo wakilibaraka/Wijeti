@@ -31,6 +31,9 @@ public final class HostApp {
     public let wallpaper: WallpaperEngine
     /// The lock-screen card stack. Off unless `LockScreen.json` says otherwise.
     public let lockScreen: LockScreenController
+    /// The studio that designs those cards and where they sit. Built on first open, never at
+    /// launch: it reads the bridge and polls it while it is up, and most runs never show it.
+    public lazy var lockScreenStudio = LockScreenStudioWindowController(host: self)
     /// Live video wallpapers. Its own settings file and its own desktop windows; enabling it
     /// turns the still-picture engine off, and vice versa.
     let videoWallpaper: VideoWallpaperController

@@ -1,0 +1,323 @@
+import SwiftUI
+import WijetiCore
+
+/// Where the stack's centre actually lands.
+///
+/// The saved anchor is limited to a band, but the stack's own size is not known until it is laid
+/// out and changes with the cards, the scale and the display. Clamping at draw time is what keeps a
+/// wide stack fully on the screen instead of half past its edge.
+enum LockScreenPlacement {
+    static let margin: CGFloat = 16
+
+    static func centre(for layout: LockScreenLayout, stack: CGSize, canvas: CGSize) -> CGPoint {
+        let halfWidth = stack.width * layout.scale / 2
+        let halfHeight = stack.height * layout.scale / 2
+        // A stack wider or taller than the canvas cannot be clamped inside it; centring is the
+        // only placement that is not obviously broken.
+        let fitsHorizontally = halfWidth * 2 + margin * 2 <= canvas.width
+        let fitsVertically = halfHeight * 2 + margin * 2 <= canvas.height
+        let x = fitsHorizontally
+            ? min(max(canvas.width * layout.anchorX, halfWidth + margin), canvas.width - halfWidth - margin)
+            : canvas.width / 2
+        let y = fitsVertically
+            ? min(max(canvas.height * layout.anchorY, halfHeight + margin), canvas.height - halfHeight - margin)
+            : canvas.height / 2
+        return CGPoint(x: x, y: y)
+    }
+}
+
+/// The card stack, placed at the layout's anchor on a screen-sized canvas.
+///
+/// The same view draws the real lock surface and the studio's preview, so the preview is the thing
+/// itself rather than a look-alike that can drift from it. The optional drag callbacks let the
+/// studio move the stack through this same placement path.
+struct LockScreenSurfaceView: View {
+    let snapshot: LockScreenSnapshot
+    let widgets: [LockScreenWidget]
+    let layout: LockScreenLayout
+    var onDragChanged: ((CGSize) -> Void)? = nil
+    var onDragEnded: (() -> Void)? = nil
+
+    @State private var stackSize: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { geometry in
+            LockScreenCardStack(snapshot: snapshot, widgets: widgets, layout: layout)
+                .background(
+                    GeometryReader { stack in
+                        Color.clear.preference(key: StackSizeKey.self, value: stack.size)
+                    }
+                )
+                .scaleEffect(layout.scale)
+                .position(LockScreenPlacement.centre(for: layout, stack: stackSize, canvas: geometry.size))
+                .contentShape(Rectangle())
+                .gesture(dragGesture, including: onDragChanged == nil ? .subviews : .all)
+                .onPreferenceChange(StackSizeKey.self) { stackSize = $0 }
+        }
+        .ignoresSafeArea()
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { value in onDragChanged?(value.translation) }
+            .onEnded { _ in onDragEnded?() }
+    }
+}
+
+/// Cards left to right, wrapping onto centred rows when the width runs out.
+///
+/// A plain `HStack` is fine while three cards fit; with six the row is 1,400 pt wide and the
+/// outer cards leave the screen. Wrapping keeps every card visible at any count, and the row
+/// cap stops four cards from becoming an unreadable strip on a wide display.
+struct CardFlowLayout: Layout {
+    var spacing: CGFloat
+    var maximumWidth: CGFloat = 780
+
+    private struct Line {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func lines(_ subviews: Subviews, limit: CGFloat) -> [Line] {
+        var lines: [Line] = []
+        var current = Line()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if needed > limit, !current.indices.isEmpty {
+                lines.append(current)
+                current = Line()
+                current.indices = [index]
+                current.width = size.width
+                current.height = size.height
+            } else {
+                current.indices.append(index)
+                current.width = needed
+                current.height = max(current.height, size.height)
+            }
+        }
+        if !current.indices.isEmpty { lines.append(current) }
+        return lines
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let limit = min(proposal.width ?? maximumWidth, maximumWidth)
+        let lines = lines(subviews, limit: limit)
+        let width = lines.map(\.width).max() ?? 0
+        let height = lines.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, lines.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        let limit = min(proposal.width ?? bounds.width, maximumWidth)
+        let lines = lines(subviews, limit: limit)
+        var y = bounds.minY
+        for line in lines {
+            var x = bounds.minX + max(0, (bounds.width - line.width) / 2)
+            for index in line.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + max(0, (line.height - size.height) / 2)),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(size)
+                )
+                x += size.width + spacing
+            }
+            y += line.height + spacing
+        }
+    }
+}
+
+private struct StackSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        value = nextValue()
+    }
+}
+
+/// Cards only: no clock, no full-screen dim. This composites over the real lock UI, so anything
+/// else would cover what the user needs to read or type.
+struct LockScreenCardStack: View {
+    let snapshot: LockScreenSnapshot
+    let widgets: [LockScreenWidget]
+    let layout: LockScreenLayout
+
+    private func shows(_ widget: LockScreenWidget) -> Bool { widgets.contains(widget) }
+
+    var body: some View {
+        if layout.stacksVertically {
+            VStack(spacing: layout.spacing) {
+                glanceCapsules
+                cards
+            }
+            .foregroundStyle(.white)
+        } else {
+            VStack(spacing: layout.spacing) {
+                glanceCapsules
+                // Wraps instead of running off the edge: six cards are more than one row of a
+                // 1710 pt screen, and the studio's canvas is narrower still.
+                CardFlowLayout(spacing: layout.spacing) { cards }
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    // MARK: - Cards
+
+    @ViewBuilder
+    private var cards: some View {
+        if shows(.calendar) { calendarCard }
+        if shows(.weather),
+           let weather = snapshot.weather,
+           let temperature = weather.temperatureCelsius {
+            card {
+                VStack(alignment: .leading, spacing: 4) {
+                    header("WEATHER")
+                    Text("\(Int(temperature.rounded()))°")
+                        .font(.system(size: 34, weight: .light))
+                    if let place = weather.place {
+                        Text(place)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        if shows(.music),
+           let playing = snapshot.nowPlaying,
+           let title = playing.title {
+            card {
+                VStack(alignment: .leading, spacing: 3) {
+                    header("NOW PLAYING")
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(2)
+                    if let artist = playing.artist {
+                        Text(artist)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        if shows(.nextEvent), let next = snapshot.nextEvent {
+            card {
+                VStack(alignment: .leading, spacing: 3) {
+                    header("NEXT")
+                    Text(next.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(2)
+                    if let countdown = next.countdownLabel {
+                        Text(countdown)
+                            .font(.system(size: 26, weight: .light))
+                            .monospacedDigit()
+                    }
+                }
+            }
+        }
+        if shows(.battery), let battery = snapshot.battery {
+            card {
+                VStack(alignment: .leading, spacing: 3) {
+                    header("BATTERY")
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(battery.percent)%")
+                            .font(.system(size: 28, weight: .light))
+                            .monospacedDigit()
+                        Image(systemName: battery.isCharging ? "bolt.fill" : batterySymbol(battery.percent))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(battery.isCharging ? .green : .white.opacity(0.75))
+                    }
+                    Text(battery.isCharging ? "Charging" : "On battery")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+        }
+    }
+
+    private var calendarCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 5) {
+                header(snapshot.date)
+                if snapshot.rows.isEmpty {
+                    Text("No events")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.7))
+                } else {
+                    ForEach(snapshot.rows) { row in
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(row.colorRGB.count >= 3
+                                      ? Color(red: row.colorRGB[0], green: row.colorRGB[1], blue: row.colorRGB[2])
+                                      : .white.opacity(0.5))
+                                .frame(width: 6, height: 6)
+                            Text(row.title)
+                                .font(.system(size: 13, weight: .medium))
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            if let countdown = row.countdownLabel {
+                                Text(countdown)
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.65))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Pieces
+
+    /// The system draws the lock clock and nothing else here, so the capsules carry their own
+    /// material: a translucent white fill disappears on a bright wallpaper.
+    @ViewBuilder
+    private var glanceCapsules: some View {
+        if shows(.glances), !snapshot.glances.isEmpty {
+            HStack(spacing: 10) {
+                ForEach(snapshot.glances) { glance in
+                    Label(glance.text, systemImage: glance.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.white.opacity(0.6))
+            .lineLimit(1)
+    }
+
+    private func batterySymbol(_ percent: Int) -> String {
+        switch percent {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
+        }
+    }
+
+    /// Capped rather than sized to fill: the calendar rows carry a `Spacer` before their countdown,
+    /// so without a ceiling one card would take the whole width and push the others to the edges.
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(12)
+            .frame(minWidth: 170, maxWidth: 250, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+            )
+    }
+}

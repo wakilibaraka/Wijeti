@@ -139,6 +139,11 @@ final class DesktopPictureModel: ObservableObject {
         refresh()
     }
 
+    /// The studio, where the cards and their placement are designed against a live preview.
+    func openLockScreenStudio() {
+        host.lockScreenStudio.show()
+    }
+
     func refresh() {
         let settings = host.wallpaper.settings
         mode = settings.mode
@@ -782,7 +787,7 @@ struct DesktopPicturePane: View {
     private var lockScreenCard: some View {
         PaneCard(
             title: "Lock screen",
-            note: "macOS has no third-party lock-screen widget API, so these cards are drawn over the lock UI by a panel the system will show while locked. They sit in the middle of the screen, clear of the clock and the password field, and stay hidden during Fast User Switching and before login."
+            note: "macOS has no third-party lock-screen widget API, so these cards are drawn over the lock UI by a panel the system will show while locked. They sit wherever you place them in the studio, within limits that keep them clear of the clock and the password field, and stay hidden during Fast User Switching and before login."
         ) {
             Toggle("Show the lock-screen cards", isOn: Binding(
                 get: { model.lockScreenEnabled },
@@ -815,6 +820,16 @@ struct DesktopPicturePane: View {
                 }
             }
             .padding(.top, 4)
+
+            HStack(spacing: 8) {
+                Button("Design…") { model.openLockScreenStudio() }
+                    .disabled(!model.lockScreenEnabled)
+                    .help("Choose cards, place them on a live preview, and apply a preset.")
+                Text("Cards, placement and size.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 2)
         }
     }
 
