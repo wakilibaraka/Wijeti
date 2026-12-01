@@ -18,10 +18,10 @@ public enum PermissionStatus: Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .granted: return "Granted"
-        case .notDetermined: return "Not Determined"
-        case .denied: return "Denied"
-        case .unknown: return "Check in Settings"
+        case .granted: return WijetiL10n.localized(.permissionsGranted)
+        case .notDetermined: return WijetiL10n.localized(.permissionsNotDeterminedStatus)
+        case .denied: return WijetiL10n.localized(.permissionsDeniedStatus)
+        case .unknown: return WijetiL10n.localized(.permissionsUnknownStatus)
         }
     }
 }
@@ -276,11 +276,11 @@ public final class PermissionProbe: NSObject, ObservableObject, CLLocationManage
     }
 
     /// The button label for a row.
-    public func actionTitle(for spec: PermissionSpec) -> String {
+        public func actionTitle(for spec: PermissionSpec) -> String {
         switch status(for: spec) {
-        case .notDetermined: return "Allow"
-        case .unknown where spec.automationTarget != nil: return "Allow"
-        default: return "Open Settings"
+        case .notDetermined: return WijetiL10n.localized(.permissionsAllow)
+        case .unknown where spec.automationTarget != nil: return WijetiL10n.localized(.permissionsAllow)
+        default: return WijetiL10n.localized(.permissionsPrompt)
         }
     }
 

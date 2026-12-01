@@ -27,6 +27,8 @@ struct WidgetLibraryView: View {
 
     @AppStorage("library.viewMode") private var viewMode = "grid"
     @AppStorage("library.sidebarCollapsed") private var sidebarCollapsed = false
+
+    private let l10n = WijetiLocalizedStrings.Key.self
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// The window's content width, used to decide whether the gallery and the preview can share
     /// the row or whether one has to take over the content area.
@@ -64,7 +66,7 @@ struct WidgetLibraryView: View {
             .background(AppColor.windowSurface)
         }
         .navigationSplitViewStyle(.balanced)
-        .searchable(text: $model.search, placement: .toolbar, prompt: "Search widgets")
+        .searchable(text: $model.search, placement: .toolbar, prompt: WijetiL10n.localized(.widgetLibrarySearchPlaceholder))
         .background(widthReader)
         .onChange(of: contentWidth) { _, _ in updateLayoutForWidth() }
         .toolbar {
@@ -74,18 +76,18 @@ struct WidgetLibraryView: View {
                 } label: {
                     Image(systemName: "sidebar.left")
                 }
-                .help(columnVisibility == .detailOnly ? "Show categories" : "Hide categories")
-                .accessibilityLabel(columnVisibility == .detailOnly ? "Show categories" : "Hide categories")
+                .help(columnVisibility == .detailOnly ? WijetiL10n.localized(.widgetLibraryShowHidden) : WijetiL10n.localized(.widgetLibraryHideCategories))
+                .accessibilityLabel(columnVisibility == .detailOnly ? WijetiL10n.localized(.widgetLibraryShowHidden) : WijetiL10n.localized(.widgetLibraryHideCategories))
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Picker("Widget layout", selection: $viewMode) {
+                Picker(WijetiL10n.localized(.widgetLayoutPickerTitle), selection: $viewMode) {
                     Image(systemName: "square.grid.2x2").tag("grid")
                     Image(systemName: "list.bullet").tag("list")
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 76)
-                .help("Switch between grid and list")
+                                    .help(WijetiL10n.localized(.widgetLayoutHelp))
 
                 Button {
                     model.toggleLayoutEditing()
@@ -95,58 +97,58 @@ struct WidgetLibraryView: View {
                 .help("Edit Desktop Layout (⌘E): drag, resize, snap and lock widgets on the desktop")
 
                 if model.selectMode {
-                    Button("Done") { model.exitSelectMode() }
+                    Button(WijetiL10n.localized(.genericDone)) { model.exitSelectMode() }
                         .keyboardShortcut(.escape, modifiers: [])
                 } else {
-                    Button("Select") {
+                    Button(WijetiL10n.localized(.widgetLibrarySelectButton)) {
                         model.selectedPreset = nil
                         model.selectedCustomFolder = nil
                         model.selectMode = true
                     }
-                    .help("Select several widgets to manage them together")
+                    .help(WijetiL10n.localized(.widgetSelectHelp))
                 }
 
                 Button {
                     model.chooseFilesToImport()
                 } label: {
-                    Label("Import Widget", systemImage: "plus")
+                    Label(WijetiL10n.localized(.widgetLibraryImportButton), systemImage: "plus")
                 }
-                .help("Add your own widgets: .zip, folders, .jsx, .js, .coffee or .html files")
+                .help(WijetiL10n.localized(.widgetImportHelp))
 
                 Menu {
                     if columnVisibility == .detailOnly {
-                        Button("All Widgets") { model.selectedCategory = nil; model.showRecentFirst = false }
-                        Button("Installed") { model.selectedCategory = nil; model.showRecentFirst = true }
+                        Button(WijetiL10n.localized(.widgetLibraryAllWidgets)) { model.selectedCategory = nil; model.showRecentFirst = false }
+                        Button(WijetiL10n.localized(.widgetLibraryInstalled)) { model.selectedCategory = nil; model.showRecentFirst = true }
                         Divider()
                         ForEach(model.categories, id: \.self) { category in
                             Button(category) { model.selectedCategory = category; model.showRecentFirst = false }
                         }
                         Divider()
                     }
-                    Button("Wallpaper") {
+                    Button(WijetiL10n.localized(.widgetLibraryWallpaperCategory)) {
                         model.selectedCategory = nil
                         model.showRecentFirst = false
                         showingWallpaper = true
                         model.showDynamicCreator = false
                     }
-                    Button("Dynamic Creator") {
+                    Button(WijetiL10n.localized(.widgetLibraryDynamicCreatorCategory)) {
                         model.selectedCategory = nil
                         model.showRecentFirst = false
                         showingWallpaper = false
                         model.showDynamicCreator = true
                     }
-                    Button("Select All") { selectAll(items) }
+                    Button(WijetiL10n.localized(.widgetLibrarySelectAll)) { selectAll(items) }
                         .keyboardShortcut("a", modifiers: .command)
                     Divider()
-                    Button("Show All Widgets") { model.enableAllVisibleNow() }
+                    Button(WijetiL10n.localized(.widgetLibraryShowAllWidgets)) { model.enableAllVisibleNow() }
                         .disabled(model.installed.isEmpty)
-                    Button("Hide All Widgets") { model.disableAllNow() }
+                    Button(WijetiL10n.localized(.widgetLibraryHideAllWidgets)) { model.disableAllNow() }
                         .disabled(model.installed.isEmpty)
                 } label: {
                     Image(systemName: "ellipsis")
                 }
-                .help("More widget actions")
-                .accessibilityLabel("More widget actions")
+                                 .help(WijetiL10n.localized(.widgetMoreActionsHelp))
+                .accessibilityLabel(WijetiL10n.localized(.widgetMoreActionsHelp))
             }
         }
         .onAppear {
@@ -176,7 +178,7 @@ struct WidgetLibraryView: View {
         }
         .alert(model.popupTitle, isPresented: $model.showPopup) {
             Button(model.popupActionLabel) { model.popupAction?() }
-            Button("Cancel", role: .cancel) {}
+                                Button(WijetiL10n.localized(.settingsCancel), role: .cancel) {}
         } message: {
             Text(model.popupMessage)
         }
@@ -286,12 +288,12 @@ struct WidgetLibraryView: View {
 
     private var sidebar: some View {
         List(selection: source) {
-            Section("Library") {
-                Label("All Widgets", systemImage: "square.grid.2x2")
+            Section(WijetiL10n.localized(.widgetSectionLibrary)) {
+                Label(WijetiL10n.localized(.widgetLibraryAllWidgetsSidebar), systemImage: "square.grid.2x2")
                     .tag(Source.all)
                 Label {
                     HStack {
-                        Text("Installed")
+                        Text(WijetiL10n.localized(.widgetLibraryInstalledSidebar))
                         Spacer()
                         Text("\(model.installed.count)")
                             .font(.caption.monospacedDigit())
@@ -302,15 +304,17 @@ struct WidgetLibraryView: View {
                 }
                 .tag(Source.installed)
             }
-            Section("Desktop") {
-                Label("Wallpaper", systemImage: "photo.on.rectangle.angled")
+            Section(WijetiL10n.localized(.widgetSectionDesktop)) {
+                Label(WijetiL10n.localized(.widgetLibraryWallpaperSection),
+                      systemImage: "photo.on.rectangle.angled")
                     .tag(Source.wallpaper)
-                    .help("Choose the picture pack behind your widgets")
-                Label("Dynamic Creator", systemImage: "sun.horizon")
+                    .help(WijetiL10n.localized(.widgetWallpaperHelp))
+                Label(WijetiL10n.localized(.widgetLibraryDynamicCreatorSection),
+                      systemImage: "sun.horizon")
                     .tag(Source.dynamicCreator)
-                    .help("Build Solar, Time and Appearance dynamic wallpapers and play them in Wijeti")
+                    .help(WijetiL10n.localized(.widgetDynamicCreatorHelp))
             }
-            Section("Browse by category") {
+            Section(WijetiL10n.localized(.widgetSectionBrowseCategory)) {
                 // Counts on every category: twelve rows with no indication of how many sit
                 // behind each name meant opening a category to find out it was empty.
                 ForEach(model.categories, id: \.self) { category in
@@ -326,7 +330,7 @@ struct WidgetLibraryView: View {
                         Image(systemName: Self.symbol(forCategory: category))
                     }
                     .tag(Source.category(category))
-                    .help("\(model.countForCategory(category)) widgets in \(category)")
+                    .help(WijetiL10n.localized(.widgetCategoryHelpWithCount))
                 }
             }
         }
@@ -424,8 +428,8 @@ struct WidgetLibraryView: View {
     }
 
     private var title: String {
-        if model.showRecentFirst { return "Installed" }
-        return model.selectedCategory ?? "All Widgets"
+        if model.showRecentFirst { return WijetiL10n.localized(.widgetLibraryRecentlyInstalledTitle) }
+        return model.selectedCategory ?? WijetiL10n.localized(.widgetLibraryAllWidgetsTitle)
     }
 
     /// A one-line report of an unreadable library, with the same three ways out as the empty
@@ -436,7 +440,7 @@ struct WidgetLibraryView: View {
                 .foregroundStyle(AppTone.warning.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text("The widget library folder is missing")
+                Text(WijetiL10n.localized(.widgetLibraryMissingFolder))
                     .font(.callout.weight(.medium))
                 Text(model.libraryDirectoryDisplayPath)
                     .font(.caption.monospaced())
@@ -446,12 +450,12 @@ struct WidgetLibraryView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            Button("Choose Folder…") { model.chooseLibraryDirectory() }
-                .help("Point Wijeti at the folder that holds Catalog.json")
-            Button("Restore") { model.restoreBundledLibrary() }
-                .help("Copy the widgets that ship with Wijeti into this folder")
-            Button("Copy Diagnostics") { model.copyLibraryDiagnostics() }
-                .help("Copy the paths and versions support needs")
+            Button(WijetiL10n.localized(.widgetLibraryChooseFolder)) { model.chooseLibraryDirectory() }
+                .help(WijetiL10n.localized(.widgetLibraryChooseFolderHelp))
+            Button(WijetiL10n.localized(.widgetRestoreBundledWidgets)) { model.restoreBundledLibrary() }
+                .help(WijetiL10n.localized(.widgetRestoreHelp))
+            Button(WijetiL10n.localized(.widgetCopyDiagnostics)) { model.copyLibraryDiagnostics() }
+                .help(WijetiL10n.localized(.widgetCopyDiagnosticsHelp))
         }
         .controlSize(.small)
         .padding(.horizontal, Self.gutter)
@@ -467,25 +471,25 @@ struct WidgetLibraryView: View {
                 Text(title)
                     .font(.title2.weight(.semibold))
                 Spacer(minLength: 8)
-                Text("\(items.count)")
+                                        Text("\(items.count)")
                     .font(.callout.monospacedDigit().weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background(Color.secondary.opacity(0.1), in: Capsule())
-                    .accessibilityLabel("\(items.count) widgets")
+                    .accessibilityLabel(WijetiL10n.localized(.widgetCountAccessibilityItems))
             }
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     if model.showRecentFirst {
-                        Label("Your widgets", systemImage: "checkmark.circle")
+                        Label(WijetiL10n.localized(.widgetLibraryYourWidgets), systemImage: "checkmark.circle")
                     } else if let category = model.selectedCategory {
                         Label(category, systemImage: Self.symbol(forCategory: category))
                     } else {
-                        Label("Explore the library", systemImage: "sparkles")
+                        Label(WijetiL10n.localized(.widgetLibraryExploreLibrary), systemImage: "sparkles")
                     }
-                    Text("·")
-                    Text(model.search.isEmpty ? "Select a widget to preview it" : "Results update as you type")
+                    Text(WijetiL10n.localized(.widgetDivider))
+                    Text(model.search.isEmpty ? WijetiL10n.localized(.widgetSelectToPreview) : WijetiL10n.localized(.widgetResultsUpdate))
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -494,7 +498,7 @@ struct WidgetLibraryView: View {
 
                 // Search found widgets; this narrows them by whether they are already on the
                 // desktop, which the sidebar's categories cannot express.
-                Picker("Show widgets", selection: $model.installFilter) {
+                Picker(WijetiL10n.localized(.widgetLibraryFilterPickerTitle), selection: $model.installFilter) {
                     ForEach(WidgetLibraryModel.LibraryFilter.allCases) { filter in
                         Text(filter.rawValue).tag(filter)
                     }
@@ -503,7 +507,7 @@ struct WidgetLibraryView: View {
                 .labelsHidden()
                 .controlSize(.small)
                 .frame(width: 250)
-                .help("Show all widgets, only those on the desktop, or only those free to add")
+                .help(WijetiL10n.localized(.widgetLibraryFilterHelp))
             }
         }
         .padding(.horizontal, Self.gutter)
@@ -569,20 +573,20 @@ struct WidgetLibraryView: View {
     @ViewBuilder
     private func statusView(_ item: LibraryItem) -> some View {
         if let widget = item.widget {
-            AppStatusBadge(
-                text: widget.visible ? "Installed" : "Hidden",
+                                AppStatusBadge(
+                text: widget.visible ? WijetiL10n.localized(.widgetLibraryInstalled) : WijetiL10n.localized(.widgetLibraryHidden),
                 tone: widget.visible ? .positive : .neutral,
                 symbol: widget.visible ? "checkmark.circle.fill" : "eye.slash"
             )
         } else if let preset = item.preset {
-            Button {
+                            Button {
                 model.doInstall(preset)
             } label: {
-                Label("Install", systemImage: "arrow.down.to.line")
+                Label(WijetiL10n.localized(.widgetLibraryInstallButton), systemImage: "arrow.down.to.line")
             }
             .controlSize(.small)
             .buttonStyle(.bordered)
-            .help("Install \(preset.title) on your desktop")
+            .help(WijetiL10n.localized(.widgetInstallHelpPreset))
         }
     }
 
@@ -591,16 +595,16 @@ struct WidgetLibraryView: View {
         if let widget = item.widget {
             installedMenu(widget)
         } else if let preset = item.preset {
-            Button("Add to Desktop") { model.doInstall(preset) }
+            Button(WijetiL10n.localized(.widgetLibraryAddToDesktop)) { model.doInstall(preset) }
         }
-        if let preset = item.preset {
+                    if let preset = item.preset {
             Divider()
-            Button("Preview") { model.select(preset) }
-            Button("Reveal Source") { model.revealSource(for: preset) }
-            Button("Edit Source") { model.openSource(for: preset) }
+            Button(WijetiL10n.localized(.widgetPreviewButton)) { model.select(preset) }
+            Button(WijetiL10n.localized(.widgetRevealSourceButton)) { model.revealSource(for: preset) }
+            Button(WijetiL10n.localized(.widgetEditSourceButton)) { model.openSource(for: preset) }
         }
         Divider()
-        Button(model.selection.contains(item.key) ? "Deselect" : "Select") {
+        Button(model.selection.contains(item.key) ? WijetiL10n.localized(.widgetDeselectButton) : WijetiL10n.localized(.widgetLibrarySelectButton)) {
             model.selectMode = true
             model.selectedPreset = nil
             model.selectedCustomFolder = nil
@@ -762,24 +766,22 @@ struct WidgetLibraryView: View {
     /// Shared right-click / ⋯ menu for anything installed.
     @ViewBuilder
     private func installedMenu(_ widget: WidgetLibraryModel.Installed) -> some View {
-        Button(widget.visible ? "Hide from Desktop" : "Show on Desktop") {
+        Button(widget.visible ? WijetiL10n.localized(.widgetHideFromDesktop) : WijetiL10n.localized(.widgetShowOnDesktop)) {
             model.setVisible(!widget.visible, for: widget.id)
         }
-        Toggle("Behind Other Apps", isOn: Binding(
+        Toggle(WijetiL10n.localized(.widgetBehindOtherAppsToggle), isOn: Binding(
             get: { widget.inBackground }, set: { model.setInBackground($0, for: widget.id) }
         ))
-        Toggle("On Every Screen", isOn: Binding(
+        Toggle(WijetiL10n.localized(.widgetOnEveryScreenToggle), isOn: Binding(
             get: { widget.onAllScreens }, set: { model.setOnAllScreens($0, for: widget.id) }
         ))
         Divider()
         if widget.isCustom {
-            Button("Rename or Change Category…") { model.beginCustomize(widget) }
+            Button(WijetiL10n.localized(.widgetSettingsButton)) { model.beginCustomize(widget) }
         }
-        Button("Reveal in Finder") { model.revealOnDisk(widget) }
+        Button(WijetiL10n.localized(.widgetRevealInFinderButton)) { model.revealOnDisk(widget) }
         Divider()
-        // Named in full: the old menu item was a bare "Remove…" in a list of switches, and a
-        // red bin beside the status badge said even less.
-        Button("Remove \(widget.title) from Desktop…", role: .destructive) { model.confirmRemove(widget) }
+        Button(WijetiL10n.localized(.widgetRemoveFromDesktopButton), role: .destructive) { model.confirmRemove(widget) }
     }
 
     // MARK: Empty state
@@ -790,19 +792,20 @@ struct WidgetLibraryView: View {
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.tertiary)
             if model.showRecentFirst && model.search.isEmpty {
-                Text("No widgets installed yet").font(.headline)
-                Text("Add one from All Widgets, or add your own.")
+                Text(WijetiL10n.localized(.widgetEmptyNoWidgets))
+                    .font(.headline)
+                Text(WijetiL10n.localized(.widgetEmptyAddFromCatalog))
                     .font(.callout).foregroundStyle(.secondary)
-                Button("Add Widget") { model.chooseFilesToImport() }
+                Button(WijetiL10n.localized(.widgetLibraryAddButton)) { model.chooseFilesToImport() }
                     .buttonStyle(.borderedProminent)
             } else if !model.search.isEmpty {
-                Text("No widgets match “\(model.search)”").font(.headline)
-                Button("Clear Search") { model.search = "" }
+                Text(WijetiL10n.localized(.widgetNoResultsForSearchPlain))
+                    .font(.headline)
+                Button(WijetiL10n.localized(.widgetClearSearch)) { model.search = "" }
             } else if let problem = model.catalogProblem {
-                // Was a dead end: a raw path and "Reveal Library Folder", which reveals a folder
-                // that is not there. Now: what is wrong, where it looked, and three ways out.
                 VStack(spacing: 10) {
-                    Text("Wijeti can’t find the widget library").font(.headline)
+                    Text(WijetiL10n.localized(.widgetLibraryMissingFolder))
+                        .font(.headline)
                     Text(problem)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -816,20 +819,20 @@ struct WidgetLibraryView: View {
                         .padding(.vertical, 6)
                         .background(AppColor.chipFill, in: RoundedRectangle(cornerRadius: 6))
                     HStack(spacing: 8) {
-                        Button("Choose Folder…") { model.chooseLibraryDirectory() }
+                        Button(WijetiL10n.localized(.widgetLibraryChooseFolder)) { model.chooseLibraryDirectory() }
                             .buttonStyle(.borderedProminent)
-                            .help("Point Wijeti at the folder that holds Catalog.json")
-                        Button("Restore Bundled Widgets") { model.restoreBundledLibrary() }
+                            .help(WijetiL10n.localized(.widgetLibraryChooseFolderHelp))
+                        Button(WijetiL10n.localized(.widgetRestoreBundledWidgets)) { model.restoreBundledLibrary() }
                             .buttonStyle(.bordered)
-                            .help("Copy the widgets that ship with Wijeti into this folder")
-                        Button("Copy Diagnostics") { model.copyLibraryDiagnostics() }
+                            .help(WijetiL10n.localized(.widgetRestoreHelp))
+                        Button(WijetiL10n.localized(.widgetCopyDiagnostics)) { model.copyLibraryDiagnostics() }
                             .buttonStyle(.bordered)
-                            .help("Copy the paths and versions support needs")
-                        Button("Reveal") { model.revealLibraryDirectory() }
+                            .help(WijetiL10n.localized(.widgetCopyDiagnosticsHelp))
+                        Button(WijetiL10n.localized(.widgetLibraryRevealButton)) { model.revealLibraryDirectory() }
                             .buttonStyle(.link)
                     }
                     .controlSize(.small)
-                    Text("Restoring only adds what is missing. Widgets already on your desktop keep running.")
+                    Text(WijetiL10n.localized(.widgetLibraryRestoreCaption))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -838,8 +841,9 @@ struct WidgetLibraryView: View {
                 .padding(.horizontal, 24)
                 .frame(maxWidth: 640)
             } else {
-                Text("Nothing here yet").font(.headline)
-                Text("Drop a folder or .zip here, or press Add Widget.")
+                Text(WijetiL10n.localized(.widgetLibraryEmptyNoWidgets))
+                    .font(.headline)
+                Text(WijetiL10n.localized(.widgetLibraryEmptyHint))
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -972,7 +976,7 @@ struct WidgetLibraryView: View {
                 onReset: { model.resetGeometry(for: widget.id) }
             )
             HStack(spacing: 8) {
-                Button("Rename or Change Category…") { model.beginCustomize(widget) }
+                Button(WijetiL10n.localized(.widgetSettingsButton)) { model.beginCustomize(widget) }
                 Button("Reveal") { model.revealOnDisk(widget) }
                 Spacer()
                 Button("Remove from Desktop…", role: .destructive) { model.confirmRemove(widget) }
@@ -1152,14 +1156,14 @@ struct WidgetLibraryView: View {
                 Text("Installed. Settings appear once the widget server picks it up.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
-                Button("Add to Desktop") { model.doInstall(preset) }
+                Button(WijetiL10n.localized(.widgetLibraryAddToDesktop)) { model.doInstall(preset) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
             }
 
             HStack(spacing: 8) {
                 Button("Reveal") { model.revealSource(for: preset) }
-                Button("Edit Source") { model.openSource(for: preset) }
+                Button(WijetiL10n.localized(.widgetLibraryEditSource)) { model.openSource(for: preset) }
                 Spacer()
                 if model.isInstalled(preset) {
                     Button("Remove from Desktop…", role: .destructive) { model.confirmRemoveInstalled(preset) }

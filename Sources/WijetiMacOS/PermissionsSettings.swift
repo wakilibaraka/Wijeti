@@ -20,7 +20,11 @@ public final class DataSourceSettings: ObservableObject {
     public enum Units: String, CaseIterable, Identifiable {
         case metric, imperial
         public var id: String { rawValue }
-        public var title: String { self == .metric ? "Celsius, km/h" : "Fahrenheit, mph" }
+        public var title: String {
+            self == .metric
+                ? WijetiL10n.localized(.settingsCelsiusFahrenheit)
+                : WijetiL10n.localized(.settingsFahrenheitMph)
+        }
     }
 
     @Published public var openMeteoLatitude: String {
@@ -142,20 +146,18 @@ struct PermissionsView: View {
                 // No second "Permissions" heading here: the pane heading above already names the
                 // pane, so this row is the explanation plus its one action.
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("Widgets are scripts, so they can ask for almost any access. Grant only what the "
-                         + "widgets you use need. macOS prompts once per app; some permissions can only be "
-                         + "switched on by hand in System Settings.")
+                    Text(WijetiL10n.localized(.permissionsDescription))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("Refresh") { probe.refresh() }
+                    Button(WijetiL10n.localized(.permissionsRefresh)) { probe.refresh() }
                         .controlSize(.small)
                 }
 
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search permissions", text: $query)
+                    TextField(WijetiL10n.localized(.permissionsSearchPlaceholder), text: $query)
                         .textFieldStyle(.plain)
                 }
                 .padding(7)
@@ -184,11 +186,9 @@ struct PermissionsView: View {
 
                 Divider()
 
-                Text("Data sources")
-                    .font(.headline)
+                Text(WijetiL10n.localized(.permissionsDataSources)).font(.headline)
 
-                Text("Widgets that call a web API read these from Wijeti's shared settings. "
-                     + "Nothing is sent anywhere except the service a widget names.")
+                Text(WijetiL10n.localized(.permissionsDataSourcesDescription))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -235,32 +235,31 @@ struct PermissionsView: View {
     private var openMeteoSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Open-Meteo", systemImage: "cloud.sun")
+                Label(WijetiL10n.localized(.dataSourceOpenMeteo), systemImage: "cloud.sun")
                     .font(.callout.weight(.medium))
                 Spacer()
-                Text("No key needed")
+                Text(WijetiL10n.localized(.dataSourceNoKeyNeededCap))
                     .font(.caption2)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.green.opacity(0.18)))
             }
-            Text("Open-Meteo is free and keyless, so weather widgets work immediately. "
-                 + "Set a location, or leave it blank to let the service guess from your network.")
+            Text(WijetiL10n.localized(.dataSourceOpenMeteoDescription))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
-                TextField("Latitude", text: $sources.openMeteoLatitude)
+                TextField(WijetiL10n.localized(.permissionsLatitude), text: $sources.openMeteoLatitude)
                     .textFieldStyle(.roundedBorder)
-                TextField("Longitude", text: $sources.openMeteoLongitude)
+                TextField(WijetiL10n.localized(.permissionsLongitude), text: $sources.openMeteoLongitude)
                     .textFieldStyle(.roundedBorder)
-                Button("Use My Location") {
+                Button(WijetiL10n.localized(.permissionsUseMyLocation)) {
                     Task {
                         let ok = await sources.useCurrentLocation()
                         sources.lastAction = ok
-                            ? "Location set to \(sources.openMeteoLatitude), \(sources.openMeteoLongitude)."
-                            : "Location unavailable — allow Location access, or type coordinates."
+                            ? WijetiL10n.localized(.permissionsLocationSetTo)
+                            : WijetiL10n.localized(.permissionsLocationUnavailable)
                     }
                 }
             }
@@ -274,7 +273,7 @@ struct PermissionsView: View {
 
     private var unitsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Units").font(.callout.weight(.medium))
+            Text(WijetiL10n.localized(.permissionsUnits)).font(.callout.weight(.medium))
             Picker("Units", selection: $sources.units) {
                 ForEach(DataSourceSettings.Units.allCases) { unit in
                     Text(unit.title).tag(unit)
