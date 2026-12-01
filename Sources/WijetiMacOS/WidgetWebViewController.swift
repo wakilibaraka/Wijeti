@@ -91,7 +91,8 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
               let data = try? JSONSerialization.data(withJSONObject: geometries.mapValues { geometry in
                   ["x": geometry.x, "y": geometry.y, "width": geometry.width,
                    "height": geometry.height, "scale": geometry.contentScale,
-                   "z": geometry.zIndex]
+                   "z": geometry.zIndex,
+                   "level": geometry.windowLevel.stackingPriority]
               }),
               let json = String(data: data, encoding: .utf8)
         else { return }
@@ -107,7 +108,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
           s.setProperty('width', v.width + 'px','important');
           s.setProperty('height', v.height + 'px','important');
           s.setProperty('overflow','hidden','important');
-          s.setProperty('z-index', String(1000 + v.z),'important');
+          s.setProperty('z-index', String(1000 + (v.level || 0) * 1000 + (v.z || 0)),'important');
           s.setProperty('--wijeti-width', v.width + 'px');
           s.setProperty('--wijeti-height', v.height + 'px');
         } window.dispatchEvent(new Event('resize')); })(\(json));
