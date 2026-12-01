@@ -45,6 +45,13 @@ while IFS= read -r RPATH; do
 done < <(otool -l "$APP/Contents/MacOS/WijetiApp" | awk '/LC_RPATH/{f=1} f&&/path /{print $2; f=0}')
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/WijetiApp"
 
+# The lock card's music fallback: MediaRemoteAdapter, run one-shot by /usr/bin/perl when no app
+# is publishing Now Playing to the bridge. Not linked — only executed — so it lives beside the
+# framework rather than being loaded by the executable.
+ditto "$ROOT/Resources/MediaRemoteAdapter/MediaRemoteAdapter.framework" \
+      "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
+cp "$ROOT/Resources/MediaRemoteAdapter/mediaremote-adapter.pl" "$APP/Contents/Resources/mediaremote-adapter.pl"
+
 # The widget server: localnode, server.js, the bundled node binaries and public/.
 cp -R "$ROOT/server/release" "$APP/Contents/Resources/release"
 
@@ -124,6 +131,11 @@ for PIECE in "$SPARKLE/XPCServices/Installer.xpc" "$SPARKLE/XPCServices/Download
              "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework"; do
   [ -e "$PIECE" ] && codesign --force --sign "$IDENTITY" --options runtime --timestamp=none "$PIECE"
 done
+# The adapter framework is loaded by perl with library validation off in the script itself; it
+# still has to be signed, or the hardened-runtime app bundle fails verification.
+[ -d "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" ] && \
+  codesign --force --sign "$IDENTITY" --options runtime --timestamp=none \
+    "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
 while IFS= read -r NESTED; do
   codesign --force --sign "$IDENTITY" --options runtime --timestamp=none "$NESTED"
 done < <(find "$APP/Contents/Resources/release" -type f \( -name '*.node' -o -name '*.dylib' \))

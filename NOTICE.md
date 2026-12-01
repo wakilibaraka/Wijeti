@@ -9,6 +9,7 @@ repository (`server/` is the unmodified engine source).
 | [Übersicht](https://github.com/felixhageloh/Uebersicht) widget engine (`server/`) by Felix Hageloh | Widget runtime, run as a separate process | GPL-3.0 (see `server/package.json`) |
 | [Node.js](https://nodejs.org) (`node-arm64` / `node-x64`) | Runs the widget engine | MIT, Copyright Node.js contributors. Full text: <https://github.com/nodejs/node/blob/main/LICENSE> |
 | [Sparkle](https://sparkle-project.org) | Automatic updates | MIT, Copyright (c) 2006-2013 Andy Matuschak and others |
+| [MediaRemoteAdapter](https://github.com/ungive/mediaremote-adapter) | The lock card's music fallback: a one-shot `perl` read of the system Now Playing when no app is publishing to the bridge | MIT |
 | Bundled widgets (`Resources/presets/`) | Example widgets | Per widget; `liquid-glass-calendar.widget/LICENSE` applies to that widget |
 | npm dependencies of the widget engine (`server/node_modules`) | Engine dependencies | Each package's own license, included in its folder |
 | [Aerial](https://github.com/AerialScreensaver/Aerial) by Guillaume Louel and contributors | Aerial catalogue format, expansion manifests, and the auto-pause/guard feature set that this app reimplements | MIT |

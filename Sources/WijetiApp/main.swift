@@ -746,6 +746,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // MARK: - Launch
 
 let options = Options(arguments: Array(CommandLine.arguments.dropFirst()))
+
+// `--now-playing`: print what the lock card's music fallback reads and exit. Deliberately before
+// `NSApplication` exists, so it needs no window session and cannot trip the permission probes.
+if CommandLine.arguments.contains("--now-playing") {
+    let snapshot = NowPlayingProbe.read(
+        adapter: Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl"),
+        framework: Bundle.main.privateFrameworksURL?
+            .appendingPathComponent("MediaRemoteAdapter.framework", isDirectory: true)
+    )
+    if let snapshot {
+        print("now-playing: \(snapshot.title ?? "") — \(snapshot.artist ?? "?") "
+              + "playing=\(snapshot.isPlaying)")
+        exit(0)
+    }
+    print("now-playing: none")
+    exit(2)
+}
+
 let application = NSApplication.shared
 // Accessory policy keeps Wijeti out of the Dock, matching the original's LSUIElement
 // behaviour while still running from a plain SwiftPM executable.
