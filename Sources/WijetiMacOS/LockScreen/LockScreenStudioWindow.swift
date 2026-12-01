@@ -51,6 +51,14 @@ final class LockScreenStudioModel: ObservableObject {
         commit()
     }
 
+    /// Reorders the stack. The array order *is* the stack order, so this is the whole feature.
+    func moveCard(from offsets: IndexSet, to destination: Int) {
+        var order = settings.widgets
+        order.move(fromOffsets: offsets, toOffset: destination)
+        settings.widgets = order
+        commit()
+    }
+
     /// Live placement, no write: called on every drag tick and slider step.
     func setAnchor(x: Double, y: Double) {
         settings.layout.anchorX = x
@@ -266,35 +274,59 @@ private struct LockScreenStudioView: View {
 
     private var cardList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionTitle("Cards")
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(LockScreenWidget.allCases) { widget in
-                        Toggle(isOn: Binding(
-                            get: { model.settings.shows(widget) },
-                            set: { _ in model.toggle(widget) }
-                        )) {
-                            Label(widget.title, systemImage: widget.symbol)
-                                .font(.system(size: 12))
-                        }
-                        .toggleStyle(.checkbox)
-                        .padding(.vertical, 4)
-                        .disabled(widget == .battery && !model.showsBattery)
-                        .help(widget == .battery && !model.showsBattery
-                              ? "This Mac has no battery." : widget.detail)
+            sectionTitle("Cards in the stack")
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+            List {
+                Section {
+                    ForEach(model.settings.widgets) { widget in
+                        cardRow(widget, shown: true)
+                    }
+                    // Dragging a row here is what sets the stack order; the array is the order.
+                    .onMove { offsets, destination in
+                        model.moveCard(from: offsets, to: destination)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                if !hiddenWidgets.isEmpty {
+                    Section("Hidden") {
+                        ForEach(hiddenWidgets) { widget in
+                            cardRow(widget, shown: false)
+                        }
+                    }
+                }
             }
+            .listStyle(.inset)
+            .frame(maxHeight: .infinity)
             Divider()
-            Text("The clock and the password field are drawn on the preview only to show what the cards must not cover.")
+            Text("Drag a card to reorder the stack. Ticking one adds it at the end. The clock and password field are drawn on the preview only to show what the cards must not cover.")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
         }
         .frame(width: sidebar)
+    }
+
+    private var hiddenWidgets: [LockScreenWidget] {
+        LockScreenWidget.allCases.filter { !model.settings.shows($0) }
+    }
+
+    private func cardRow(_ widget: LockScreenWidget, shown: Bool) -> some View {
+        Toggle(isOn: Binding(
+            get: { shown },
+            set: { on in
+                guard on != shown else { return }
+                model.toggle(widget)
+            }
+        )) {
+            Label(widget.title, systemImage: widget.symbol)
+                .font(.system(size: 12))
+        }
+        .toggleStyle(.checkbox)
+        .disabled(widget == .battery && shown && !model.showsBattery)
+        .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 8))
+        .help(widget == .battery && shown && !model.showsBattery
+              ? "This Mac has no battery." : widget.detail)
     }
 
     // MARK: Preview

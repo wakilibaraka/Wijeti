@@ -116,9 +116,11 @@ public struct LockScreenPreset: Identifiable, Equatable, Sendable {
         self.layout = layout
     }
 
-    /// Widgets in canonical order so the saved file stays stable no matter how a preset lists them.
+    /// The preset's cards in the order it lists them, duplicates dropped. The order is the stack
+    /// order, so a preset can put the calendar above the weather and keep it that way.
     public var orderedWidgets: [LockScreenWidget] {
-        LockScreenWidget.allCases.filter { widgets.contains($0) }
+        var seen: Set<LockScreenWidget> = []
+        return widgets.filter { seen.insert($0).inserted }
     }
 
     public static let all: [LockScreenPreset] = [

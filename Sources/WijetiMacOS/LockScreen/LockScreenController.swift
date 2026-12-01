@@ -5,7 +5,8 @@ import WijetiCore
 public struct LockScreenSettings: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var detail: LockScreenDetail
-    /// Ordered like `LockScreenWidget.allCases` so the saved file and its diff stay stable.
+    /// The cards to draw, in the order they stack. This is the user's order, not the enum's: the
+    /// studio reorders it by dragging and the surface draws it as saved.
     public var widgets: [LockScreenWidget]
     /// Where the stack sits, and how big it is.
     public var layout: LockScreenLayout
@@ -32,9 +33,13 @@ public struct LockScreenSettings: Codable, Equatable, Sendable {
         let raw = try container.decodeIfPresent(String.self, forKey: .detail) ?? ""
         detail = LockScreenDetail(rawValue: raw) ?? .busyOnly
         if let saved = try container.decodeIfPresent([String].self, forKey: .widgets) {
-            // An empty list means the user turned every card off and must stay empty.
-            let wanted = Set(saved.compactMap(LockScreenWidget.init(rawValue:)))
-            widgets = LockScreenWidget.allCases.filter { wanted.contains($0) }
+            // An empty list means the user turned every card off and must stay empty. Otherwise the
+            // saved order is kept exactly — it is the stack order — minus unknown names and
+            // duplicates, so a hand-edited file cannot draw a card twice.
+            var seen: Set<LockScreenWidget> = []
+            widgets = saved
+                .compactMap(LockScreenWidget.init(rawValue:))
+                .filter { seen.insert($0).inserted }
         } else {
             // Files written before the cards were selectable had all of them.
             widgets = LockScreenWidget.allCases
@@ -86,6 +91,9 @@ public final class LockScreenController {
     public private(set) var settings: LockScreenSettings
     private let settingsStore: LockScreenSettingsStore
     private let bridge: BridgeHost
+    /// The fallback when no one publishes a track: the system's own Now Playing, read one-shot
+    /// through the bundled MediaRemote adapter. See `NowPlayingProbe`.
+    private let nowPlayingProbe = NowPlayingProbe()
     private let overlaySpace = OverlaySpaceHost.make()
     private var panels: [NSPanel] = []
     private var distributedObservers: [NSObjectProtocol] = []
@@ -99,6 +107,12 @@ public final class LockScreenController {
         self.bridge = bridge
         settingsStore = LockScreenSettingsStore(url: settingsURL)
         settings = settingsStore.load()
+        // A read that lands after the surface is up redraws it, so the track appears a moment
+        // after the lock instead of on the next one. Only while showing: an unlock must stay clean.
+        nowPlayingProbe.onUpdate = { [weak self] _ in
+            guard let self, self.isShowing else { return }
+            self.show()
+        }
     }
 
     public var isEnabled: Bool { settings.enabled }
@@ -289,11 +303,16 @@ public final class LockScreenController {
             with: HolidayCalendar.rows(from: now),
             limit: 3
         )
+        // Music: the bridge while KatiKati is actually running, otherwise the system's own Now
+        // Playing. The bridge file outlives its writer, so a closed KatiKati would leave the last
+        // track frozen on the lock screen; its pid is checked rather than the file trusted.
+        let bridgeTrack = bridge.katiKatiStatus() == .running ? redacted.nowPlaying : nil
+        let track = (bridgeTrack?.title?.isEmpty == false) ? bridgeTrack : nowPlayingProbe.snapshot()
         return LockScreenSnapshot(
             date: Self.dayFormatter.string(from: now),
             rows: rows,
             glances: LockScreenPolicy.glances(shared: redacted, now: now),
-            nowPlaying: redacted.nowPlaying,
+            nowPlaying: track,
             weather: redacted.weather,
             battery: BatteryReader.reading(),
             nextEvent: LockScreenSnapshot.nextEvent(in: rows)

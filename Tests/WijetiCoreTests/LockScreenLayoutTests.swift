@@ -63,14 +63,14 @@ final class LockScreenLayoutTests: XCTestCase {
         }
     }
 
-    /// A preset may list its cards in any order; the saved list must not depend on that.
-    func testPresetWidgetsComeBackInCanonicalOrder() {
+    /// The order a preset lists its cards in is the order they stack, so it comes back unchanged.
+    func testPresetWidgetsKeepTheOrderTheyAreListedIn() {
         let preset = LockScreenPreset(
             id: "test", title: "Test", detail: "",
-            widgets: [.music, .calendar, .weather],
+            widgets: [.music, .calendar, .weather, .music],
             layout: LockScreenLayout()
         )
-        XCTAssertEqual(preset.orderedWidgets, [.calendar, .weather, .music])
+        XCTAssertEqual(preset.orderedWidgets, [.music, .calendar, .weather], "duplicates dropped")
     }
 
     /// A holiday is a day, not a time; the countdown card should skip it when anything else is on.

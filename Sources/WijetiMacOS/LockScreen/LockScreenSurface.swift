@@ -158,98 +158,103 @@ struct LockScreenCardStack: View {
     let widgets: [LockScreenWidget]
     let layout: LockScreenLayout
 
-    private func shows(_ widget: LockScreenWidget) -> Bool { widgets.contains(widget) }
-
     var body: some View {
-        if layout.stacksVertically {
-            VStack(spacing: layout.spacing) {
-                glanceCapsules
-                cards
-            }
-            .foregroundStyle(.white)
-        } else {
-            VStack(spacing: layout.spacing) {
-                glanceCapsules
+        Group {
+            if layout.stacksVertically {
+                VStack(spacing: layout.spacing) { orderedCards }
+            } else {
                 // Wraps instead of running off the edge: six cards are more than one row of a
                 // 1710 pt screen, and the studio's canvas is narrower still.
-                CardFlowLayout(spacing: layout.spacing) { cards }
+                CardFlowLayout(spacing: layout.spacing) { orderedCards }
             }
-            .foregroundStyle(.white)
+        }
+        .foregroundStyle(.white)
+    }
+
+    /// One view per saved card, in the user's order. Order is data: the studio reorders it and
+    /// this draws it as saved, so it must never consult `allCases` for its sequence.
+    @ViewBuilder
+    private var orderedCards: some View {
+        ForEach(widgets) { widget in
+            cardView(for: widget)
         }
     }
 
-    // MARK: - Cards
-
     @ViewBuilder
-    private var cards: some View {
-        if shows(.calendar) { calendarCard }
-        if shows(.weather),
-           let weather = snapshot.weather,
-           let temperature = weather.temperatureCelsius {
-            card {
-                VStack(alignment: .leading, spacing: 4) {
-                    header("WEATHER")
-                    Text("\(Int(temperature.rounded()))°")
-                        .font(.system(size: 34, weight: .light))
-                    if let place = weather.place {
-                        Text(place)
+    private func cardView(for widget: LockScreenWidget) -> some View {
+        switch widget {
+        case .calendar:
+            calendarCard
+        case .weather:
+            if let weather = snapshot.weather, let temperature = weather.temperatureCelsius {
+                card {
+                    VStack(alignment: .leading, spacing: 4) {
+                        header("WEATHER")
+                        Text("\(Int(temperature.rounded()))°")
+                            .font(.system(size: 34, weight: .light))
+                        if let place = weather.place {
+                            Text(place)
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.7))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+        case .music:
+            if let playing = snapshot.nowPlaying, let title = playing.title {
+                card {
+                    VStack(alignment: .leading, spacing: 3) {
+                        header("NOW PLAYING")
+                        Text(title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(2)
+                        if let artist = playing.artist {
+                            Text(artist)
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.7))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+        case .nextEvent:
+            if let next = snapshot.nextEvent {
+                card {
+                    VStack(alignment: .leading, spacing: 3) {
+                        header("NEXT")
+                        Text(next.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(2)
+                        if let countdown = next.countdownLabel {
+                            Text(countdown)
+                                .font(.system(size: 26, weight: .light))
+                                .monospacedDigit()
+                        }
+                    }
+                }
+            }
+        case .battery:
+            if let battery = snapshot.battery {
+                card {
+                    VStack(alignment: .leading, spacing: 3) {
+                        header("BATTERY")
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(battery.percent)%")
+                                .font(.system(size: 28, weight: .light))
+                                .monospacedDigit()
+                            Image(systemName: battery.isCharging ? "bolt.fill" : batterySymbol(battery.percent))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(battery.isCharging ? .green : .white.opacity(0.75))
+                        }
+                        Text(battery.isCharging ? "Charging" : "On battery")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.7))
-                            .lineLimit(1)
                     }
                 }
             }
-        }
-        if shows(.music),
-           let playing = snapshot.nowPlaying,
-           let title = playing.title {
-            card {
-                VStack(alignment: .leading, spacing: 3) {
-                    header("NOW PLAYING")
-                    Text(title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(2)
-                    if let artist = playing.artist {
-                        Text(artist)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.7))
-                            .lineLimit(1)
-                    }
-                }
-            }
-        }
-        if shows(.nextEvent), let next = snapshot.nextEvent {
-            card {
-                VStack(alignment: .leading, spacing: 3) {
-                    header("NEXT")
-                    Text(next.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(2)
-                    if let countdown = next.countdownLabel {
-                        Text(countdown)
-                            .font(.system(size: 26, weight: .light))
-                            .monospacedDigit()
-                    }
-                }
-            }
-        }
-        if shows(.battery), let battery = snapshot.battery {
-            card {
-                VStack(alignment: .leading, spacing: 3) {
-                    header("BATTERY")
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(battery.percent)%")
-                            .font(.system(size: 28, weight: .light))
-                            .monospacedDigit()
-                        Image(systemName: battery.isCharging ? "bolt.fill" : batterySymbol(battery.percent))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(battery.isCharging ? .green : .white.opacity(0.75))
-                    }
-                    Text(battery.isCharging ? "Charging" : "On battery")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-            }
+        case .glances:
+            if !snapshot.glances.isEmpty { glanceCapsules }
         }
     }
 
@@ -289,18 +294,15 @@ struct LockScreenCardStack: View {
 
     /// The system draws the lock clock and nothing else here, so the capsules carry their own
     /// material: a translucent white fill disappears on a bright wallpaper.
-    @ViewBuilder
     private var glanceCapsules: some View {
-        if shows(.glances), !snapshot.glances.isEmpty {
-            HStack(spacing: 10) {
-                ForEach(snapshot.glances) { glance in
-                    Label(glance.text, systemImage: glance.symbol)
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .foregroundStyle(.white)
-                }
+        HStack(spacing: 10) {
+            ForEach(snapshot.glances) { glance in
+                Label(glance.text, systemImage: glance.symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .foregroundStyle(.white)
             }
         }
     }

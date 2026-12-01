@@ -128,13 +128,15 @@ final class DesktopPictureModel: ObservableObject {
         refresh()
     }
 
-    /// Adds or removes one card. The list stays in `allCases` order so the saved file does not
-    /// churn as boxes are ticked.
+    /// Adds or removes one card. A newly ticked card joins the end of the stack, so the user's
+    /// order from the studio is never reshuffled by ticking a box.
     func setLockScreenWidget(_ widget: LockScreenWidget, enabled: Bool) {
         host.lockScreen.update { settings in
-            var wanted = Set(settings.widgets)
-            if enabled { wanted.insert(widget) } else { wanted.remove(widget) }
-            settings.widgets = LockScreenWidget.allCases.filter { wanted.contains($0) }
+            if enabled {
+                if !settings.widgets.contains(widget) { settings.widgets.append(widget) }
+            } else {
+                settings.widgets.removeAll { $0 == widget }
+            }
         }
         refresh()
     }

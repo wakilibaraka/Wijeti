@@ -24,12 +24,23 @@ final class LockScreenSettingsTests: XCTestCase {
         XCTAssertFalse(settings.shows(.weather))
     }
 
-    /// Saved order follows the canonical order, so ticking boxes does not rewrite the file each time.
-    func testSavedCardsAreReorderedAndUnknownNamesIgnored() throws {
-        let settings = try decode(#"{"widgets":["music","retired","calendar"]}"#)
-        XCTAssertEqual(settings.widgets, [.calendar, .music])
+    /// The saved order is the stack order: it must survive a load, minus unknown names and
+    /// duplicates that a hand-edited file could contain.
+    func testSavedOrderIsKeptAndUnknownNamesIgnored() throws {
+        let settings = try decode(#"{"widgets":["music","retired","calendar","music"]}"#)
+        XCTAssertEqual(settings.widgets, [.music, .calendar])
         XCTAssertTrue(settings.shows(.music))
         XCTAssertFalse(settings.shows(.glances))
+    }
+
+    func testOrderRoundTrips() throws {
+        let settings = LockScreenSettings(enabled: true, detail: .titles,
+                                          widgets: [.battery, .glances, .calendar, .music])
+        let decoded = try JSONDecoder().decode(
+            LockScreenSettings.self,
+            from: try JSONEncoder().encode(settings)
+        )
+        XCTAssertEqual(decoded.widgets, [.battery, .glances, .calendar, .music])
     }
 
     func testRoundTrip() throws {
