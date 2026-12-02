@@ -1,6 +1,103 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-01T01:12:47.126Z",
-  "note": "Curated wallpaper packs. Large video files belong in GitHub Releases; this file stores metadata and URLs only.",
-  "packs": []
+  "generatedAt": "2026-12-02T20:00:00.000Z",
+  "note": "Curated wallpaper packs. Large video files belong in GitHub Releases; built-in 4-layer depth scenes ship under wallpapers/packs/.",
+  "packs": [
+    {
+      "id": "fuji-express-depth",
+      "name": "Mount Fuji & Express Train",
+      "title": "Mount Fuji & Express Train",
+      "kind": "depth-scene",
+      "category": "Depth & Time Scenes",
+      "depthEnabled": true,
+      "preview": "wallpapers/previews/fuji-express.jpg",
+      "clockStyle": {
+        "fontFamily": "SF Pro Rounded",
+        "fontSizeVw": 24,
+        "fontWeight": 600,
+        "color": "#FFFFFF",
+        "opacity": 0.52,
+        "tracking": "-0.04em",
+        "offsetY": "-8%"
+      },
+      "phases": [
+        {
+          "phase": "sunrise",
+          "startTime": "05:30",
+          "baseUrl": "wallpapers/packs/fuji-express/sunrise-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/fuji-express/sunrise-mask.png",
+          "clockTint": "#FFE6D5"
+        },
+        {
+          "phase": "day",
+          "startTime": "08:30",
+          "baseUrl": "wallpapers/packs/fuji-express/day-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/fuji-express/day-mask.png",
+          "clockTint": "#D9EEFF"
+        },
+        {
+          "phase": "sunset",
+          "startTime": "17:00",
+          "baseUrl": "wallpapers/packs/fuji-express/sunset-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/fuji-express/sunset-mask.png",
+          "clockTint": "#FFD2B8"
+        },
+        {
+          "phase": "night",
+          "startTime": "20:00",
+          "baseUrl": "wallpapers/packs/fuji-express/night-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/fuji-express/night-mask.png",
+          "clockTint": "#B8D0EB"
+        }
+      ]
+    },
+    {
+      "id": "window-horizon-depth",
+      "name": "Framed Airplane Window",
+      "title": "Framed Airplane Window",
+      "kind": "depth-scene",
+      "category": "Depth & Time Scenes",
+      "depthEnabled": true,
+      "preview": "wallpapers/previews/window-horizon.jpg",
+      "clockStyle": {
+        "fontFamily": "SF Pro Rounded",
+        "fontSizeVw": 22,
+        "fontWeight": 600,
+        "color": "#FFFFFF",
+        "opacity": 0.56,
+        "tracking": "-0.04em",
+        "offsetY": "-10%"
+      },
+      "phases": [
+        {
+          "phase": "sunrise",
+          "startTime": "05:30",
+          "baseUrl": "wallpapers/packs/window-horizon/sunrise-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/window-horizon/sunrise-mask.png",
+          "clockTint": "#FFE3D0"
+        },
+        {
+          "phase": "day",
+          "startTime": "08:30",
+          "baseUrl": "wallpapers/packs/window-horizon/day-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/window-horizon/day-mask.png",
+          "clockTint": "#D9F0FF"
+        },
+        {
+          "phase": "sunset",
+          "startTime": "17:00",
+          "baseUrl": "wallpapers/packs/window-horizon/sunset-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/window-horizon/sunset-mask.png",
+          "clockTint": "#FFD0AE"
+        },
+        {
+          "phase": "night",
+          "startTime": "20:00",
+          "baseUrl": "wallpapers/packs/window-horizon/night-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/window-horizon/night-mask.png",
+          "clockTint": "#BCD4F0"
+        }
+      ]
+    }
+  ]
 }
