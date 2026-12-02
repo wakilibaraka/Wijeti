@@ -22,6 +22,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
+import { CATEGORY_ORDER, classify } from './lib/categorize.mjs';
+
 const SCRIPT_DIR = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(SCRIPT_DIR, '..');
 const OUT_DIR = path.join(ROOT, 'catalog');
@@ -46,28 +48,6 @@ const FEATURED = [
   'Sidebar', 'Black-Bar-Widget', 'binari-clock', 'apod-view', 'simple-stocks',
   'inspirational-quote', 'Hangu-Word-Clock', 'batteryDetails.widget',
   'DiskUsage-Bar', 'Strava.widget',
-];
-
-// Every rule is a regex over "name description command", and the first match wins, so order is the
-// precedence: the things a widget *is* come before what its command merely mentions. Network used
-// to match any command containing a URL or `api.`, which swallowed most telemetry and developer
-// widgets, so URLs are no longer part of the rule and it now sits after System and Developer.
-const CATEGORY_RULES = [
-  ['Clock & Calendar', /\b(clock|clockwork|wordclock|watch|calendar|date|birthdays?|byrthdays?|holidays?|week ?number|weekday|countdown|timer|stopwatch|pomodoro|world ?clock|sundial|diel|time ?zone|time in words|fuzzy ?time|prayer|azan|kanji)\b/i],
-  ['Weather', /\b(weather|forecast|temperature|wttr|meteo|air[- ]?quality|moon|sunrise|sunset|apod|astronom|uv index|climate|earth view|rain|snow|radar|humidity|precip\w*|tide|space station|\biss\b|solar propagation)\b/i],
-  ['Now Playing & Media', /\b(now playing|spotify|itunes|music|song|lyrics|track|rdio|xiami|album|playbox|sound|audio|player|video|youtube|slideshow|photo|movie|anime|ipod|plex|tautulli|podcast|radio|twitch|stream\w*|slide ?show|carousel|lightroom|instagram|tumblr|waifu|comic|xkcd|screensaver|aerial|apple tv|tv shows?|pic[- ]?display)\b/i],
-  ['Finance & Crypto', /\b(crypto|bitcoin|\bbtc\b|ethereum|\beth\b|coin|stock|ticker|price|market|currency|d[oö]viz|exchange rate|portfolio|finance|binance|trading ?view|dividend|revenue|chiffre d'affaires|nanopool|wallet)\b/i],
-  ['Developer & Git', /\b(github|gitlab|bitbucket|git\b|commit|pull request|merge request|contributions|jenkins|circleci|\bci\b|build|deploy|docker|brew|npm|stack ?exchange|stack ?overflow|repository|branch|kubernetes|codex|claude|openai|leetcode|vsts|work items|commandlinefu|commands feed|coding\.net|pbs job|macports|sentry)\b/i],
-  ['Network & IP', /\b(network|\bwifi\b|\bssid\b|\bip\b|public ip|ping\w*|throughput|bandwidth|\bvpn\b|\bdns\b|inet\b|tx[- ]speed|connections?|url status|proxy|firewall|hotspot|latency|speed ?test)\b/i],
-  ['System & Telemetry', /\b(\bcpu\b|\bram\b|memory|disk|battery|charge|uptime|\bload\b|fan|process|docker|swap|sensor|system status|\bsys\b|iostats|charging|power|thermal|storage|awake|neofetch|\bsmc\b|\bvms?\b|virtual machine|backup|time ?machine|trash|monitoring|icinga|sensu|netdata|longview|statuscake|transmission|server status|instances|outdated|os version|mac ?os version)\b/i],
-  ['Productivity & Tasks', /\b(todo|to-do|todolist|todo ?list|task|reminders?|events?|\bical\b|things\b|trello|jira|notification|\bmail\b|inbox|gmail|zendesk|schedule|habit|memos?|project|bookmark|news|omni ?focus|wunderlist\w*|anydo|todoist|ticktick|taskpaper|sticky ?notes?|clipboard|recent|downloads|\brss\b|\bfeed\b|rescuetime|strava|wani ?kani|kindle|reading|\bbook\b|markdown|launcher|launch|folder|search ?bar|search web|contacts|productivity|departure|arrival|transit|\bbart\b|\bmuni\b|\bsbb\b|\bmbta\b|trains?|flights?)\b/i],
-  ['Minimal & Quotes', /\b(minimal|text only|bare|simple|clean|mono|typograph|quote|word of the day|saying|qotd|prose|poem|ayah)\b/i],
-];
-
-const CATEGORY_ORDER = [
-  'Clock & Calendar', 'System & Telemetry', 'Weather', 'Now Playing & Media',
-  'Network & IP', 'Productivity & Tasks', 'Finance & Crypto', 'Developer & Git',
-  'Minimal & Quotes', 'Other',
 ];
 
 const DESTRUCTIVE = /\b(rm|rmdir|mv|dd|sudo|chmod|chown|killall|pkill|kill|launchctl|defaults\s+write|osascript|shutdown|reboot|halt|mkfs|csrutil|spctl|tccutil|chflags)\b/;
@@ -543,21 +523,6 @@ function anchorLabel(anchor) {
   const horizontal = anchor.right != null ? 'right' : anchor.left != null ? 'left' : '';
   if (vertical && horizontal) return `${vertical}-${horizontal}`;
   return vertical || horizontal || 'Centered';
-}
-
-// A name is the strongest signal there is, and it beats a keyword the command happens to contain:
-// "Word of the Day" runs `date` to know when to roll over, which used to file it under clocks.
-const NAME_RULES = [
-  ['Minimal & Quotes', /\b(word of the|word box|quotes?|qotd|saying|prose|poem)\b/i],
-  ['Clock & Calendar', /\b(clock|wordclock|watch|calendar|time ?zone|countdown|timer|stopwatch|sundial)\b/i],
-];
-
-function classify(name, description, command) {
-  const bare = String(name || '').trim();
-  for (const [category, re] of NAME_RULES) if (re.test(bare)) return category;
-  const haystack = [name, description, command].filter(Boolean).join(' ');
-  for (const [category, re] of CATEGORY_RULES) if (re.test(haystack)) return category;
-  return 'Other';
 }
 
 function riskOf(command) {

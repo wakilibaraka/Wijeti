@@ -5,15 +5,15 @@
   "minOfficial": 197,
   "minThumbnails": 515,
   "categoryMinimums": {
-    "Clock & Calendar": 111,
-    "System & Telemetry": 75,
-    "Weather": 49,
+    "Clock & Calendar": 113,
+    "System & Telemetry": 91,
+    "Weather": 50,
     "Now Playing & Media": 61,
-    "Network & IP": 34,
-    "Productivity & Tasks": 75,
-    "Finance & Crypto": 31,
-    "Developer & Git": 32,
-    "Minimal & Quotes": 20,
-    "Other": 67
+    "Network & IP": 33,
+    "Productivity & Tasks": 79,
+    "Finance & Crypto": 32,
+    "Developer & Git": 33,
+    "Minimal & Quotes": 21,
+    "Other": 41
   }
 }

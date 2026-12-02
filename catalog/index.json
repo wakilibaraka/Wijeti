@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-01T02:27:17.897Z",
+  "generatedAt": "2026-12-02T00:59:03.792Z",
   "sourceCommit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b",
   "counts": {
     "widgets": 555,
@@ -12,15 +12,15 @@
   "categories": [
     {
       "name": "Clock & Calendar",
-      "count": 111
+      "count": 113
     },
     {
       "name": "System & Telemetry",
-      "count": 75
+      "count": 91
     },
     {
       "name": "Weather",
-      "count": 49
+      "count": 50
     },
     {
       "name": "Now Playing & Media",
@@ -28,27 +28,27 @@
     },
     {
       "name": "Network & IP",
-      "count": 34
+      "count": 33
     },
     {
       "name": "Productivity & Tasks",
-      "count": 75
+      "count": 79
     },
     {
       "name": "Finance & Crypto",
-      "count": 31
-    },
-    {
-      "name": "Developer & Git",
       "count": 32
     },
     {
+      "name": "Developer & Git",
+      "count": 33
+    },
+    {
       "name": "Minimal & Quotes",
-      "count": 20
+      "count": 21
     },
     {
       "name": "Other",
-      "count": 67
+      "count": 42
     }
   ],
   "collections": [

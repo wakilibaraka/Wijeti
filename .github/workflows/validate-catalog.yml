@@ -9,6 +9,8 @@ on:
       - 'wallpapers/**'
       - 'Scripts/validate-catalog.mjs'
       - 'Scripts/sync-community-widgets.mjs'
+      - 'Scripts/lib/**'
+      - 'Scripts/test-categorizer.mjs'
       - '.github/workflows/validate-catalog.yml'
   pull_request:
     paths:
@@ -18,6 +20,8 @@ on:
       - 'wallpapers/**'
       - 'Scripts/validate-catalog.mjs'
       - 'Scripts/sync-community-widgets.mjs'
+      - 'Scripts/lib/**'
+      - 'Scripts/test-categorizer.mjs'
       - '.github/workflows/validate-catalog.yml'
 
 permissions:
@@ -37,3 +41,5 @@ jobs:
         run: bun Scripts/validate-catalog.mjs --check
       - name: Verify catalog and audit counts
         run: bun Scripts/sync-community-widgets.mjs --check
+      - name: Categorizer ordering
+        run: bun Scripts/test-categorizer.mjs
