@@ -74,6 +74,9 @@ public final class ScreenCoordinator {
     private var lastWebGeometrySignature = ""
     /// Called when the editor's Hide button is used; HostApp owns the settings message.
     public var onHideWidget: ((String) -> Void)?
+    /// Additional non-editable desktop elements (such as the Depth Clock and pinned Music Dock)
+    /// that layout-editor drags snap magnetically against, keyed by display UUID.
+    public var externalSnapFramesProvider: ((String) -> [CGRect])?
 
     public var isEditingLayout: Bool { editingLayout }
 
@@ -665,7 +668,8 @@ public final class ScreenCoordinator {
             editor.onExit = { [weak self] in self?.setEditingLayout(false) }
             let cached = cachedWebFrames(screenIndex: index + 1)
             let items = editorItems(screenIndex: index + 1, screen: screen, webFrames: cached, area: area)
-            editor.show(items: items)
+            let external = externalSnapFramesProvider?(uuid) ?? []
+            editor.show(items: items, externalSnapFrames: external)
             wanted[uuid] = editor
 
             // Imported widgets live inside the page; their frames are read once after the
@@ -679,10 +683,13 @@ public final class ScreenCoordinator {
                     MainActor.assumeIsolated {
                         guard let self, let editor, self.editingLayout else { return }
                         self.webFrameCache[key] = frames
-                        editor.refresh(items: self.editorItems(
-                            screenIndex: index + 1, screen: screen,
-                            webFrames: self.cachedWebFrames(screenIndex: index + 1), area: area
-                        ))
+                        editor.refresh(
+                            items: self.editorItems(
+                                screenIndex: index + 1, screen: screen,
+                                webFrames: self.cachedWebFrames(screenIndex: index + 1), area: area
+                            ),
+                            externalSnapFrames: self.externalSnapFramesProvider?(uuid) ?? []
+                        )
                     }
                 }
             }
@@ -699,10 +706,13 @@ public final class ScreenCoordinator {
         for (index, screen) in NSScreen.screens.enumerated() {
             let uuid = ScreenIdentity.uuid(for: screen)
             guard let editor = editors[uuid] else { continue }
-            editor.refresh(items: editorItems(
-                screenIndex: index + 1, screen: screen,
-                webFrames: cachedWebFrames(screenIndex: index + 1), area: workArea(for: screen)
-            ))
+            editor.refresh(
+                items: editorItems(
+                    screenIndex: index + 1, screen: screen,
+                    webFrames: cachedWebFrames(screenIndex: index + 1), area: workArea(for: screen)
+                ),
+                externalSnapFrames: externalSnapFramesProvider?(uuid) ?? []
+            )
         }
     }
 

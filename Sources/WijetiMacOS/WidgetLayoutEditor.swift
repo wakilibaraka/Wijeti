@@ -46,8 +46,9 @@ public final class WidgetLayoutEditorController {
         overlay.onExit = { [weak self] in self?.onExit?() }
     }
 
-    public func show(items: [Item], selected: String? = nil) {
+    public func show(items: [Item], selected: String? = nil, externalSnapFrames: [CGRect] = []) {
         overlay.items = items
+        overlay.externalSnapFrames = externalSnapFrames
         overlay.selectedID = selected ?? overlay.selectedID.flatMap { id in
             items.contains { $0.id == id } ? id : nil
         } ?? items.first?.id
@@ -70,9 +71,10 @@ public final class WidgetLayoutEditorController {
         overlay.needsDisplay = true
     }
 
-    public func refresh(items: [Item]) {
+    public func refresh(items: [Item], externalSnapFrames: [CGRect] = []) {
         guard isVisible else { return }
         overlay.items = items
+        overlay.externalSnapFrames = externalSnapFrames
         overlay.needsDisplay = true
     }
 }
@@ -121,6 +123,9 @@ private final class WidgetLayoutEditorView: NSView {
     }
 
     var items: [WidgetLayoutEditorController.Item] = [] {
+        didSet { needsDisplay = true }
+    }
+    var externalSnapFrames: [CGRect] = [] {
         didSet { needsDisplay = true }
     }
     var selectedID: String? {
@@ -336,7 +341,7 @@ private final class WidgetLayoutEditorView: NSView {
         let bypassSnap = event.modifierFlags.contains(.command)
         var snap = engine
         snap.gridSize = optionDown ? 8 : nil
-        let siblings = items.filter { $0.id != item.id }.map(\.frame)
+        let siblings = items.filter { $0.id != item.id }.map(\.frame) + externalSnapFrames
 
         switch drag {
         case let .move(start, origin):

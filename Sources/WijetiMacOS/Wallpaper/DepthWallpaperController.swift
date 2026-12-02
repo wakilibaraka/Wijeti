@@ -1,0 +1,540 @@
+import AppKit
+import Foundation
+import WijetiCore
+
+/// Coordinates Wijeti's 4-layer Depth Wallpaper Surfaces, Time-of-Day Scheduler,
+/// Layer 3 Companion HUDs, and Interactive Bottom-Center Music Dock across displays.
+@MainActor
+final class DepthWallpaperController {
+    static let didChangeNotification = Notification.Name("com.wijeti.depthWallpaperDidChange")
+
+    private let bridge: BridgeHost
+    private let settingsStore: DepthWallpaperSettingsStore
+    private let customPackStore: DepthCustomPackStore
+    private let nowPlayingProbe: NowPlayingProbe
+
+    private(set) var settings: DepthWallpaperSettings
+    private(set) var builtInPacks: [DepthScenePack] = []
+    private var catalogRootURL: URL?
+
+    private var surfaces: [String: DepthWallpaperSurface] = [:]
+    private var companionWindows: [String: DepthCompanionWindow] = [:]
+    private var musicDockWindows: [String: MusicDockWindow] = [:]
+
+    private var transitionTimer: Timer?
+    private var mediaTimer: Timer?
+    private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var latestTrack: NowPlayingRichTrack?
+
+    var onStateChange: (() -> Void)?
+
+    init(
+        bridge: BridgeHost,
+        settingsDirectory: URL,
+        nowPlayingProbe: NowPlayingProbe = NowPlayingProbe()
+    ) {
+        self.bridge = bridge
+        self.settingsStore = DepthWallpaperSettingsStore(
+            url: settingsDirectory.appendingPathComponent("DepthWallpaper.json")
+        )
+        self.customPackStore = DepthCustomPackStore.standard(settingsDirectory: settingsDirectory)
+        self.nowPlayingProbe = nowPlayingProbe
+        self.settings = settingsStore.load()
+        loadBuiltInCatalog()
+
+        nowPlayingProbe.onRichUpdate = { [weak self] track in
+            Task { @MainActor in
+                self?.latestTrack = track
+                self?.refreshCompanions()
+            }
+        }
+    }
+
+    // MARK: - Lifecycle
+
+    func start() {
+        installObservers()
+        if settings.isEnabled {
+            rebuildAll(animated: false)
+            startMediaPolling()
+        }
+    }
+
+    func stop() {
+        transitionTimer?.invalidate()
+        transitionTimer = nil
+        mediaTimer?.invalidate()
+        mediaTimer = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.removeAll()
+        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        workspaceObservers.removeAll()
+        teardownWindows()
+    }
+
+    var isEnabled: Bool { settings.isEnabled }
+
+    func setEnabled(_ enabled: Bool) {
+        guard settings.isEnabled != enabled else { return }
+        settings.isEnabled = enabled
+        persist()
+        if enabled {
+            rebuildAll(animated: false)
+            startMediaPolling()
+        } else {
+            transitionTimer?.invalidate()
+            transitionTimer = nil
+            mediaTimer?.invalidate()
+            mediaTimer = nil
+            teardownWindows()
+        }
+        notifyChange()
+    }
+
+    func update(_ mutate: (inout DepthWallpaperSettings) -> Void, animated: Bool = false) {
+        mutate(&settings)
+        persist()
+        if settings.isEnabled {
+            rebuildAll(animated: animated)
+        }
+        notifyChange()
+    }
+
+    // MARK: - Packs & Resolution
+
+    var allPacks: [DepthScenePack] {
+        builtInPacks + settings.customPacks
+    }
+
+    func pack(forID id: String) -> DepthScenePack? {
+        allPacks.first(where: { $0.id == id }) ?? allPacks.first
+    }
+
+    func activePhase(forDisplayUUID uuid: String, at date: Date = Date()) -> DepthScenePhase? {
+        guard let pack = pack(forID: settings.packID(forDisplayUUID: uuid)) else { return nil }
+        return pack.resolvedPhase(
+            at: date,
+            overridePhase: settings.phaseOverride,
+            overrideMinutes: settings.scrubberMinutes,
+            latitude: settings.latitude,
+            longitude: settings.longitude
+        )
+    }
+
+    /// Bounding rects (Depth Clock + Music Dock) in display-local top-left coords for snap guides.
+    func snapFrames(forDisplayUUID uuid: String) -> [CGRect] {
+        guard settings.isEnabled else { return [] }
+        var rects: [CGRect] = []
+        if let surface = surfaces[uuid] {
+            rects.append(surface.clockFrameInDisplayTopLeft)
+        }
+        if let dock = musicDockWindows[uuid], let dockRect = dock.dockFrameInDisplayTopLeft {
+            rects.append(dockRect)
+        }
+        return rects
+    }
+
+    // MARK: - Custom Photos & Packs
+
+    func importCustomSinglePhoto(from sourceURL: URL, name: String? = nil, completion: @escaping (Result<DepthScenePack, Error>) -> Void) {
+        let packID = "custom-\(UUID().uuidString.prefix(8).lowercased())"
+        let displayName = name?.isEmpty == false ? name! : sourceURL.deletingPathExtension().lastPathComponent
+        let storeRoot = customPackStore.root
+        let maskTemp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wijeti-mask-\(UUID().uuidString).png")
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                _ = try ImageSegmenter.generateMask(from: sourceURL, to: maskTemp)
+                let store = DepthCustomPackStore(root: storeRoot)
+                let pack = try store.saveCustomPack(
+                    id: packID,
+                    name: displayName,
+                    phases: [(phase: .day, baseSource: sourceURL, maskSource: maskTemp)]
+                )
+                try? FileManager.default.removeItem(at: maskTemp)
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.update({
+                        $0.customPacks.append(pack)
+                        $0.activePackID = pack.id
+                    }, animated: true)
+                    completion(.success(pack))
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: maskTemp)
+                Task { @MainActor in completion(.failure(error)) }
+            }
+        }
+    }
+
+    func importCustomPhaseFolder(from folderURL: URL, completion: @escaping (Result<DepthScenePack, Error>) -> Void) {
+        let packID = "custom-\(UUID().uuidString.prefix(8).lowercased())"
+        let displayName = folderURL.lastPathComponent
+        let storeRoot = customPackStore.root
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let fm = FileManager.default
+            do {
+                let entries = (try? fm.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil)) ?? []
+                let imageExts = Set(["jpg", "jpeg", "png", "heic", "tiff", "webp"])
+                let phaseMap: [(DepthPhaseKind, [String])] = [
+                    (.sunrise, ["sunrise", "dawn"]),
+                    (.day, ["day", "midday", "noon"]),
+                    (.sunset, ["sunset", "golden", "dusk"]),
+                    (.night, ["night", "midnight"]),
+                ]
+
+                var resolved: [(phase: DepthPhaseKind, baseSource: URL, maskSource: URL?)] = []
+                var tempMasks: [URL] = []
+                defer { tempMasks.forEach { try? fm.removeItem(at: $0) } }
+
+                for (phase, aliases) in phaseMap {
+                    let base = entries.first { url in
+                        let ext = url.pathExtension.lowercased()
+                        guard imageExts.contains(ext) else { return false }
+                        let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+                        guard !stem.contains("mask") else { return false }
+                        return aliases.contains { stem == $0 || stem == "\($0)-base" || stem.hasPrefix("\($0)_") }
+                    }
+                    guard let base else { continue }
+
+                    let explicitMask = entries.first { url in
+                        url.pathExtension.lowercased() == "png" &&
+                        aliases.contains {
+                            let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+                            return stem == "\($0)-mask" || stem == "\($0)_mask" || stem == "\($0)mask"
+                        }
+                    }
+
+                    let maskURL: URL
+                    if let explicitMask {
+                        maskURL = explicitMask
+                    } else {
+                        let generated = fm.temporaryDirectory.appendingPathComponent("wijeti-mask-\(UUID().uuidString).png")
+                        _ = try ImageSegmenter.generateMask(from: base, to: generated)
+                        tempMasks.append(generated)
+                        maskURL = generated
+                    }
+                    resolved.append((phase: phase, baseSource: base, maskSource: maskURL))
+                }
+
+                // Fallback: if filenames aren't phase-named, import up to 4 sorted images into sunrise/day/sunset/night.
+                if resolved.isEmpty {
+                    let sorted = entries
+                        .filter { imageExts.contains($0.pathExtension.lowercased()) && !$0.lastPathComponent.lowercased().contains("mask") }
+                        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                    let order: [DepthPhaseKind] = sorted.count == 1 ? [.day] : [.sunrise, .day, .sunset, .night]
+                    for (idx, base) in sorted.prefix(4).enumerated() {
+                        let generated = fm.temporaryDirectory.appendingPathComponent("wijeti-mask-\(UUID().uuidString).png")
+                        _ = try ImageSegmenter.generateMask(from: base, to: generated)
+                        tempMasks.append(generated)
+                        resolved.append((phase: order[idx], baseSource: base, maskSource: generated))
+                    }
+                }
+
+                guard !resolved.isEmpty else {
+                    throw ImageSegmenter.SegmentationError.unreadableImage(folderURL)
+                }
+
+                let store = DepthCustomPackStore(root: storeRoot)
+                let pack = try store.saveCustomPack(id: packID, name: displayName, phases: resolved)
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.update({
+                        $0.customPacks.append(pack)
+                        $0.activePackID = pack.id
+                    }, animated: true)
+                    completion(.success(pack))
+                }
+            } catch {
+                Task { @MainActor in completion(.failure(error)) }
+            }
+        }
+    }
+
+    func applyManualMask(from maskURL: URL, toCustomPackID packID: String) throws {
+        guard let index = settings.customPacks.firstIndex(where: { $0.id == packID }) else { return }
+        var pack = settings.customPacks[index]
+        let dir = customPackStore.directory(forPackID: pack.id)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for pIdx in pack.phases.indices {
+            let dest = dir.appendingPathComponent("\(pack.phases[pIdx].phase.rawValue)-mask-manual.png")
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try? FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.copyItem(at: maskURL, to: dest)
+            pack.phases[pIdx].foregroundMaskUrl = dest.path
+        }
+        update({ $0.customPacks[index] = pack }, animated: true)
+    }
+
+    func deleteCustomPack(id: String) {
+        customPackStore.deletePack(id: id)
+        update { s in
+            s.customPacks.removeAll { $0.id == id }
+            if s.activePackID == id {
+                s.activePackID = DepthWallpaperSettings.defaultPackID
+            }
+            for (uuid, assigned) in s.displaySceneAssignments where assigned == id {
+                s.displaySceneAssignments.removeValue(forKey: uuid)
+            }
+        }
+    }
+
+    // MARK: - Rendering
+
+    private func rebuildAll(animated: Bool) {
+        let screens = NSScreen.screens
+        let activeUUIDs = Set(screens.compactMap(WallpaperEngine.displayUUID(for:)))
+
+        for (uuid, surface) in surfaces where !activeUUIDs.contains(uuid) {
+            surface.teardown()
+            surfaces.removeValue(forKey: uuid)
+        }
+        for (uuid, comp) in companionWindows where !activeUUIDs.contains(uuid) {
+            comp.teardown()
+            companionWindows.removeValue(forKey: uuid)
+        }
+        for (uuid, dock) in musicDockWindows where !activeUUIDs.contains(uuid) {
+            dock.teardown()
+            musicDockWindows.removeValue(forKey: uuid)
+        }
+
+        let now = Date()
+        for screen in screens {
+            guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
+            let surface = surfaces[uuid] ?? DepthWallpaperSurface(screen: screen, displayID: uuid)
+            surfaces[uuid] = surface
+
+            if let phase = activePhase(forDisplayUUID: uuid, at: now),
+               let baseURL = resolveAssetURL(phase.baseUrl) {
+                let maskURL = phase.foregroundMaskUrl.flatMap(resolveAssetURL(_:))
+                surface.present(
+                    baseURL: baseURL,
+                    maskURL: maskURL,
+                    clockTint: phase.clockTint,
+                    style: settings.clockStyle,
+                    scrubberMinutes: settings.scrubberMinutes,
+                    animated: animated
+                )
+                surface.show()
+            }
+        }
+
+        refreshCompanions()
+        armTransitionTimer(from: now)
+    }
+
+    private func refreshCompanions() {
+        guard settings.isEnabled else { return }
+        let screens = NSScreen.screens
+        let mainUUID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
+        let snapshot = buildCompanionSnapshot()
+        let liveTrack = currentLiveTrack()
+
+        for screen in screens {
+            guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
+            let wantsCompanion = settings.companions.displayPolicy == .allDisplays || uuid == mainUUID
+
+            if wantsCompanion {
+                let comp = companionWindows[uuid] ?? DepthCompanionWindow(screen: screen, displayID: uuid)
+                companionWindows[uuid] = comp
+                comp.update(settings: settings.companions, snapshot: snapshot)
+
+                let dock = musicDockWindows[uuid] ?? makeMusicDock(for: screen, uuid: uuid)
+                musicDockWindows[uuid] = dock
+                dock.update(settings: settings.companions, liveTrack: liveTrack)
+            } else {
+                companionWindows[uuid]?.teardown()
+                companionWindows.removeValue(forKey: uuid)
+                musicDockWindows[uuid]?.teardown()
+                musicDockWindows.removeValue(forKey: uuid)
+            }
+        }
+    }
+
+    private func makeMusicDock(for screen: NSScreen, uuid: String) -> MusicDockWindow {
+        let dock = MusicDockWindow(screen: screen, displayID: uuid)
+        dock.onCommand = { [weak self] cmd in
+            self?.nowPlayingProbe.sendCommand(cmd)
+        }
+        dock.onSeek = { [weak self] seconds in
+            self?.nowPlayingProbe.seek(toSeconds: seconds)
+        }
+        dock.onDragPositionEnded = { [weak self] normPoint in
+            self?.update { $0.companions.musicDockCustomPosition = normPoint }
+        }
+        return dock
+    }
+
+    private func currentLiveTrack() -> NowPlayingRichTrack? {
+        if let probed = latestTrack ?? nowPlayingProbe.track(maxAge: 2) {
+            return probed
+        }
+        if let bridged = bridge.katiKatiState?.sharedData.nowPlaying,
+           let title = bridged.title, !title.isEmpty {
+            return NowPlayingRichTrack(snapshot: bridged, artworkData: nil)
+        }
+        return nil
+    }
+
+    private func buildCompanionSnapshot() -> DepthCompanionSnapshot {
+        let weather = bridge.katiKatiState?.sharedData.weather
+        let battery = BatteryReader.reading()
+        return DepthCompanionSnapshot(
+            temperatureCelsius: weather?.temperatureCelsius,
+            weatherSymbol: Self.sfSymbol(forCondition: weather?.condition),
+            weatherCondition: weather?.condition,
+            batteryPercent: battery?.percent,
+            batteryCharging: battery?.isCharging ?? false
+        )
+    }
+
+    private static func sfSymbol(forCondition raw: String?) -> String {
+        guard let text = raw?.lowercased(), !text.isEmpty else { return "sun.max.fill" }
+        if text.contains("thunder") || text.contains("storm") { return "cloud.bolt.rain.fill" }
+        if text.contains("snow") || text.contains("sleet") { return "cloud.snow.fill" }
+        if text.contains("rain") || text.contains("drizzle") || text.contains("shower") { return "cloud.rain.fill" }
+        if text.contains("fog") || text.contains("mist") || text.contains("haze") { return "cloud.fog.fill" }
+        if text.contains("partly") { return "cloud.sun.fill" }
+        if text.contains("cloud") || text.contains("overcast") { return "cloud.fill" }
+        return "sun.max.fill"
+    }
+
+    private func teardownWindows() {
+        surfaces.values.forEach { $0.teardown() }
+        surfaces.removeAll()
+        companionWindows.values.forEach { $0.teardown() }
+        companionWindows.removeAll()
+        musicDockWindows.values.forEach { $0.teardown() }
+        musicDockWindows.removeAll()
+    }
+
+    // MARK: - Scheduling & Observers
+
+    private func armTransitionTimer(from now: Date) {
+        transitionTimer?.invalidate()
+        guard settings.isEnabled, settings.phaseOverride == nil, settings.scrubberMinutes == nil else { return }
+
+        var earliest: Date?
+        for screen in NSScreen.screens {
+            guard let uuid = WallpaperEngine.displayUUID(for: screen),
+                  let pack = pack(forID: settings.packID(forDisplayUUID: uuid)),
+                  let next = pack.nextTransitionDate(after: now, latitude: settings.latitude, longitude: settings.longitude)
+            else { continue }
+            if earliest == nil || next < earliest! {
+                earliest = next
+            }
+        }
+        guard let nextDate = earliest else { return }
+        let delay = max(5, nextDate.timeIntervalSince(now) + 1)
+        transitionTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.rebuildAll(animated: true) }
+        }
+    }
+
+    private func startMediaPolling() {
+        mediaTimer?.invalidate()
+        _ = nowPlayingProbe.track(maxAge: 0)
+        mediaTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.settings.isEnabled else { return }
+                _ = self.nowPlayingProbe.track(maxAge: 1.8)
+                self.refreshCompanions()
+            }
+        }
+        mediaTimer?.tolerance = 0.5
+    }
+
+    private func installObservers() {
+        guard observers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        observers = [
+            nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.settings.isEnabled else { return }
+                    self.rebuildAll(animated: false)
+                }
+            },
+        ]
+        workspaceObservers = [
+            NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.settings.isEnabled else { return }
+                    self.rebuildAll(animated: true)
+                }
+            },
+        ]
+    }
+
+    // MARK: - Catalog & Asset Resolution
+
+    private func loadBuiltInCatalog() {
+        let candidates = catalogCandidateRoots()
+        for root in candidates {
+            let manifest = root.appendingPathComponent("catalog/wallpapers.json")
+            let altManifest = root.appendingPathComponent("wallpapers.json")
+            let url = FileManager.default.fileExists(atPath: manifest.path) ? manifest : altManifest
+            if let data = try? Data(contentsOf: url),
+               let packs = try? DepthWallpaperCatalogDocument.decodeDepthPacks(from: data),
+               !packs.isEmpty {
+                builtInPacks = packs
+                catalogRootURL = root
+                return
+            }
+        }
+    }
+
+    private func catalogCandidateRoots() -> [URL] {
+        var roots: [URL] = []
+        if let res = Bundle.main.resourceURL {
+            roots.append(res)
+        }
+        var walk = Bundle.main.bundleURL.deletingLastPathComponent()
+        for _ in 0..<5 {
+            roots.append(walk)
+            walk.deleteLastPathComponent()
+        }
+        roots.append(URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true))
+        let sourceRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Wallpaper
+            .deletingLastPathComponent() // WijetiMacOS
+            .deletingLastPathComponent() // Sources
+            .deletingLastPathComponent() // Repo root
+        roots.append(sourceRoot)
+        return roots
+    }
+
+    private func resolveAssetURL(_ raw: String) -> URL? {
+        if raw.hasPrefix("/") {
+            let url = URL(fileURLWithPath: raw)
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        }
+        if let root = catalogRootURL {
+            let candidate = root.appendingPathComponent(raw)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        if let res = Bundle.main.resourceURL {
+            let candidate = res.appendingPathComponent(raw)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private func persist() {
+        try? settingsStore.save(settings)
+    }
+
+    private func notifyChange() {
+        onStateChange?()
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+    }
+}

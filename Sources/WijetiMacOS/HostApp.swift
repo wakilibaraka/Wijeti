@@ -37,6 +37,8 @@ public final class HostApp {
     /// Live video wallpapers. Its own settings file and its own desktop windows; enabling it
     /// turns the still-picture engine off, and vice versa.
     let videoWallpaper: VideoWallpaperController
+    /// 4-layer depth wallpapers, customizable Depth Clock, Companion HUD, and Music Dock.
+    let depthWallpaper: DepthWallpaperController
     /// Dynamic `.heic` packs (Solar, Time, Appearance) played directly by Wijeti's scheduler.
     let dynamicWallpaper: DynamicWallpaperController
     /// On-disk cache for downloaded aerial scenes, shared with the catalogue UI.
@@ -102,6 +104,7 @@ public final class HostApp {
         )
         videoCache = cache
         videoWallpaper = VideoWallpaperController(store: videoStore, cache: cache)
+        depthWallpaper = DepthWallpaperController(bridge: bridge, settingsDirectory: settingsDirectory)
         dynamicWallpaper = DynamicWallpaperController(
             bridge: bridge, settingsDirectory: settingsDirectory
         )
@@ -109,6 +112,9 @@ public final class HostApp {
         overlay = OverlayController(
             store: OverlayLayoutStore(url: settingsDirectory.appendingPathComponent("Overlay.json"))
         )
+        coordinator.externalSnapFramesProvider = { [weak depthWallpaper] uuid in
+            MainActor.assumeIsolated { depthWallpaper?.snapFrames(forDisplayUUID: uuid) ?? [] }
+        }
 
         let serverResources = platform
         let launchFlags = flags
@@ -152,6 +158,7 @@ public final class HostApp {
         installStarterWidgetIfNeeded()
         wallpaper.start()
         videoWallpaper.start()
+        depthWallpaper.start()
         dynamicWallpaper.start()
         overlay.start()
         lockScreen.start()
@@ -234,6 +241,7 @@ public final class HostApp {
 
     public func stop() {
         overlay.stop()
+        MainActor.assumeIsolated { depthWallpaper.stop() }
         MainActor.assumeIsolated { dynamicWallpaper.stop() }
         MainActor.assumeIsolated { videoWallpaper.stop() }
         pollTimer?.invalidate()

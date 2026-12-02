@@ -102,6 +102,10 @@ fi
 
 # The widget library: bundled presets plus the Catalog.json the picker reads.
 cp -R "$ROOT/Resources/presets" "$APP/Contents/Resources/presets"
+# Built-in 4-layer depth wallpaper packs and manifest.
+mkdir -p "$APP/Contents/Resources/catalog"
+cp "$ROOT/catalog/wallpapers.json" "$APP/Contents/Resources/catalog/wallpapers.json"
+cp -R "$ROOT/wallpapers" "$APP/Contents/Resources/wallpapers"
 
 cp "$ROOT/Resources/Wijeti.sdef" "$APP/Contents/Resources/Wijeti.sdef"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE.md" "$APP/Contents/Resources/"

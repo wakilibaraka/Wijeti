@@ -1,6 +1,25 @@
 import Foundation
 import WijetiCore
 
+public enum MediaRemoteCommand: Int, Sendable {
+    case play = 0
+    case pause = 1
+    case togglePlayPause = 2
+    case nextTrack = 4
+    case previousTrack = 5
+}
+
+/// Rich track metadata including optional decoded artwork for the interactive Music Dock.
+public struct NowPlayingRichTrack: Equatable, Sendable {
+    public var snapshot: NowPlayingSnapshot
+    public var artworkData: Data?
+
+    public init(snapshot: NowPlayingSnapshot, artworkData: Data? = nil) {
+        self.snapshot = snapshot
+        self.artworkData = artworkData
+    }
+}
+
 /// What the adapter prints, mapped to the bridge's own snapshot type.
 ///
 /// Split out so the JSON contract can be tested without launching a process.
@@ -10,8 +29,10 @@ struct NowPlayingPayload: Decodable, Equatable {
     var album: String?
     var duration: Double?
     var elapsedTime: Double?
+    var elapsedTimeNow: Double?
     var playbackRate: Double?
     var playing: Bool?
+    var artworkData: String?
 
     /// Nil when there is no track: an empty title is what the adapter prints for "nothing playing"
     /// and must not become a card with a blank line in it.
@@ -24,35 +45,34 @@ struct NowPlayingPayload: Decodable, Equatable {
             artist: performer?.isEmpty == true ? nil : performer,
             album: album?.isEmpty == true ? nil : album,
             isPlaying: playing ?? ((playbackRate ?? 0) > 0),
-            elapsed: elapsedTime,
+            elapsed: elapsedTimeNow ?? elapsedTime,
             duration: duration
         )
     }
+
+    var richTrack: NowPlayingRichTrack? {
+        guard let snapshot else { return nil }
+        let art = artworkData.flatMap { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }
+        return NowPlayingRichTrack(snapshot: snapshot, artworkData: art)
+    }
 }
 
-/// Reads the system's now-playing track when nobody is publishing one to the bridge.
-///
-/// The bridge is the preferred source: it is one file read, and while KatiKati runs it is always
-/// current. With KatiKati closed there is no publisher, so this runs the bundled MediaRemote
-/// adapter one-shot — the same adapter KatiKati uses — which reports what the system's own Now
-/// Playing does, for every player including browser-based ones.
-///
-/// Everything degrades quietly: without perl, without the framework, or with nothing playing it
-/// returns nil and the card is simply not drawn. It is never a reason for the surface to fail.
+/// Reads the system's now-playing track when nobody is publishing one to the bridge,
+/// and forwards transport commands / seeks through the bundled MediaRemote adapter.
 public final class NowPlayingProbe {
     private let adapterURL: URL?
     private let frameworkURL: URL?
     private let queue = DispatchQueue(label: "com.wijeti.now-playing", qos: .utility)
     private let lock = NSLock()
-    private var cached: NowPlayingSnapshot?
+    private var cached: NowPlayingRichTrack?
     private var refreshedAt = Date.distantPast
     private var running = false
     private var failureLogged = false
 
-    /// Called on the main queue when a read changes the answer. The surface uses it to redraw:
-    /// the first `snapshot()` starts the read and returns nil, so without this the card would wait
-    /// for the next lock instead of appearing a tenth of a second later.
+    /// Called on the main queue when a read changes the answer.
     var onUpdate: ((NowPlayingSnapshot?) -> Void)?
+    /// Called on the main queue with full track + artwork data.
+    var onRichUpdate: ((NowPlayingRichTrack?) -> Void)?
 
     public init(bundle: Bundle = .main) {
         adapterURL = bundle.url(forResource: "mediaremote-adapter", withExtension: "pl")
@@ -61,10 +81,11 @@ public final class NowPlayingProbe {
     }
 
     /// The last reading, refreshed in the background when it is older than `maxAge`.
-    ///
-    /// Never blocks the caller: the first call returns nil and starts the read, which is why the
-    /// surface also warms it when it is shown.
     func snapshot(maxAge: TimeInterval = 4) -> NowPlayingSnapshot? {
+        track(maxAge: maxAge)?.snapshot
+    }
+
+    func track(maxAge: TimeInterval = 2) -> NowPlayingRichTrack? {
         lock.lock()
         let stale = Date().timeIntervalSince(refreshedAt) >= maxAge
         let value = cached
@@ -73,13 +94,51 @@ public final class NowPlayingProbe {
         return value
     }
 
+    /// Sends a play/pause/next/previous command asynchronously via `mediaremote-adapter.pl`.
+    public func sendCommand(_ command: MediaRemoteCommand, completion: (() -> Void)? = nil) {
+        guard let adapter = adapterURL, let framework = frameworkURL,
+              FileManager.default.isExecutableFile(atPath: "/usr/bin/perl") else { return }
+        queue.async { [weak self] in
+            Self.runOneShot(adapter: adapter, framework: framework, args: ["send", String(command.rawValue)])
+            self?.forceRefresh()
+            if let completion {
+                DispatchQueue.main.async(execute: completion)
+            }
+        }
+    }
+
+    /// Seeks the active player to `seconds` asynchronously via `mediaremote-adapter.pl`.
+    public func seek(toSeconds seconds: Double, completion: (() -> Void)? = nil) {
+        guard let adapter = adapterURL, let framework = frameworkURL,
+              FileManager.default.isExecutableFile(atPath: "/usr/bin/perl") else { return }
+        let micros = max(0, Int64((seconds * 1_000_000).rounded()))
+        queue.async { [weak self] in
+            Self.runOneShot(adapter: adapter, framework: framework, args: ["seek", String(micros)])
+            self?.forceRefresh()
+            if let completion {
+                DispatchQueue.main.async(execute: completion)
+            }
+        }
+    }
+
     /// One synchronous read, for tests and for the `--now-playing` dump.
     public static func read(adapter: URL?, framework: URL?, timeout: TimeInterval = 3) -> NowPlayingSnapshot? {
+        readRich(adapter: adapter, framework: framework, includeArtwork: false, timeout: timeout)?.snapshot
+    }
+
+    static func readRich(
+        adapter: URL?,
+        framework: URL?,
+        includeArtwork: Bool = true,
+        timeout: TimeInterval = 3
+    ) -> NowPlayingRichTrack? {
         guard let adapter, let framework,
               FileManager.default.isExecutableFile(atPath: "/usr/bin/perl") else { return nil }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        process.arguments = [adapter.path, framework.path, "get"]
+        var args = [adapter.path, framework.path, "get", "--now"]
+        if !includeArtwork { args.append("--no-artwork") }
+        process.arguments = args
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
@@ -88,8 +147,6 @@ public final class NowPlayingProbe {
         } catch {
             return nil
         }
-        // A wedged adapter must not hold the caller forever. Terminating it is safe: it is a
-        // one-shot reader with no state.
         let deadline = DispatchTime.now() + timeout
         let finished = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in finished.signal() }
@@ -101,7 +158,28 @@ public final class NowPlayingProbe {
         guard !data.isEmpty,
               let payload = try? JSONDecoder().decode(NowPlayingPayload.self, from: data)
         else { return nil }
-        return payload.snapshot
+        return payload.richTrack
+    }
+
+    private static func runOneShot(adapter: URL, framework: URL, args: [String], timeout: TimeInterval = 2) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        process.arguments = [adapter.path, framework.path] + args
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return }
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        if finished.wait(timeout: .now() + timeout) == .timedOut {
+            process.terminate()
+        }
+    }
+
+    private func forceRefresh() {
+        lock.lock()
+        refreshedAt = .distantPast
+        lock.unlock()
+        refresh()
     }
 
     private func refresh() {
@@ -118,20 +196,24 @@ public final class NowPlayingProbe {
         let framework = frameworkURL
         queue.async { [weak self] in
             guard let self else { return }
-            let value = Self.read(adapter: adapter, framework: framework)
+            let value = Self.readRich(adapter: adapter, framework: framework, includeArtwork: true)
             self.lock.lock()
             let changed = self.cached != value
+            let snapshotChanged = self.cached?.snapshot != value?.snapshot
             self.cached = value
             self.running = false
             let logFailure = value == nil && !self.failureLogged
             if value != nil { self.failureLogged = false } else if logFailure { self.failureLogged = true }
             self.lock.unlock()
             if changed {
-                DispatchQueue.main.async { [weak self] in self?.onUpdate?(value) }
+                DispatchQueue.main.async { [weak self] in
+                    self?.onRichUpdate?(value)
+                    if snapshotChanged {
+                        self?.onUpdate?(value?.snapshot)
+                    }
+                }
             }
             if logFailure {
-                // One line, once: a missing adapter is a packaging problem and should be visible
-                // in the log without filling it every four seconds.
                 NSLog("now-playing: adapter unavailable or nothing playing (%@)",
                       adapter == nil ? "no adapter in bundle" : "no track")
             }

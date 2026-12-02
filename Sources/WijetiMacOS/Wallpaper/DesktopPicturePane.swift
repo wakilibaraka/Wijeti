@@ -36,6 +36,12 @@ final class DesktopPictureModel: ObservableObject {
     // Live HUD overlay
     @Published private(set) var overlay: OverlayLayout
 
+    // 4-Layer Depth Scenes
+    @Published private(set) var depth: DepthWallpaperSettings
+    @Published private(set) var depthPacks: [DepthScenePack] = []
+    @Published private(set) var depthMessage = ""
+    @Published private(set) var depthBusy = false
+
     // Aerial catalogue, cache and feeds
     @Published var catalogFilter = AerialCatalogFilter()
     @Published private(set) var cacheBytes: Int64 = 0
@@ -46,6 +52,7 @@ final class DesktopPictureModel: ObservableObject {
     private let host: HostApp
     private var videoObserver: NSObjectProtocol?
     private var overlayObserver: NSObjectProtocol?
+    private var depthObserver: NSObjectProtocol?
 
     init(host: HostApp) {
         self.host = host
@@ -57,6 +64,8 @@ final class DesktopPictureModel: ObservableObject {
         lockScreenWidgets = host.lockScreen.settings.widgets
         video = host.videoWallpaper.settings
         overlay = host.overlay.layout
+        depth = host.depthWallpaper.settings
+        depthPacks = host.depthWallpaper.allPacks
         refresh()
         refreshVideo()
         refreshCache()
@@ -74,22 +83,32 @@ final class DesktopPictureModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.overlay = self?.host.overlay.layout ?? OverlayLayout() }
         }
+        depthObserver = NotificationCenter.default.addObserver(
+            forName: DepthWallpaperController.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshDepth() }
+        }
     }
 
     deinit {
         if let videoObserver { NotificationCenter.default.removeObserver(videoObserver) }
         if let overlayObserver { NotificationCenter.default.removeObserver(overlayObserver) }
+        if let depthObserver { NotificationCenter.default.removeObserver(depthObserver) }
     }
 
     // MARK: Still scenes
 
     func setMode(_ mode: WallpaperMode) {
-        if mode.isActive, host.videoWallpaper.isEnabled {
-            host.videoWallpaper.setEnabled(false)
+        if mode.isActive {
+            if host.videoWallpaper.isEnabled { host.videoWallpaper.setEnabled(false) }
+            if host.depthWallpaper.isEnabled { host.depthWallpaper.setEnabled(false) }
         }
         host.wallpaper.setMode(mode)
         refresh()
         refreshVideo()
+        refreshDepth()
     }
 
     /// Asks for a folder of pictures. Cancelling keeps whatever was configured.
@@ -235,12 +254,138 @@ final class DesktopPictureModel: ObservableObject {
 
     func setVideoEnabled(_ enabled: Bool) {
         if enabled {
-            // One engine at a time: the still picture and the video both own the desktop.
+            // One engine at a time: the still picture, depth scenes, and video all own the desktop.
             host.wallpaper.setMode(.off)
+            if host.depthWallpaper.isEnabled { host.depthWallpaper.setEnabled(false) }
             refresh()
+            refreshDepth()
         }
         host.videoWallpaper.setEnabled(enabled)
         refreshVideo()
+    }
+
+    // MARK: 4-Layer Depth Scenes
+
+    func refreshDepth() {
+        depth = host.depthWallpaper.settings
+        depthPacks = host.depthWallpaper.allPacks
+    }
+
+    func setDepthEnabled(_ enabled: Bool) {
+        if enabled {
+            host.wallpaper.setMode(.off)
+            if host.videoWallpaper.isEnabled { host.videoWallpaper.setEnabled(false) }
+            refresh()
+            refreshVideo()
+        }
+        host.depthWallpaper.setEnabled(enabled)
+        refreshDepth()
+    }
+
+    func updateDepth(_ mutate: (inout DepthWallpaperSettings) -> Void, animated: Bool = false) {
+        host.depthWallpaper.update(mutate, animated: animated)
+        refreshDepth()
+    }
+
+    func setDepthPack(_ packID: String) {
+        updateDepth({ $0.activePackID = packID }, animated: true)
+    }
+
+    var connectedDisplays: [(uuid: String, name: String)] {
+        NSScreen.screens.enumerated().compactMap { idx, screen in
+            guard let uuid = WallpaperEngine.displayUUID(for: screen) else { return nil }
+            return (uuid: uuid, name: "Display \(idx + 1): \(screen.localizedName)")
+        }
+    }
+
+    func setDisplaySceneAssignment(displayUUID: String, packID: String?) {
+        updateDepth({ settings in
+            if let packID {
+                settings.displaySceneAssignments[displayUUID] = packID
+            } else {
+                settings.displaySceneAssignments.removeValue(forKey: displayUUID)
+            }
+        }, animated: true)
+    }
+
+    func importCustomDepthPhoto() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        panel.prompt = "Add Depth Photo"
+        panel.message = "Choose a photo. Wijeti uses Apple Vision to cut out the foreground subject automatically."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        depthBusy = true
+        depthMessage = "Generating foreground depth mask…"
+        host.depthWallpaper.importCustomSinglePhoto(from: url) { [weak self] result in
+            guard let self else { return }
+            self.depthBusy = false
+            switch result {
+            case .success(let pack):
+                self.refreshDepth()
+                self.depthMessage = "Added “\(pack.name)” with automatic foreground mask."
+            case .failure(let error):
+                self.depthMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func importCustomDepthFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import Scene Folder"
+        panel.message = "Choose a folder with sunrise/day/sunset/night photos (and optional *-mask.png cutouts)."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        depthBusy = true
+        depthMessage = "Segmenting multi-phase scene…"
+        host.depthWallpaper.importCustomPhaseFolder(from: url) { [weak self] result in
+            guard let self else { return }
+            self.depthBusy = false
+            switch result {
+            case .success(let pack):
+                self.refreshDepth()
+                self.depthMessage = "Imported “\(pack.name)” (\(pack.phases.count) phase(s))."
+            case .failure(let error):
+                self.depthMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func setCustomMaskOverride() {
+        let activeID = depth.activePackID
+        guard depth.customPacks.contains(where: { $0.id == activeID }) else {
+            depthMessage = "Select a custom photo or custom pack first to override its mask."
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.png]
+        panel.prompt = "Use Mask PNG"
+        panel.message = "Choose a transparent-sky PNG cutout matching your photo."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try host.depthWallpaper.applyManualMask(from: url, toCustomPackID: activeID)
+            refreshDepth()
+            depthMessage = "Applied custom mask \(url.lastPathComponent)."
+        } catch {
+            depthMessage = error.localizedDescription
+        }
+    }
+
+    func deleteActiveCustomPack() {
+        let activeID = depth.activePackID
+        guard depth.customPacks.contains(where: { $0.id == activeID }) else { return }
+        host.depthWallpaper.deleteCustomPack(id: activeID)
+        refreshDepth()
+        depthMessage = "Removed custom scene."
     }
 
     func updateVideo(_ mutate: (inout DesktopVideoSettings) -> Void) {
@@ -491,6 +636,7 @@ struct DesktopPicturePane: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: AppMetrics.sectionSpacing) {
+                    DepthScenesCard(model: model)
                     videoCard
                     catalogueCard
                     cacheCard
@@ -1461,5 +1607,260 @@ private struct PaneCard<Content: View>: View {
         .padding(AppMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .appCardSurface(interactive: false)
+    }
+}
+
+// MARK: - 4-Layer Depth Scenes Card
+
+private struct DepthScenesCard: View {
+    @ObservedObject var model: DesktopPictureModel
+
+    private var activeIsCustom: Bool {
+        model.depth.customPacks.contains(where: { $0.id == model.depth.activePackID })
+    }
+
+    var body: some View {
+        PaneCard(
+            title: "Depth scenes (4-layer)",
+            note: "Base wallpaper → customizable Depth Clock → foreground subject cutout → companion HUD and pinned Music Dock. Turning this on turns Video and Still wallpaper off."
+        ) {
+            Toggle("Depth wallpaper & companion suite", isOn: Binding(
+                get: { model.depth.isEnabled },
+                set: { model.setDepthEnabled($0) }
+            ))
+
+            SettingsPickerRow(title: "Default scene") {
+                Picker("Default scene", selection: Binding(
+                    get: { model.depth.activePackID },
+                    set: { model.setDepthPack($0) }
+                )) {
+                    ForEach(model.depthPacks) { pack in
+                        Text(pack.isCustom ? "\(pack.name) (Custom)" : pack.name).tag(pack.id)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            if model.connectedDisplays.count > 1 {
+                ForEach(model.connectedDisplays, id: \.uuid) { display in
+                    SettingsPickerRow(title: display.name) {
+                        Picker(display.name, selection: Binding(
+                            get: { model.depth.displaySceneAssignments[display.uuid] ?? "__default__" },
+                            set: { value in
+                                model.setDisplaySceneAssignment(
+                                    displayUUID: display.uuid,
+                                    packID: value == "__default__" ? nil : value
+                                )
+                            }
+                        )) {
+                            Text("Follow default").tag("__default__")
+                            ForEach(model.depthPacks) { pack in
+                                Text(pack.name).tag(pack.id)
+                            }
+                        }
+                        .labelsHidden()
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button("Attach Custom Photo…") { model.importCustomDepthPhoto() }
+                    .disabled(model.depthBusy)
+                Button("Import 4-Phase Folder…") { model.importCustomDepthFolder() }
+                    .disabled(model.depthBusy)
+                if activeIsCustom {
+                    Button("Custom Mask PNG…") { model.setCustomMaskOverride() }
+                    Button("Remove", role: .destructive) { model.deleteActiveCustomPack() }
+                }
+                Spacer(minLength: 0)
+            }
+
+            if !model.depthMessage.isEmpty {
+                Text(model.depthMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            // Time-of-day scheduler / manual scrubber
+            SettingsPickerRow(title: "Time of day") {
+                Picker("Time of day", selection: Binding(
+                    get: { model.depth.phaseOverride?.rawValue ?? "auto" },
+                    set: { raw in
+                        model.updateDepth({
+                            $0.phaseOverride = raw == "auto" ? nil : DepthPhaseKind(rawValue: raw)
+                            if raw != "auto" { $0.scrubberMinutes = nil }
+                        }, animated: true)
+                    }
+                )) {
+                    Text("Auto Live").tag("auto")
+                    ForEach(DepthPhaseKind.allCases) { phase in
+                        Text(phase.title).tag(phase.rawValue)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            HStack(spacing: 12) {
+                Toggle("Preview time scrubber", isOn: Binding(
+                    get: { model.depth.scrubberMinutes != nil },
+                    set: { on in
+                        model.updateDepth({
+                            $0.scrubberMinutes = on ? 9 * 60 + 19 : nil
+                            if on { $0.phaseOverride = nil }
+                        }, animated: true)
+                    }
+                ))
+                if let minutes = model.depth.scrubberMinutes {
+                    Slider(
+                        value: Binding(
+                            get: { Double(minutes) },
+                            set: { val in
+                                model.updateDepth({
+                                    $0.phaseOverride = nil
+                                    $0.scrubberMinutes = Int(val.rounded())
+                                }, animated: false)
+                            }
+                        ),
+                        in: 0...1439,
+                        step: 15
+                    )
+                    Text(String(format: "%02d:%02d", minutes / 60, minutes % 60))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 48, alignment: .trailing)
+                }
+            }
+
+            Divider()
+
+            // Depth Clock inspector
+            SettingsPickerRow(title: "Clock font") {
+                Picker("Clock font", selection: Binding(
+                    get: { model.depth.clockStyle.fontFamily },
+                    set: { font in model.updateDepth { $0.clockStyle.fontFamily = font } }
+                )) {
+                    ForEach(DepthClockFont.allCases) { font in
+                        Text(font.title).tag(font)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            SliderRow(
+                title: "Clock size",
+                value: model.depth.clockStyle.fontSizeVw,
+                range: 12...32,
+                step: 1,
+                valueText: "\(Int(model.depth.clockStyle.fontSizeVw)) vw"
+            ) { val in
+                model.updateDepth { $0.clockStyle.fontSizeVw = val }
+            }
+
+            SliderRow(
+                title: "Clock opacity",
+                value: model.depth.clockStyle.opacity * 100,
+                range: 20...100,
+                step: 2,
+                valueText: "\(Int((model.depth.clockStyle.opacity * 100).rounded()))%"
+            ) { val in
+                model.updateDepth { $0.clockStyle.opacity = val / 100.0 }
+            }
+
+            SliderRow(
+                title: "Clock vertical offset",
+                value: model.depth.clockStyle.offsetYPercent,
+                range: -25...25,
+                step: 1,
+                valueText: "\(Int(model.depth.clockStyle.offsetYPercent))%"
+            ) { val in
+                model.updateDepth { $0.clockStyle.offsetYPercent = val }
+            }
+
+            HStack(spacing: 16) {
+                Toggle("Depth mask occlusion", isOn: Binding(
+                    get: { model.depth.clockStyle.depthOcclusionEnabled },
+                    set: { on in model.updateDepth { $0.clockStyle.depthOcclusionEnabled = on } }
+                ))
+                Toggle("Auto sky tint", isOn: Binding(
+                    get: { model.depth.clockStyle.autoTint },
+                    set: { on in model.updateDepth { $0.clockStyle.autoTint = on } }
+                ))
+                Toggle("24-hour", isOn: Binding(
+                    get: { model.depth.clockStyle.use24Hour },
+                    set: { on in model.updateDepth { $0.clockStyle.use24Hour = on } }
+                ))
+            }
+
+            Divider()
+
+            // Companion suite & pinned Music Dock
+            HStack(spacing: 14) {
+                Toggle("Top-center weather/date", isOn: Binding(
+                    get: { model.depth.companions.showTopCenterPill },
+                    set: { on in model.updateDepth { $0.companions.showTopCenterPill = on } }
+                ))
+                Toggle("Battery bar", isOn: Binding(
+                    get: { model.depth.companions.showBatteryWidget },
+                    set: { on in model.updateDepth { $0.companions.showBatteryWidget = on } }
+                ))
+                Toggle("Monthly calendar", isOn: Binding(
+                    get: { model.depth.companions.showCalendarWidget },
+                    set: { on in model.updateDepth { $0.companions.showCalendarWidget = on } }
+                ))
+            }
+
+            HStack(spacing: 14) {
+                Toggle("Music dock", isOn: Binding(
+                    get: { model.depth.companions.showMusicDock },
+                    set: { on in model.updateDepth { $0.companions.showMusicDock = on } }
+                ))
+                Toggle("Pin to bottom-center", isOn: Binding(
+                    get: { model.depth.companions.musicDockPinnedToReference },
+                    set: { on in model.updateDepth { $0.companions.musicDockPinnedToReference = on } }
+                ))
+                Toggle("Preview when idle", isOn: Binding(
+                    get: { model.depth.companions.previewMusicDockWhenIdle },
+                    set: { on in model.updateDepth { $0.companions.previewMusicDockWhenIdle = on } }
+                ))
+            }
+
+            SettingsPickerRow(title: "Music dock theme") {
+                Picker("Music dock theme", selection: Binding(
+                    get: { model.depth.companions.musicDockTheme },
+                    set: { theme in model.updateDepth { $0.companions.musicDockTheme = theme } }
+                )) {
+                    ForEach(MusicDockTheme.allCases) { theme in
+                        Text(theme.title).tag(theme)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            SettingsPickerRow(title: "When nothing is playing") {
+                Picker("When nothing is playing", selection: Binding(
+                    get: { model.depth.companions.musicDockIdleBehavior },
+                    set: { behavior in model.updateDepth { $0.companions.musicDockIdleBehavior = behavior } }
+                )) {
+                    ForEach(MusicDockIdleBehavior.allCases) { behavior in
+                        Text(behavior.title).tag(behavior)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            SettingsPickerRow(title: "Companion displays") {
+                Picker("Companion displays", selection: Binding(
+                    get: { model.depth.companions.displayPolicy },
+                    set: { policy in model.updateDepth { $0.companions.displayPolicy = policy } }
+                )) {
+                    ForEach(CompanionDisplayPolicy.allCases) { policy in
+                        Text(policy.title).tag(policy)
+                    }
+                }
+                .labelsHidden()
+            }
+        }
     }
 }
