@@ -176,3 +176,19 @@ final class WijetiBridgeTests: XCTestCase {
         XCTAssertNil(WijetiURLRouter.action(from: URL(string: "wijeti://nonsense")!))
     }
 }
+
+extension WijetiBridgeTests {
+    func testWallpaperUpdatesRetainPublishedWidgets() {
+        let livePeer = BridgePeer(pid: 42, bundleIdentifier: BridgeContract.wijetiBundleID, updatedAt: 123)
+        let widget = WidgetPublication(id: "digitalClock")
+        var state = WijetiBridgeState(peer: livePeer, claimedSurfaces: [.desktopWidgets], widgets: [widget])
+        state.updateWallpaper(WallpaperPublication(mode: "time"), claimed: true, peer: livePeer)
+        XCTAssertEqual(state.widgets, [widget])
+        XCTAssertTrue(state.claims(.desktopWidgets))
+        XCTAssertTrue(state.claims(.wallpaper))
+        state.updateWallpaper(WallpaperPublication(), claimed: false, peer: livePeer)
+        XCTAssertEqual(state.widgets, [widget])
+        XCTAssertTrue(state.claims(.desktopWidgets))
+        XCTAssertFalse(state.claims(.wallpaper))
+    }
+}

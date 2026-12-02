@@ -521,6 +521,14 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
 
     public func claims(_ surface: BridgeSurface) -> Bool { claimedSurfaces.contains(surface) }
 
+    public mutating func updateWallpaper(_ publication: WallpaperPublication, claimed: Bool, peer: BridgePeer) {
+        self.peer = peer
+        wallpaper = publication
+        claimedSurfaces = claimed
+            ? BridgeClaimMerge.adding([.wallpaper], to: claimedSurfaces)
+            : BridgeClaimMerge.removing([.wallpaper], from: claimedSurfaces)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, peer, claimedSurfaces, wallpaper, widgets, lockScreenTokens, widgetLayout
     }
