@@ -513,7 +513,7 @@ final class DepthWallpaperController {
         return roots
     }
 
-    private func resolveAssetURL(_ raw: String) -> URL? {
+    func resolveAssetURL(_ raw: String) -> URL? {
         if raw.hasPrefix("/") {
             let url = URL(fileURLWithPath: raw)
             return FileManager.default.fileExists(atPath: url.path) ? url : nil

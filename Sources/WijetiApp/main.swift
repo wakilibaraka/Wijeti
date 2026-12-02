@@ -689,8 +689,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.appearance = appearance.appearance
                 settle()
 
-                // Regular width: sidebar + gallery + preview.
+                // Regular width: Home Command Center + Settings.
                 NSLog("ui capture: settings layout (regular) — %@", self.preferences.layoutSummary)
+                self.library.model.selectedSection = .home
+                settle(0.5)
                 captures.append(("library-\(appearance.suffix).png", self.library.snapshotWindowImage()))
                 for tab in PreferencesModel.Tab.allCases {
                     self.preferences.select(tab: tab)
@@ -702,10 +704,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 captures.append(("onboarding-\(appearance.suffix).png", self.onboarding.snapshotWindowImage()))
 
-                // A half-screen tile: the same views have to stay usable at the window minimums.
-                // The layout needs a couple of passes to settle at the new size — the hosted
-                // preview web view keeps its old frame for a beat otherwise, and capture reads
-                // the frames it finds.
+                // A half-screen tile: test compact Widget Gallery and Preview panes.
+                self.library.model.selectedSection = .allWidgets
                 self.library.window?.setContentSize(AppMetrics.libraryMinimum)
                 self.preferences.resizeForCapture(
                     width: AppMetrics.settingsMinimum.width,
@@ -728,6 +728,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 captures.append(("settings-compact-\(appearance.suffix).png", self.preferences.snapshotWindowImage()))
                 NSLog("ui capture: settings layout — %@", self.preferences.layoutSummary)
 
+                self.library.model.selectedSection = .home
                 self.library.window?.setContentSize(regularSize)
                 self.preferences.resizeForCapture(width: 860, height: 640)
                 settle(0.5)

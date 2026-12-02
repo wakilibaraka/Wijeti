@@ -12,14 +12,6 @@ import WijetiCore
 struct WidgetLibraryView: View {
     @ObservedObject var model: WidgetLibraryModel
 
-    private enum Source: Hashable {
-        case all
-        case installed
-        case wallpaper
-        case dynamicCreator
-        case category(String)
-    }
-
     // Shared metrics: the library uses the same spacing and radii as Settings and onboarding.
     private static let gutter = AppMetrics.paneGutter
     private static let radius = AppMetrics.cardRadius
@@ -36,9 +28,14 @@ struct WidgetLibraryView: View {
     /// True while the sidebar was folded away by the narrow layout rather than by the user, so
     /// widening the window restores it without overruling a manual choice.
     @State private var autoCollapsedSidebar = false
-    /// True while the sidebar's Wallpaper row is the selection. The desktop picture is part of
-    /// the main window, not a hidden preference: it sits behind every widget the gallery lists.
-    @State private var showingWallpaper = false
+
+    private var currentDisplaySize: CGSize {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        guard let frame = screen?.frame, frame.width > 1, frame.height > 1 else {
+            return CGSize(width: 1710, height: 1112)
+        }
+        return frame.size
+    }
 
 
     private var showsInspector: Bool {
@@ -117,26 +114,20 @@ struct WidgetLibraryView: View {
 
                 Menu {
                     if columnVisibility == .detailOnly {
-                        Button(WijetiL10n.localized(.widgetLibraryAllWidgets)) { model.selectedCategory = nil; model.showRecentFirst = false }
-                        Button(WijetiL10n.localized(.widgetLibraryInstalled)) { model.selectedCategory = nil; model.showRecentFirst = true }
+                        Button(WijetiL10n.localized(.studioHomeSidebar)) { applySection(.home) }
+                        Button(WijetiL10n.localized(.widgetLibraryAllWidgets)) { applySection(.allWidgets) }
+                        Button(WijetiL10n.localized(.widgetLibraryInstalled)) { applySection(.installedWidgets) }
                         Divider()
                         ForEach(model.categories, id: \.self) { category in
-                            Button(category) { model.selectedCategory = category; model.showRecentFirst = false }
+                            Button(category) { applySection(.category(category)) }
                         }
                         Divider()
                     }
-                    Button(WijetiL10n.localized(.widgetLibraryWallpaperCategory)) {
-                        model.selectedCategory = nil
-                        model.showRecentFirst = false
-                        showingWallpaper = true
-                        model.showDynamicCreator = false
-                    }
-                    Button(WijetiL10n.localized(.widgetLibraryDynamicCreatorCategory)) {
-                        model.selectedCategory = nil
-                        model.showRecentFirst = false
-                        showingWallpaper = false
-                        model.showDynamicCreator = true
-                    }
+                    Button(WijetiL10n.localized(.widgetLibraryWallpaperCategory)) { applySection(.wallpapers) }
+                    Button(WijetiL10n.localized(.studioLockScreenSidebar)) { applySection(.lockScreen) }
+                    Button(WijetiL10n.localized(.widgetLibraryDynamicCreatorCategory)) { applySection(.dynamicCreator) }
+                    Button(WijetiL10n.localized(.studioKatiKatiBridgeSidebar)) { applySection(.katikatiBridge) }
+                    Button(WijetiL10n.localized(.settingsTitle)) { applySection(.settings) }
                     Button(WijetiL10n.localized(.widgetLibrarySelectAll)) { selectAll(items) }
                         .keyboardShortcut("a", modifiers: .command)
                     Divider()
@@ -215,32 +206,69 @@ struct WidgetLibraryView: View {
     private func detailContent(in size: CGSize) -> some View {
         let width = max(size.width, 1)
         let height = max(size.height, 1)
-        if showingWallpaper {
+        switch model.selectedSection {
+        case .home:
+            HomeCommandCenterView(
+                model: model,
+                desktop: model.desktopPicture,
+                lockStudio: model.lockScreenStudio,
+                probe: model.permissionProbe,
+                bridge: model.bridgeHost,
+                onNavigate: { applySection($0) }
+            )
+            .frame(width: width, height: height)
+        case .wallpapers:
             DesktopPicturePane(model: model.desktopPicture)
                 .frame(width: width, height: height)
-        } else if model.showDynamicCreator {
+        case .lockScreen:
+            LockScreenStudioView(model: model.lockScreenStudio, display: currentDisplaySize)
+                .frame(width: width, height: height)
+        case .dynamicCreator:
             DynamicStudioView(model: model.dynamicStudio)
                 .frame(width: width, height: height)
-        } else if isCompact {
-            if showsInspector {
-                inspector
-                    .frame(width: width, height: height)
-            } else {
-                browser
-                    .frame(width: width, height: height)
-            }
-        } else {
-            HStack(spacing: 0) {
-                browser
-                if showsInspector {
-                    Divider()
-                    inspector
-                        .frame(width: min(max(width * 0.42, 420), 680), height: height)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
-            }
+        case .katikatiBridge:
+            KatiKatiBridgePane(
+                model: model,
+                bridge: model.bridgeHost,
+                onNavigate: { applySection($0) }
+            )
             .frame(width: width, height: height)
-            .animation(.easeInOut(duration: 0.2), value: showsInspector)
+        case .settings:
+            WidgetSettingsView(
+                model: model.preferencesModel,
+                probe: model.permissionProbe,
+                sources: model.dataSourceSettings,
+                onOpenLibrary: { applySection(.allWidgets) },
+                onShowOnboarding: {},
+                showLibraryToolbarButton: false
+            )
+            .frame(width: width, height: height)
+            .onAppear {
+                model.preferencesModel.reload()
+                model.permissionProbe.refresh()
+            }
+        case .allWidgets, .installedWidgets, .category:
+            if isCompact {
+                if showsInspector {
+                    inspector
+                        .frame(width: width, height: height)
+                } else {
+                    browser
+                        .frame(width: width, height: height)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    browser
+                    if showsInspector {
+                        Divider()
+                        inspector
+                            .frame(width: min(max(width * 0.42, 420), 680), height: height)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .frame(width: width, height: height)
+                .animation(.easeInOut(duration: 0.2), value: showsInspector)
+            }
         }
     }
 
@@ -255,42 +283,53 @@ struct WidgetLibraryView: View {
 
     // MARK: Sidebar
 
-    private var source: Binding<Source?> {
+    private func applySection(_ section: WidgetLibraryModel.StudioSection) {
+        model.selectedSection = section
+        model.showDynamicCreator = (section == .dynamicCreator)
+        switch section {
+        case .home, .wallpapers, .lockScreen, .dynamicCreator, .katikatiBridge, .settings:
+            model.selectedCategory = nil
+            model.selectedPreset = nil
+            model.selectedCustomFolder = nil
+        case .installedWidgets:
+            model.selectedCategory = nil
+            model.showRecentFirst = true
+        case .category(let category):
+            model.selectedCategory = category
+            model.showRecentFirst = false
+        case .allWidgets:
+            model.selectedCategory = nil
+            model.showRecentFirst = false
+        }
+    }
+
+    private var sectionBinding: Binding<WidgetLibraryModel.StudioSection?> {
         Binding(
-            get: {
-                if showingWallpaper { return .wallpaper }
-                if model.showDynamicCreator { return .dynamicCreator }
-                if model.showRecentFirst { return .installed }
-                if let category = model.selectedCategory { return .category(category) }
-                return .all
-            },
-            set: { item in
-                showingWallpaper = (item == .wallpaper)
-                model.showDynamicCreator = (item == .dynamicCreator)
-                switch item {
-                case .wallpaper, .dynamicCreator:
-                    model.selectedCategory = nil
-                    model.selectedPreset = nil
-                    model.selectedCustomFolder = nil
-                case .installed:
-                    model.selectedCategory = nil
-                    model.showRecentFirst = true
-                case .category(let category):
-                    model.selectedCategory = category
-                    model.showRecentFirst = false
-                case .all, .none:
-                    model.selectedCategory = nil
-                    model.showRecentFirst = false
-                }
-            }
+            get: { model.selectedSection },
+            set: { item in applySection(item ?? .home) }
         )
     }
 
     private var sidebar: some View {
-        List(selection: source) {
+        List(selection: sectionBinding) {
+            Section(WijetiL10n.localized(.studioSectionTitle)) {
+                Label(WijetiL10n.localized(.studioHomeSidebar), systemImage: "house")
+                    .tag(WidgetLibraryModel.StudioSection.home)
+                Label(WijetiL10n.localized(.widgetLibraryWallpaperSection),
+                      systemImage: "photo.on.rectangle.angled")
+                    .tag(WidgetLibraryModel.StudioSection.wallpapers)
+                    .help(WijetiL10n.localized(.widgetWallpaperHelp))
+                Label(WijetiL10n.localized(.studioLockScreenSidebar),
+                      systemImage: "lock.rectangle.stack")
+                    .tag(WidgetLibraryModel.StudioSection.lockScreen)
+                Label(WijetiL10n.localized(.widgetLibraryDynamicCreatorSection),
+                      systemImage: "sun.horizon")
+                    .tag(WidgetLibraryModel.StudioSection.dynamicCreator)
+                    .help(WijetiL10n.localized(.widgetDynamicCreatorHelp))
+            }
             Section(WijetiL10n.localized(.widgetSectionLibrary)) {
                 Label(WijetiL10n.localized(.widgetLibraryAllWidgetsSidebar), systemImage: "square.grid.2x2")
-                    .tag(Source.all)
+                    .tag(WidgetLibraryModel.StudioSection.allWidgets)
                 Label {
                     HStack {
                         Text(WijetiL10n.localized(.widgetLibraryInstalledSidebar))
@@ -302,21 +341,17 @@ struct WidgetLibraryView: View {
                 } icon: {
                     Image(systemName: "checkmark.circle")
                 }
-                .tag(Source.installed)
+                .tag(WidgetLibraryModel.StudioSection.installedWidgets)
             }
-            Section(WijetiL10n.localized(.widgetSectionDesktop)) {
-                Label(WijetiL10n.localized(.widgetLibraryWallpaperSection),
-                      systemImage: "photo.on.rectangle.angled")
-                    .tag(Source.wallpaper)
-                    .help(WijetiL10n.localized(.widgetWallpaperHelp))
-                Label(WijetiL10n.localized(.widgetLibraryDynamicCreatorSection),
-                      systemImage: "sun.horizon")
-                    .tag(Source.dynamicCreator)
-                    .help(WijetiL10n.localized(.widgetDynamicCreatorHelp))
+            Section(WijetiL10n.localized(.studioSystemSection)) {
+                Label(WijetiL10n.localized(.studioKatiKatiBridgeSidebar),
+                      systemImage: "arrow.left.arrow.right.square")
+                    .tag(WidgetLibraryModel.StudioSection.katikatiBridge)
+                Label(WijetiL10n.localized(.settingsTitle),
+                      systemImage: "gearshape")
+                    .tag(WidgetLibraryModel.StudioSection.settings)
             }
             Section(WijetiL10n.localized(.widgetSectionBrowseCategory)) {
-                // Counts on every category: twelve rows with no indication of how many sit
-                // behind each name meant opening a category to find out it was empty.
                 ForEach(model.categories, id: \.self) { category in
                     Label {
                         HStack(spacing: 6) {
@@ -329,7 +364,7 @@ struct WidgetLibraryView: View {
                     } icon: {
                         Image(systemName: Self.symbol(forCategory: category))
                     }
-                    .tag(Source.category(category))
+                    .tag(WidgetLibraryModel.StudioSection.category(category))
                     .help(WijetiL10n.localized(.widgetCategoryHelpWithCount))
                 }
             }
@@ -517,7 +552,9 @@ struct WidgetLibraryView: View {
     }
 
     private func selectAll(_ items: [LibraryItem]) {
-        showingWallpaper = false
+        if case .category = model.selectedSection {} else if model.selectedSection != .installedWidgets {
+            model.selectedSection = .allWidgets
+        }
         model.showDynamicCreator = false
         model.selectedPreset = nil
         model.selectedCustomFolder = nil
@@ -530,7 +567,6 @@ struct WidgetLibraryView: View {
     /// Click behaviour shared by cards and rows: ⌘ toggles, ⇧ extends a range, and in select
     /// mode every click toggles. Otherwise a click opens the single-item inspector.
     private func handleTap(_ item: LibraryItem, in items: [LibraryItem]) {
-        showingWallpaper = false
         model.showDynamicCreator = false
         let flags = NSEvent.modifierFlags
         if flags.contains(.shift), model.selectMode || !model.selection.isEmpty {

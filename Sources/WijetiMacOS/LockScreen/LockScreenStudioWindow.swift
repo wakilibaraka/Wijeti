@@ -211,7 +211,7 @@ public final class LockScreenStudioWindowController: NSObject, NSWindowDelegate 
 
 // MARK: - View
 
-private struct LockScreenStudioView: View {
+struct LockScreenStudioView: View {
     @ObservedObject var model: LockScreenStudioModel
     let display: CGSize
 

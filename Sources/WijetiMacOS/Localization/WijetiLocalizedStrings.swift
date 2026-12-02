@@ -98,6 +98,11 @@ enum WijetiLocalizedStrings {
         case widgetSectionDesktop = "Desktop (section)"
         case widgetLibraryWallpaperSection = "Wallpaper (section)"
         case widgetLibraryDynamicCreatorSection = "Dynamic Studio (section)"
+        case studioSectionTitle = "Studio"
+        case studioHomeSidebar = "Home"
+        case studioLockScreenSidebar = "Lock Screen"
+        case studioSystemSection = "System & Bridge"
+        case studioKatiKatiBridgeSidebar = "KatiKati Bridge"
         case widgetWallpaperHelp = "Choose the picture pack behind your widgets"
         case widgetDynamicCreatorHelp = "Build Solar, Time and Appearance dynamic wallpapers and play them in Wijeti"
         case widgetSectionBrowseCategory = "Browse by category"
@@ -298,5 +303,23 @@ enum WijetiLocalizedStrings {
 /// These are the strings the loader returns when no on-disk table exists
 /// for the chosen locale, and also what on-disk tables must match key-by-key.
 extension WijetiLocalizedStrings.Key {
-    var defaultEnglish: String { rawValue }
+    var defaultEnglish: String {
+        let suffixes = [
+            " (help plain)",
+            " (accessibility)",
+            " (section)",
+            " (sidebar)",
+            " (title)",
+            " (list)",
+            " (action)",
+            " (category)",
+            " (button)",
+            " (help)",
+            " (plain)"
+        ]
+        for suffix in suffixes where rawValue.hasSuffix(suffix) {
+            return String(rawValue.dropLast(suffix.count))
+        }
+        return rawValue
+    }
 }

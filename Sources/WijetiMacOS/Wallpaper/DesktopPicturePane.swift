@@ -291,6 +291,24 @@ final class DesktopPictureModel: ObservableObject {
         updateDepth({ $0.activePackID = packID }, animated: true)
     }
 
+    func activeDepthPack() -> DepthScenePack? {
+        host.depthWallpaper.pack(forID: depth.activePackID)
+    }
+
+    func activeDepthPhase() -> DepthScenePhase? {
+        activeDepthPack()?.resolvedPhase(
+            at: Date(),
+            overridePhase: depth.phaseOverride,
+            overrideMinutes: depth.scrubberMinutes,
+            latitude: depth.latitude,
+            longitude: depth.longitude
+        )
+    }
+
+    func resolveDepthAssetURL(_ raw: String) -> URL? {
+        host.depthWallpaper.resolveAssetURL(raw)
+    }
+
     var connectedDisplays: [(uuid: String, name: String)] {
         NSScreen.screens.enumerated().compactMap { idx, screen in
             guard let uuid = WallpaperEngine.displayUUID(for: screen) else { return nil }

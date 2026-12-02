@@ -27,7 +27,7 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
         let hosting = FixedSizedHostingController(rootView: view)
         hosting.sizingOptions = []
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Widget Library"
+        window.title = "Wijeti"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         // The sidebar material extends beneath the transparent title bar, while the content
         // panes keep their own opaque system backgrounds.
@@ -42,7 +42,7 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
         // Opens wide enough for three columns, but the minimum stays low so a half-screen tile
         // on a 1280-point display is still usable — below the side-by-side width the view folds
         // the sidebar away and shows one content pane at a time.
-        window.setContentSize(NSSize(width: 1180, height: 760))
+        window.setContentSize(NSSize(width: 1260, height: 780))
         window.minSize = AppMetrics.libraryMinimum
         pinHostingViewToWindowContent(window)
         window.center()
@@ -104,6 +104,7 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
     @MainActor
     public func showDynamicCreator() {
         show()
+        model.selectedSection = .dynamicCreator
         model.showDynamicCreator = true
         model.showRecentFirst = false
         model.selectedCategory = nil
@@ -254,6 +255,19 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
 /// Drives the library: what is installed, what is available, what just happened.
 @MainActor
 public final class WidgetLibraryModel: ObservableObject {
+    /// Unified Studio sidebar navigation sections.
+    public enum StudioSection: Hashable, Sendable {
+        case home
+        case wallpapers
+        case lockScreen
+        case dynamicCreator
+        case allWidgets
+        case installedWidgets
+        case katikatiBridge
+        case settings
+        case category(String)
+    }
+
     public struct Installed: Identifiable, Equatable {
         public let id: String
         public var title: String
@@ -341,10 +355,20 @@ public final class WidgetLibraryModel: ObservableObject {
     /// Popup button label for the action to run when dismissed.
     @Published public var popupActionLabel = ""
     @Published public var popupAction: (() -> Void)?
+    /// Active section in the unified Wijeti Studio sidebar (defaults to Home Command Center).
+    @Published public var selectedSection: StudioSection = .home
     /// Which installed-widget view is currently shown: the full list, or newest first.
     @Published public var showRecentFirst = false
     /// True while Desktop → Dynamic Creator is the selected pane.
-    @Published public var showDynamicCreator = false
+    @Published public var showDynamicCreator = false {
+        didSet {
+            if showDynamicCreator, selectedSection != .dynamicCreator {
+                selectedSection = .dynamicCreator
+            } else if !showDynamicCreator, selectedSection == .dynamicCreator {
+                selectedSection = .allWidgets
+            }
+        }
+    }
     /// Last-seen timestamps used to sort the "recently installed" view.
     private var lastSeenAt: [String: Date] = [:]
 
@@ -353,6 +377,14 @@ public final class WidgetLibraryModel: ObservableObject {
     let desktopPicture: DesktopPictureModel
     /// Dynamic `.heic` pack creation and live playback, shown as Desktop → Dynamic Creator.
     let dynamicStudio: DynamicStudioModel
+    /// Lock Screen Studio state shared with the embedded Lock Screen tab & Home hero.
+    let lockScreenStudio: LockScreenStudioModel
+    /// Embedded Settings model, permission probe, and data source settings.
+    let preferencesModel: PreferencesModel
+    let permissionProbe: PermissionProbe
+    let dataSourceSettings: DataSourceSettings
+    /// KatiKati bridge handle used by Home & KatiKati Bridge pane.
+    let bridgeHost: BridgeHost
     private let host: HostApp
     private let presetsDirectory: URL
     /// The folder the catalog is actually read from. Normally the app's own presets folder,
@@ -373,6 +405,11 @@ public final class WidgetLibraryModel: ObservableObject {
         self.libraryDirectory = Self.rememberedLibraryDirectory() ?? presetsDirectory
         desktopPicture = DesktopPictureModel(host: host)
         dynamicStudio = DynamicStudioModel(host: host)
+        lockScreenStudio = LockScreenStudioModel(host: host)
+        preferencesModel = PreferencesModel(host: host)
+        permissionProbe = PermissionProbe()
+        dataSourceSettings = DataSourceSettings()
+        bridgeHost = BridgeHost()
         previewController = WidgetPreviewController(
             platform: host.platform,
             loginShell: { host.loginShell }
@@ -565,7 +602,15 @@ public final class WidgetLibraryModel: ObservableObject {
     // MARK: - Preview selection
 
     /// Selects a preset and shows it in the preview pane. Nothing is installed.
-    public func select(_ preset: Preset) {
+    public func select(_ preset: Preset, navigateToGallery: Bool = true) {
+        if navigateToGallery {
+            switch selectedSection {
+            case .allWidgets, .installedWidgets, .category:
+                break
+            default:
+                selectedSection = .allWidgets
+            }
+        }
         selectedCustomFolder = nil
         selectedPreset = preset
         beginPreview()
@@ -583,10 +628,11 @@ public final class WidgetLibraryModel: ObservableObject {
         previewStatus = previewReady ? "Switching preview…" : "Starting preview…"
     }
 
-    /// First run of the window: pick something so the pane is never dead space.
+    /// First run of the window: pick something so the gallery preview is never dead space,
+    /// without navigating away from the Home Command Center on launch.
     public func autoSelectIfNeeded() {
         guard selectedPreset == nil, let first = catalog.presets.first else { return }
-        select(first)
+        select(first, navigateToGallery: false)
     }
 
     /// Re-issues the current selection after a stop (the window was closed).

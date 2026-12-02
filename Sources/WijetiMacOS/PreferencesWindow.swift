@@ -217,6 +217,7 @@ struct WidgetSettingsView: View {
     @ObservedObject var sources: DataSourceSettings
     var onOpenLibrary: () -> Void
     var onShowOnboarding: () -> Void
+    var showLibraryToolbarButton: Bool = true
 
     var body: some View {
         // `HSplitView`, not `NavigationSplitView`, for a window that has to work at any size:
@@ -233,11 +234,13 @@ struct WidgetSettingsView: View {
                 .layoutPriority(1)
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button(action: onOpenLibrary) {
-                    Label("Widget Library", systemImage: "square.grid.2x2")
+            if showLibraryToolbarButton {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: onOpenLibrary) {
+                        Label("Widget Library", systemImage: "square.grid.2x2")
+                    }
+                    .help("Browse, preview, and install widgets")
                 }
-                .help("Browse, preview, and install widgets")
             }
         }
     }

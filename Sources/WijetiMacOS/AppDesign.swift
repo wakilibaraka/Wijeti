@@ -89,6 +89,22 @@ enum AppColor {
     static let selectedBorder = Color.accentColor.opacity(0.85)
     /// A neutral chip/badge fill.
     static let chipFill = Color.secondary.opacity(0.12)
+
+    /// Obsidian Bento dark-first surfaces and KatiKati Sky/Mint accents.
+    static func bentoCanvas(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.043, green: 0.051, blue: 0.067) : Color(nsColor: .windowBackgroundColor)
+    }
+    static func bentoCard(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.071, green: 0.082, blue: 0.110) : Color(nsColor: .controlBackgroundColor)
+    }
+    static func bentoElevated(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.094, green: 0.110, blue: 0.149) : Color.primary.opacity(0.04)
+    }
+    static func bentoHairline(isDark: Bool) -> Color {
+        isDark ? Color.white.opacity(0.08) : Color.primary.opacity(0.10)
+    }
+    static let skyAccent = Color(red: 0.220, green: 0.741, blue: 0.973)
+    static let mintAccent = Color(red: 0.220, green: 0.859, blue: 0.678)
 }
 
 /// Restrained gradients, used only for branded moments (the onboarding hero). Never behind
@@ -210,6 +226,36 @@ extension View {
         selected: Bool = false
     ) -> some View {
         modifier(AppCardSurface(radius: radius, interactive: interactive, selected: selected))
+    }
+
+    func bentoCardSurface(
+        radius: CGFloat = AppMetrics.cardRadius,
+        selected: Bool = false
+    ) -> some View {
+        modifier(BentoCardSurface(radius: radius, selected: selected))
+    }
+}
+
+/// Obsidian Bento card surface: `#12151C` in dark mode (adaptive system surface in light)
+/// with crisp 1 px hairline and subtle elevation.
+struct BentoCardSurface: ViewModifier {
+    var radius: CGFloat = AppMetrics.cardRadius
+    var selected: Bool = false
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let isDark = colorScheme == .dark
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background(shape.fill(AppColor.bentoCard(isDark: isDark)))
+            .overlay {
+                shape.strokeBorder(
+                    selected ? AppColor.skyAccent.opacity(0.85) : AppColor.bentoHairline(isDark: isDark),
+                    lineWidth: selected ? 1.5 : 1
+                )
+            }
+            .shadow(color: .black.opacity(isDark ? 0.28 : 0.07), radius: 10, x: 0, y: 4)
     }
 }
 

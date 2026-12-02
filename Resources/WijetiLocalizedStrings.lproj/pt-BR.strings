@@ -268,3 +268,8 @@
 "widgetSettingsButton" = "Rename or Change Category…";
 "widgetShowOnDesktop" = "Show on Desktop";
 "widgetWallpaperHelp" = "Choose the picture pack behind your widgets";
+"studioSectionTitle" = "Estúdio";
+"studioHomeSidebar" = "Início";
+"studioLockScreenSidebar" = "Tela Bloqueada";
+"studioSystemSection" = "Sistema";
+"studioKatiKatiBridgeSidebar" = "Ponte KatiKati";
