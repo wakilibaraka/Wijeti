@@ -79,7 +79,9 @@ public final class WarningToastPresenter {
         backdrop.addSubview(stack)
         panel.contentView = backdrop
 
+        var screenMaxY: CGFloat = 0
         if let screen = NSScreen.main {
+            screenMaxY = screen.frame.maxY
             panel.setFrameOrigin(WarningToastPlacement.origin(
                 toastSize: size, screen: screen.frame,
                 visibleFrame: screen.visibleFrame, dockTop: dockTop
@@ -87,6 +89,11 @@ public final class WarningToastPresenter {
         }
         panel.orderFrontRegardless()
         self.panel = panel
+        WarningToastDecision.record(
+            "shown frame=\(Int(panel.frame.minX)),\(Int(panel.frame.minY)) "
+            + "\(Int(panel.frame.width))x\(Int(panel.frame.height)) level=\(panel.level.rawValue) "
+            + "visible=\(panel.isVisible) screen=\(Int(screenMaxY))"
+        )
 
         let work = DispatchWorkItem { [weak self] in
             self?.panel?.orderOut(nil)

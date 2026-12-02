@@ -46,6 +46,12 @@ struct Options {
     /// `--edit-layout`: open Edit Desktop Layout once the widgets are planned, for captures and
     /// for checking the overlay without pressing ⌘E.
     var editLayout = false
+    /// `--frame-poll-report <file>`: run the warning's frame poll once and write what each page
+    /// drew, so the count can be checked against a page with several widgets.
+    var framePollReport: URL?
+    /// `--warn-log <file>`: append where the warning decided to sit (dock band, work area,
+    /// resolved origin, gap), so the clearance is checkable without a screenshot.
+    var warnLog: URL?
     /// `--drag-smoke <file>`: run one modifier-drag through the coordinator's real path and write
     /// what moved to `<file>`, so a packaged build can prove the gesture without a mouse.
     var dragSmokeReport: URL?
@@ -97,6 +103,12 @@ struct Options {
                 restorePresets = true
             case "--edit-layout":
                 editLayout = true
+            case "--frame-poll-report" where value != nil:
+                framePollReport = URL(fileURLWithPath: value!)
+                consumedValue = true
+            case "--warn-log" where value != nil:
+                warnLog = URL(fileURLWithPath: value!)
+                consumedValue = true
             case "--drag-smoke" where value != nil:
                 dragSmokeReport = URL(fileURLWithPath: value!)
                 consumedValue = true
@@ -302,6 +314,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated {
                     guard let self, !self.host.isEditingLayout else { return }
                     self.host.toggleLayoutEditing()
+                }
+            }
+        }
+        if let log = options.warnLog {
+            WarningToastDecision.log = log.path
+        }
+        if let report = options.framePollReport {
+            // The desktop needs its widgets planned, which happens on the first state poll.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 14) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.host.coordinator.frameReport { text in
+                        try? (text + "\n").write(to: report, atomically: true, encoding: .utf8)
+                        NSLog("frame poll: %{public}@", text.replacingOccurrences(of: "\n", with: " | "))
+                    }
                 }
             }
         }

@@ -343,6 +343,7 @@ public final class ScreenCoordinator {
         guard signature != lastOverlapSignature else { return }
         lastOverlapSignature = signature
         NSLog("overlap: %d pair(s), %d under the dock", pairs, underDock.count)
+        reportWarningDecision(pairs: pairs, underDock: underDock)
         guard WidgetPlacementPreferences.load(defaults: defaults).warnOnOverlap else { return }
         WarningToastPresenter.show(
             Self.overlapWarning(pairs: pairs, example: example, underDock: underDock),
@@ -363,6 +364,65 @@ public final class ScreenCoordinator {
             .filter { $0.displayUUID == uuid && !$0.autoHide && $0.edge == "bottom" }
             .map { CGFloat($0.rect.maxY) }
             .max()
+    }
+
+    /// What each page actually reported, per screen and layer, for `--frame-poll-report`.
+    ///
+    /// Runs the same `webWidgetIDs` + `captureFrames` pair the warning poll runs, and writes
+    /// both what it asked for and what came back.
+    @MainActor
+    public func frameReport(completion: @escaping (String) -> Void) {
+        guard let state = lastState else { completion("no state applied yet"); return }
+        var remaining = 1
+        var lines: [String] = []
+        func finish() {
+            guard remaining == 0 else { return }
+            completion(lines.joined(separator: "\n"))
+        }
+        for (index, _) in NSScreen.screens.enumerated() {
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                let ids = webWidgetIDs(state: state, screen: index + 1, layer: layer)
+                guard let web = windows[key] else {
+                    if !ids.isEmpty { lines.append("screen \(index + 1) \(layer.rawValue): requested \(ids.count), no page") }
+                    continue
+                }
+                guard !ids.isEmpty else { continue }
+                remaining += 1
+                web.controller.captureFrames(ids: ids) { frames in
+                    MainActor.assumeIsolated {
+                        lines.append("screen \(index + 1) \(layer.rawValue): requested \(ids.count), reported \(frames.count)")
+                        for (id, rect) in frames.sorted(by: { $0.key < $1.key }) {
+                            lines.append("  \(id) \(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))")
+                        }
+                        remaining -= 1
+                        finish()
+                    }
+                }
+            }
+        }
+        remaining -= 1
+        finish()
+    }
+
+    /// Where the warning will sit: the dock band top, the work area bottom, the resolved origin
+    /// and the gap it leaves, written with `--warn-log` so the placement is checkable without a
+    /// screenshot of a floating panel.
+    @MainActor
+    private func reportWarningDecision(pairs: Int = 0, underDock: [String] = []) {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let size = CGSize(width: 420, height: 69)
+        let dockTop = dockTopForWarning()
+        let origin = WarningToastPlacement.origin(
+            toastSize: size, screen: screen.frame,
+            visibleFrame: screen.visibleFrame, dockTop: dockTop
+        )
+        WarningToastDecision.record(
+            "pairs=\(pairs) underDock=\(underDock.count) "
+            + "dockTop=\(dockTop.map { String(format: "%.0f", $0) } ?? "none") "
+            + "workArea=(\(Int(screen.visibleFrame.minY))) origin=(\(Int(origin.x)),\(Int(origin.y))) "
+            + "size=\(Int(size.width))x\(Int(size.height)) gap=\(Int(origin.y - max(screen.visibleFrame.minY, dockTop ?? -.infinity)))"
+        )
     }
 
     /// The copy for the desktop warning: what may be covered, and that nothing was moved to
@@ -393,11 +453,17 @@ public final class ScreenCoordinator {
                   screenID >= 1, screenID <= screens.count else { continue }
             let area = workArea(for: screens[screenID - 1])
             for card in entry.controller.placements {
+                let id = card.kind.rawValue
+                // The editor's frames, not the preset default: a moved or resized card has to be
+                // reported where it is drawn, or the dock warning judges the wrong rectangle.
+                let stored = entry.controller.frames[id]
+                let geometry = stored ?? CGRect(x: card.x, y: card.y,
+                                                width: card.width, height: card.height)
                 result[screenID, default: []].append((
-                    id: card.kind.rawValue,
-                    rect: CGRect(x: area.minX + card.x,
-                                 y: area.maxY - card.y - card.height,
-                                 width: card.width, height: card.height)
+                    id: id,
+                    rect: CGRect(x: area.minX + geometry.minX,
+                                 y: area.maxY - geometry.minY - geometry.height,
+                                 width: geometry.width, height: geometry.height)
                 ))
             }
         }
