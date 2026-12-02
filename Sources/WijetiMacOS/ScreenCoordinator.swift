@@ -96,12 +96,15 @@ public final class ScreenCoordinator {
                 self.refreshEditors()
             }
         }
+        MainActor.assumeIsolated { installModifierDragMonitors() }
     }
 
     deinit {
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
         }
+        // The bag removes the event monitors when it is released with the coordinator.
+        _ = dragMonitors
     }
 
     public func apply(state: WidgetStateResponse, port: Int) {
@@ -450,7 +453,11 @@ public final class ScreenCoordinator {
         editingLayout = enabled
         if enabled {
             reanchorLayouts()
-            rebuildEditors()
+            // Imported widgets only reveal their frames when asked, and the overlay has nothing
+            // to draw without them: read the pages first, then build the overlays.
+            captureWebFrames { [weak self] in
+                MainActor.assumeIsolated { self?.rebuildEditors() }
+            }
             NSLog("layout editor: on (%d display(s), %d stored widget(s))",
                   NSScreen.screens.count, layoutStore.document.displays.count)
         } else {
@@ -520,6 +527,43 @@ public final class ScreenCoordinator {
         }
         guard !frames.isEmpty else { return }
         layoutStore.reanchor(to: frames)
+    }
+
+    /// Reads every web layer's widget rectangles, then calls back on the main actor.
+    ///
+    /// The capture is asynchronous (each layer is a JavaScript round trip) and the editor is
+    /// useless until it lands, so the overlays are built from the result rather than after a
+    /// placeholder pass.
+    @MainActor
+    private func captureWebFrames(completion: @escaping () -> Void) {
+        guard let state = lastState else { completion(); return }
+        var pending = 0
+        var finished = false
+        func finish() {
+            guard !finished else { return }
+            finished = true
+            completion()
+        }
+        // A capture that never answers must not leave the editor closed for good.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish() }
+        for (index, _) in NSScreen.screens.enumerated() {
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard let web = windows[key] else { continue }
+                let ids = webWidgetIDs(state: state, screen: index + 1, layer: layer)
+                guard !ids.isEmpty else { continue }
+                pending += 1
+                web.controller.captureFrames(ids: ids) { [weak self] frames in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.webFrameCache[key] = frames
+                        pending -= 1
+                        if pending == 0 { finish() }
+                    }
+                }
+            }
+        }
+        if pending == 0 { finish() }
     }
 
     @MainActor
@@ -622,6 +666,141 @@ public final class ScreenCoordinator {
         return itemsByID.values.sorted { $0.id < $1.id }
     }
 
+    // MARK: - Moving a widget without the editor
+
+    /// A drag in progress: what is moving, where it started, and the geometry it has now.
+    private struct ActiveDrag {
+        var id: String
+        var screenIndex: Int
+        var screen: NSScreen
+        var start: CGRect
+        var origin: CGPoint
+        var geometry: WidgetGeometry
+        var moved = false
+    }
+
+    private var activeDrag: ActiveDrag?
+    private let dragMonitors = EventMonitorBag()
+
+    /// ⌘-drag on the desktop moves the widget under the pointer; ⌥ snaps to an 8 pt grid.
+    ///
+    /// The monitors only record what the pointer does. Nothing is consumed until the pointer
+    /// actually travels, so a plain ⌘-click still reaches the widget underneath, and a ⌘-drag on
+    /// a spot where another app's window is on top is ignored — that gesture belongs to that app.
+    @MainActor
+    private func installModifierDragMonitors() {
+        guard dragMonitors.isEmpty else { return }
+        dragMonitors.add(NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        ) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleDragEvent(event) }
+        })
+        dragMonitors.add(NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        ) { [weak self] event in
+            var consume = false
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.handleDragEvent(event)
+                consume = event.type == .leftMouseDragged && self.activeDrag?.moved == true
+            }
+            return consume ? nil : event
+        })
+    }
+
+    @MainActor
+    private func handleDragEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            beginModifierDrag(command: event.modifierFlags.contains(.command))
+        case .leftMouseDragged:
+            updateModifierDrag(point: NSEvent.mouseLocation,
+                               option: event.modifierFlags.contains(.option))
+        default:
+            endModifierDrag()
+        }
+    }
+
+    @MainActor
+    private func beginModifierDrag(command: Bool) {
+        guard command, !editingLayout, activeDrag == nil else { return }
+        let point = NSEvent.mouseLocation
+        guard let index = NSScreen.screens.firstIndex(where: { $0.frame.contains(point) }),
+              !anotherApplicationCovers(point) else { return }
+        let screen = NSScreen.screens[index]
+        let area = workArea(for: screen)
+        let frames = framesByScreen()[index + 1] ?? []
+        guard let id = WidgetDrag.hit(frames, at: point) else { return }
+        let uuid = ScreenIdentity.uuid(for: screen)
+        let geometry = layoutStore.geometry(for: id, display: uuid)
+            ?? WidgetDrag.geometry(for: frames.first { $0.id == id }?.rect ?? .zero,
+                                   copying: WidgetGeometry(frame: .zero), in: area)
+        guard !geometry.isLocked else {
+            NSLog("widget drag: %@ is locked, not moving it", id)
+            return
+        }
+        activeDrag = ActiveDrag(id: id, screenIndex: index + 1, screen: screen,
+                                start: WidgetDrag.cocoaFrame(for: geometry, in: area),
+                                origin: point, geometry: geometry)
+    }
+
+    @MainActor
+    private func updateModifierDrag(point: CGPoint, option: Bool) {
+        guard var drag = activeDrag else { return }
+        let area = workArea(for: drag.screen)
+        var snap = WidgetSnapEngine()
+        snap.gridSize = option ? 8 : nil
+        let siblings = (framesByScreen()[drag.screenIndex] ?? [])
+            .filter { $0.id != drag.id }
+            .map(\.rect)
+        let moved = WidgetDrag.moved(drag.start, from: drag.origin, to: point,
+                                     in: area, siblings: siblings, snap: snap)
+        // A ⌘-click is not a drag: wait for the pointer to travel before taking over.
+        if !drag.moved,
+           abs(moved.minX - drag.start.minX) < 1, abs(moved.minY - drag.start.minY) < 1 {
+            return
+        }
+        drag.moved = true
+        drag.geometry = WidgetDrag.geometry(for: moved, copying: drag.geometry, in: area)
+        activeDrag = drag
+        // Applied live but not written: one save at the end, not one per pointer sample.
+        persist(drag.geometry, for: drag.id, display: ScreenIdentity.uuid(for: drag.screen),
+                screen: drag.screen, screenIndex: drag.screenIndex, save: false)
+        refreshEditors()
+    }
+
+    @MainActor
+    private func endModifierDrag() {
+        guard let drag = activeDrag else { return }
+        activeDrag = nil
+        guard drag.moved else { return }
+        persist(drag.geometry, for: drag.id, display: ScreenIdentity.uuid(for: drag.screen),
+                screen: drag.screen, screenIndex: drag.screenIndex)
+        refreshEditors()
+        NSLog("widget drag: moved %@ to %.0f,%.0f", drag.id, drag.geometry.x, drag.geometry.y)
+    }
+
+    /// True when a window from another app — an app window, a panel, the Dock — is on top at
+    /// `point`, so the click belongs to that app rather than to a widget behind it.
+    @MainActor
+    private func anotherApplicationCovers(_ point: CGPoint) -> Bool {
+        guard let main = NSScreen.screens.first else { return true }
+        let topLeft = CGPoint(x: point.x - main.frame.minX, y: main.frame.maxY - point.y)
+        guard let windows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+        ) as? [[String: Any]] else { return true }
+        for info in windows {
+            guard let owner = info[kCGWindowOwnerPID as String] as? pid_t, owner != getpid(),
+                  let layer = info[kCGWindowLayer as String] as? Int, layer >= 0,
+                  let box = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = box["X"], let y = box["Y"],
+                  let width = box["Width"], let height = box["Height"]
+            else { continue }
+            if CGRect(x: x, y: y, width: width, height: height).contains(topLeft) { return true }
+        }
+        return false
+    }
+
     private func webWidgetIDs(state: WidgetStateResponse, screen: Int, layer: WidgetLayer) -> [String] {
         state.widgets.values.compactMap { widget in
             let settings = state.settings(for: widget.id)
@@ -635,8 +814,10 @@ public final class ScreenCoordinator {
 
     @MainActor
     private func persist(_ geometry: WidgetGeometry, for id: String, display uuid: String,
-                         screen: NSScreen, screenIndex: Int) {
-        layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
+                         screen: NSScreen, screenIndex: Int, save: Bool = true) {
+        if save {
+            layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
+        }
         var handledByNative = false
         for layer in WidgetLayer.allCases {
             let key = "\(screenIndex)-\(layer.rawValue)"
@@ -886,5 +1067,20 @@ enum ScreenIdentity {
             }
         }
         return "name:\(screen.localizedName)"
+    }
+}
+
+/// Owns a set of AppKit event monitors and removes them when the coordinator goes away.
+private final class EventMonitorBag {
+    private var tokens: [Any] = []
+
+    var isEmpty: Bool { tokens.isEmpty }
+
+    func add(_ token: Any?) {
+        if let token { tokens.append(token) }
+    }
+
+    deinit {
+        for token in tokens { NSEvent.removeMonitor(token) }
     }
 }

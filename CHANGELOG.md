@@ -4,11 +4,26 @@
 
 Interactive desktop layout editing, follow-ups.
 
-- Edit Desktop Layout (⌘E) now lets a locked widget be moved deliberately by holding ⌘ (or ⌘⌥);
-  holding ⌘ while dragging also bypasses snapping for free placement. The 8 pt grid remains on ⌥.
-- Per-widget window level (Behind Icons / Desktop / Floating) is now applied as draw order on
-  the shared native canvas and in the web layer, instead of being stored but ignored.
+- Edit Desktop Layout (⌘E): select a widget for eight resize handles and a toolbar (lock, scale,
+  z-order, reset size, hide); drag to move, drag a handle to resize (corners scale, sides resize one
+  axis); edges and centres snap to other widgets and the screen, ⌥ snaps to an 8 pt grid, and ⌘
+  bypasses snapping for free placement. Locked widgets cannot be moved or nudged unless you hold ⌘
+  (or ⌘⌥), which moves them without unlocking them. Arrow keys nudge 1 pt (10 pt with ⇧), ⌘Z /
+  ⇧⌘Z undo and redo, and Esc deselects then exits. Geometry is saved per display and restored on
+  launch.
+- Widgets no longer carry a per-widget window level: every widget shares one canvas per display and
+  layer, and an OS window level applies to a whole window, so a per-card level could only ever be
+  draw order. Draw order is now expressed solely through `zIndex`. The stored `WidgetWindowLevel`
+  field was removed to avoid implying OS-level placement that the shared canvas cannot provide.
 - README and this changelog document the layout editor shortcut and controls.
+- Outside the editor, `⌘`-drag on the desktop moves the widget under the pointer (`⌥` adds the 8 pt
+  grid) without opening an overlay first. The drag is ignored where another app's window is on top,
+  so a `⌘`-drag inside a browser still belongs to the browser, and the click is only swallowed once
+  the pointer actually travels. The origin and size conversions live in `WidgetDrag`, covered by
+  tests.
+- The editor asks the web pages for their widget rectangles before it draws, so the overlay is not
+  empty on the first open; a capture that never answers still opens it after two seconds.
+- `--edit-layout` opens Edit Desktop Layout at launch.
 
 Music without KatiKati, and a stack order you choose.
 

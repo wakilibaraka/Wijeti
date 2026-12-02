@@ -145,10 +145,32 @@ widgets folder (`~/Library/Application Support/Wijeti/widgets`) yourself.
 | `⌘,` | Preferences |
 | `⌘A` | Select all shown (Library) |
 | `⌘⌃S` | Fold / unfold the category sidebar |
+| `⌘`-drag | Move the widget under the pointer without opening the editor (`⌥` adds an 8 pt grid) |
 | `⌘Q` | Quit |
 | `⌃⌥⌘Space` | Pause / resume the live wallpaper (global) |
 | `⌃⌥⌘←` | Previous scene (global) |
 | `⌃⌥⌘→` | Next scene (global) |
+
+## Edit Desktop Layout
+
+Press `⌘E` to enter Edit Desktop Layout. The overlay shows every widget with a quiet outline;
+click one to select it and get eight resize handles plus a toolbar:
+
+- **Drag** the card to move it; drag a **handle** to resize (corner handles scale proportionally,
+  side handles resize one axis).
+- **Snapping:** edges and centres snap to other widgets and to the screen. Hold `⌥` for an 8 pt
+  grid; hold `⌘` to bypass snapping for free placement.
+- **Lock:** the lock button (or a locked widget) prevents accidental moves; hold `⌘` (or `⌘⌥`)
+  while dragging to move a locked widget without unlocking it.
+- **Toolbar:** scale down / reset / up, bring forward / backward, reset size, hide.
+- **Nudge:** arrow keys move the selection 1 pt (10 pt with `⇧`); locked widgets do not nudge.
+- **Undo / redo:** `⌘Z` and `⇧⌘Z`. **Escape** deselects, then exits the editor.
+
+Outside the editor, `⌘`-drag on the desktop moves the widget under the pointer directly; the drag is
+ignored where another app's window is on top, so `⌘`-drag inside a browser still belongs to the
+browser. `--edit-layout` opens the editor at launch, for captures and smoke checks.
+
+Geometry (frame, anchor, scale, lock, z-order) is saved per display and restored on the next launch.
 
 ## Build from source
 

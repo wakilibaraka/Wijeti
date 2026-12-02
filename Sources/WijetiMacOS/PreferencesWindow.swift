@@ -381,7 +381,8 @@ struct WidgetSettingsView: View {
             subtitle: "Widgets stay where you put them. Wijeti warns when one may be covered by the "
                 + "Dock or by another widget.",
             footer: "The Dock and KatiKati\u{2019}s dock are not reserved: nothing is nudged, shrunk or "
-                + "scaled out of their way."
+                + "scaled out of their way. Hold ⌘ and drag a widget to move it without opening the "
+                + "layout editor; add ⌥ for an 8 pt grid."
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Widget overlap", selection: Binding(

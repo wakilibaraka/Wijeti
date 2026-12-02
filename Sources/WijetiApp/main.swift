@@ -43,6 +43,9 @@ struct Options {
     /// `--restore-presets`: run the library's Restore Bundled Widgets action, log what it did
     /// and exit. Lets a packaged build prove its recovery path without a mouse.
     var restorePresets = false
+    /// `--edit-layout`: open Edit Desktop Layout once the widgets are planned, for captures and
+    /// for checking the overlay without pressing ⌘E.
+    var editLayout = false
 
     init(arguments: [String]) {
         var index = 0
@@ -89,6 +92,8 @@ struct Options {
                 consumedValue = true
             case "--restore-presets":
                 restorePresets = true
+            case "--edit-layout":
+                editLayout = true
             case "--exit-after-snapshot":
                 exitAfterSnapshot = true
             case "--install-presets":
@@ -285,6 +290,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         host.start()
 
+        if options.editLayout {
+            // The overlay needs the widgets planned, which happens on the first state poll.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.host.isEditingLayout else { return }
+                    self.host.toggleLayoutEditing()
+                }
+            }
+        }
         if options.takeOver {
             takeover.takeOverAll()
         }
