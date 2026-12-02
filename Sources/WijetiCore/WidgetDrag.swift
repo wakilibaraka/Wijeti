@@ -47,7 +47,7 @@ public enum WidgetDrag {
         return snap.snap(moved, in: bounds, siblings: siblings).frame
     }
 
-    /// The card under `point`, smallest first: a small card resting on a large one is what the
+/// The card under `point`, smallest first: a small card resting on a large one is what the
     /// pointer is aimed at.
     public static func hit(
         _ frames: [(id: String, rect: CGRect)],
@@ -58,4 +58,23 @@ public enum WidgetDrag {
             .min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }?
             .id
     }
+}
+
+/// Which modifier gesture starts a drag, and what each combination is allowed to do.
+///
+/// The editor and the desktop use the same vocabulary, so it lives in one place: `⌘` moves a
+/// widget, `⌥` snaps it to the 8 pt grid, and `⌘⌥` also moves one that is locked — the deliberate
+/// gesture that keeps a lock from turning into a wall you cannot move.
+public enum WidgetDragPolicy {
+    /// Only `⌘` starts a drag outside the editor; `⌥` alone keeps its editor meaning (grid).
+    public static func starts(command: Bool) -> Bool { command }
+
+    /// A locked widget does not move on a plain `⌘`-drag: the extra `⌥` is the "yes, really".
+    public static func moves(locked: Bool, command: Bool, option: Bool) -> Bool {
+        guard starts(command: command) else { return false }
+        return !locked || option
+    }
+
+    /// `⌥` is the 8 pt grid, exactly as in Edit Desktop Layout.
+    public static func usesGrid(option: Bool) -> Bool { option }
 }

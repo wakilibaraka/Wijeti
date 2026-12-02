@@ -46,6 +46,9 @@ struct Options {
     /// `--edit-layout`: open Edit Desktop Layout once the widgets are planned, for captures and
     /// for checking the overlay without pressing ⌘E.
     var editLayout = false
+    /// `--drag-smoke <file>`: run one modifier-drag through the coordinator's real path and write
+    /// what moved to `<file>`, so a packaged build can prove the gesture without a mouse.
+    var dragSmokeReport: URL?
 
     init(arguments: [String]) {
         var index = 0
@@ -94,6 +97,9 @@ struct Options {
                 restorePresets = true
             case "--edit-layout":
                 editLayout = true
+            case "--drag-smoke" where value != nil:
+                dragSmokeReport = URL(fileURLWithPath: value!)
+                consumedValue = true
             case "--exit-after-snapshot":
                 exitAfterSnapshot = true
             case "--install-presets":
@@ -296,6 +302,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated {
                     guard let self, !self.host.isEditingLayout else { return }
                     self.host.toggleLayoutEditing()
+                }
+            }
+        }
+        if let report = options.dragSmokeReport {
+            // The desktop needs its widgets planned, which happens on the first state poll.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let line = self.host.coordinator.smokeDrag(by: CGSize(width: -160, height: -120))
+                    try? line.write(to: report, atomically: true, encoding: .utf8)
+                    NSLog("drag smoke: %{public}@", line)
                 }
             }
         }

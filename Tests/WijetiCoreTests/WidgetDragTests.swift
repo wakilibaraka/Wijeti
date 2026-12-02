@@ -51,6 +51,26 @@ final class WidgetDragTests: XCTestCase {
         XCTAssertEqual(moved.minY.truncatingRemainder(dividingBy: 8), 0, accuracy: 0.001)
     }
 
+    func testCommandStartsTheDragAndOptionAloneDoesNot() {
+        XCTAssertTrue(WidgetDragPolicy.starts(command: true))
+        XCTAssertFalse(WidgetDragPolicy.starts(command: false))
+        XCTAssertTrue(WidgetDragPolicy.moves(locked: false, command: true, option: false))
+        XCTAssertFalse(WidgetDragPolicy.moves(locked: false, command: false, option: true))
+    }
+
+    func testALockedWidgetNeedsCommandOption() {
+        XCTAssertFalse(WidgetDragPolicy.moves(locked: true, command: true, option: false),
+                       "a plain ⌘-drag must not defeat the lock")
+        XCTAssertTrue(WidgetDragPolicy.moves(locked: true, command: true, option: true),
+                      "⌘⌥ is the deliberate gesture the editor already documents")
+        XCTAssertFalse(WidgetDragPolicy.moves(locked: true, command: false, option: true))
+    }
+
+    func testOptionIsTheGrid() {
+        XCTAssertTrue(WidgetDragPolicy.usesGrid(option: true))
+        XCTAssertFalse(WidgetDragPolicy.usesGrid(option: false))
+    }
+
     func testSmallestCardUnderThePointerWins() {
         let frames = [
             (id: "big", rect: CGRect(x: 0, y: 0, width: 600, height: 600)),

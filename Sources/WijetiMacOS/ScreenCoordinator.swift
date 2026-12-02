@@ -712,7 +712,8 @@ public final class ScreenCoordinator {
     private func handleDragEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
-            beginModifierDrag(command: event.modifierFlags.contains(.command))
+            beginModifierDrag(command: event.modifierFlags.contains(.command),
+                              option: event.modifierFlags.contains(.option))
         case .leftMouseDragged:
             updateModifierDrag(point: NSEvent.mouseLocation,
                                option: event.modifierFlags.contains(.option))
@@ -722,11 +723,12 @@ public final class ScreenCoordinator {
     }
 
     @MainActor
-    private func beginModifierDrag(command: Bool) {
-        guard command, !editingLayout, activeDrag == nil else { return }
-        let point = NSEvent.mouseLocation
+    private func beginModifierDrag(command: Bool, option: Bool,
+                                   at point: CGPoint = NSEvent.mouseLocation,
+                                   ignoringCoverage: Bool = false) {
+        guard WidgetDragPolicy.starts(command: command), !editingLayout, activeDrag == nil else { return }
         guard let index = NSScreen.screens.firstIndex(where: { $0.frame.contains(point) }),
-              !anotherApplicationCovers(point) else { return }
+              ignoringCoverage || !anotherApplicationCovers(point) else { return }
         let screen = NSScreen.screens[index]
         let area = workArea(for: screen)
         let frames = framesByScreen()[index + 1] ?? []
@@ -735,8 +737,8 @@ public final class ScreenCoordinator {
         let geometry = layoutStore.geometry(for: id, display: uuid)
             ?? WidgetDrag.geometry(for: frames.first { $0.id == id }?.rect ?? .zero,
                                    copying: WidgetGeometry(frame: .zero), in: area)
-        guard !geometry.isLocked else {
-            NSLog("widget drag: %@ is locked, not moving it", id)
+        guard WidgetDragPolicy.moves(locked: geometry.isLocked, command: command, option: option) else {
+            NSLog("widget drag: %@ is locked, hold ⌘⌥ to move it", id)
             return
         }
         activeDrag = ActiveDrag(id: id, screenIndex: index + 1, screen: screen,
@@ -778,6 +780,41 @@ public final class ScreenCoordinator {
                 screen: drag.screen, screenIndex: drag.screenIndex)
         refreshEditors()
         NSLog("widget drag: moved %@ to %.0f,%.0f", drag.id, drag.geometry.x, drag.geometry.y)
+    }
+
+    /// One modifier-drag through the same begin / update / end path the event monitors use.
+    ///
+    /// `--drag-smoke` calls this so a packaged build can prove the drag moves a widget on screen
+    /// without a synthetic mouse — the coordinate conversion, hit test, snapping, persistence and
+    /// repaint are all the real ones; only the NSEvent delivery is skipped.
+    @MainActor
+    public func smokeDrag(by offset: CGSize) -> String {
+        let screens = NSScreen.screens
+        guard let index = screens.indices.first(where: { !(framesByScreen()[$0 + 1] ?? []).isEmpty })
+        else { return "no widgets planned yet" }
+        let screenIndex = index + 1
+        let frames = framesByScreen()[screenIndex] ?? []
+        guard let target = frames.min(by: {
+            $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height
+        }) else { return "no widgets planned yet" }
+        let uuid = ScreenIdentity.uuid(for: screens[index])
+        let area = workArea(for: screens[index])
+        // A card the user has never moved has no stored geometry: the drag starts from where it is
+        // drawn, exactly like a real press would.
+        let before = layoutStore.geometry(for: target.id, display: uuid)
+            ?? WidgetDrag.geometry(for: target.rect, copying: WidgetGeometry(frame: .zero), in: area)
+        // The pointer may well be over a window here, so the coverage gate is skipped: it is
+        // about whose click it is, not about whether the drag itself works.
+        beginModifierDrag(command: true, option: false,
+                          at: CGPoint(x: target.rect.midX, y: target.rect.midY),
+                          ignoringCoverage: true)
+        guard activeDrag != nil else { return "\(target.id) did not start a drag" }
+        updateModifierDrag(point: CGPoint(x: target.rect.midX + offset.width,
+                                          y: target.rect.midY + offset.height), option: false)
+        endModifierDrag()
+        let after = layoutStore.geometry(for: target.id, display: uuid)
+            ?? WidgetDrag.geometry(for: target.rect, copying: WidgetGeometry(frame: .zero), in: area)
+        return "\(target.id): (\(Int(before.x)),\(Int(before.y))) -> (\(Int(after.x)),\(Int(after.y)))"
     }
 
     /// True when a window from another app — an app window, a panel, the Dock — is on top at

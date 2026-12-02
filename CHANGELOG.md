@@ -24,6 +24,12 @@ Interactive desktop layout editing, follow-ups.
 - The editor asks the web pages for their widget rectangles before it draws, so the overlay is not
   empty on the first open; a capture that never answers still opens it after two seconds.
 - `--edit-layout` opens Edit Desktop Layout at launch.
+- The desktop drag now spells out both halves of the gesture: `⌘`-drag moves a widget, `⌘⌥`-drag
+  moves one that is locked (a plain `⌘`-drag leaves a locked widget where it is), `⌥` adds the 8 pt
+  grid. The decisions live in `WidgetDragPolicy`, next to the geometry they act on.
+- `--drag-smoke <file>` runs one modifier-drag through the coordinator's real begin/update/end path
+  and writes `id: (x,y) -> (x,y)` to the file, so a packaged build can prove the gesture moves a
+  widget on screen without a synthetic mouse.
 
 Music without KatiKati, and a stack order you choose.
 

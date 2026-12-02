@@ -168,7 +168,9 @@ click one to select it and get eight resize handles plus a toolbar:
 
 Outside the editor, `⌘`-drag on the desktop moves the widget under the pointer directly; the drag is
 ignored where another app's window is on top, so `⌘`-drag inside a browser still belongs to the
-browser. `--edit-layout` opens the editor at launch, for captures and smoke checks.
+browser. `⌘⌥`-drag also moves a widget that is locked (a plain `⌘`-drag leaves it alone), and `⌥`
+still adds the 8 pt grid. `--edit-layout` opens the editor at launch, and `--drag-smoke <file>`
+runs one drag through the same path and writes what moved, both for captures and smoke checks.
 
 Geometry (frame, anchor, scale, lock, z-order) is saved per display and restored on the next launch.
 
