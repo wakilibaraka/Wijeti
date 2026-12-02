@@ -31,32 +31,14 @@ public enum WidgetAnchor: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// The desktop tier a widget is drawn in. Native cards share one canvas today, but the
-/// geometry records the tier so a later per-card host can honour it without a migration.
-public enum WidgetWindowLevel: String, CaseIterable, Codable, Sendable {
-    case behindDesktopIcons
-    case desktop
-    case floatingAboveApps
-
-    /// Relative draw order for a shared canvas or web layer. Higher tiers draw above
-    /// lower ones; `zIndex` then orders widgets within the same tier.
-    public var stackingPriority: Int {
-        switch self {
-        case .behindDesktopIcons: return 0
-        case .desktop: return 1
-        case .floatingAboveApps: return 2
-        }
-    }
-
-    public var displayName: String {
-        switch self {
-        case .behindDesktopIcons: return "Behind Icons"
-        case .desktop: return "Desktop"
-        case .floatingAboveApps: return "Floating"
-        }
-    }
-}
-
+/// Wijeti draws every widget on one shared canvas per display and layer (one SwiftUI canvas for native
+/// widgets, one WKWebView for imported widgets). An OS window level applies to a whole window, so a
+/// per-widget "window level" can only be approximated as draw order within that canvas. Separate
+/// per-level OS windows were considered and rejected: they would split the shared surface, break
+/// hit-testing and the layout editor, and add a window host per card for no user-visible benefit.
+/// Draw order is therefore expressed only through `WidgetGeometry.zIndex`; there is no stored
+/// per-widget window level.
+///
 /// One widget's geometry on one display, in display-local points with a top-left origin.
 public struct WidgetGeometry: Codable, Equatable, Sendable {
     public var x: Double
@@ -67,7 +49,6 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
     public var contentScale: Double
     public var isLocked: Bool
     public var zIndex: Int
-    public var windowLevel: WidgetWindowLevel
 
     public static let minimumSize = CGSize(width: 120, height: 70)
     public static let scaleRange = 0.5...2.5
@@ -77,8 +58,7 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
         anchor: WidgetAnchor = .topLeft,
         contentScale: Double = 1,
         isLocked: Bool = false,
-        zIndex: Int = 0,
-        windowLevel: WidgetWindowLevel = .desktop
+        zIndex: Int = 0
     ) {
         x = frame.minX
         y = frame.minY
@@ -88,7 +68,6 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
         self.contentScale = contentScale
         self.isLocked = isLocked
         self.zIndex = zIndex
-        self.windowLevel = windowLevel
     }
 
     public var frame: CGRect { CGRect(x: x, y: y, width: width, height: height) }
@@ -148,7 +127,7 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case x, y, width, height, anchor, contentScale, isLocked, zIndex, windowLevel
+        case x, y, width, height, anchor, contentScale, isLocked, zIndex
     }
 
     public init(from decoder: Decoder) throws {
@@ -161,7 +140,6 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
         contentScale = try c.decodeIfPresent(Double.self, forKey: .contentScale) ?? 1
         isLocked = try c.decodeIfPresent(Bool.self, forKey: .isLocked) ?? false
         zIndex = try c.decodeIfPresent(Int.self, forKey: .zIndex) ?? 0
-        windowLevel = try c.decodeIfPresent(WidgetWindowLevel.self, forKey: .windowLevel) ?? .desktop
     }
 }
 

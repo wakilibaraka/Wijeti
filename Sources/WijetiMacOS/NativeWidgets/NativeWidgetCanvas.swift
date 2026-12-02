@@ -163,7 +163,7 @@ public struct NativeWidgetCanvasView: View {
                 .frame(width: width, height: height)
                 .scaleEffect(geometry?.contentScale ?? 1, anchor: .topLeading)
                 .offset(x: x, y: y)
-                .zIndex(Double((geometry?.windowLevel ?? .desktop).stackingPriority * 1000 + (geometry?.zIndex ?? 0)))
+                .zIndex(Double(geometry?.zIndex ?? 0))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

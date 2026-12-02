@@ -123,7 +123,7 @@ final class WidgetGeometryTests: XCTestCase {
         let geometry = WidgetGeometry(
             frame: CGRect(x: 12, y: 34, width: 320, height: 180),
             anchor: .centerRight, contentScale: 1.4, isLocked: true,
-            zIndex: 7, windowLevel: .floatingAboveApps
+            zIndex: 7
         )
         let data = try JSONEncoder().encode(geometry)
         let decoded = try JSONDecoder().decode(WidgetGeometry.self, from: data)
@@ -137,7 +137,6 @@ final class WidgetGeometryTests: XCTestCase {
         XCTAssertEqual(decoded.contentScale, 1)
         XCTAssertFalse(decoded.isLocked)
         XCTAssertEqual(decoded.zIndex, 0)
-        XCTAssertEqual(decoded.windowLevel, .desktop)
     }
 
     func testDocumentKeyedByDisplayAndFallback() {

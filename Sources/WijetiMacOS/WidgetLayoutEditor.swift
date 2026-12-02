@@ -439,8 +439,7 @@ private final class WidgetLayoutEditorView: NSView {
                 anchor: item.geometry.anchor,
                 contentScale: 1,
                 isLocked: item.geometry.isLocked,
-                zIndex: item.geometry.zIndex,
-                windowLevel: item.geometry.windowLevel
+                zIndex: item.geometry.zIndex
             )
         case .hide:
             onHide?(item.id)
