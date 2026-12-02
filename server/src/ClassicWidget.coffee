@@ -30,7 +30,7 @@ module.exports = ClassicWidget = (widgetObject) ->
   init = (widget) ->
     currentError = if widget.error then JSON.parse(widget.error) else null
     implementation = widget.implementation || {}
-    implementation.id == widget.id
+    implementation.id = widget.id
 
     implementation[k] ?= v for k, v of defaults
     implementation[k] ||= v for k, v of internalApi
@@ -48,6 +48,9 @@ module.exports = ClassicWidget = (widgetObject) ->
     contentEl = document.createElement 'div'
     contentEl.id = implementation.id
     contentEl.className = 'widget'
+    # The host asks the page where each widget is; the widget's own id may collide or be a
+    # generic "widget", so the host id travels separately.
+    contentEl.setAttribute 'data-widget-id', implementation.id
     el.innerHTML = "<style>#{implementation.css}</style>\n"
     el.appendChild(contentEl)
 

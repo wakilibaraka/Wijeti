@@ -124,6 +124,7 @@ module.exports = function VirtualDomWidget(widgetObject) {
   api.create = function create() {
     contentEl = document.createElement('div');
     contentEl.id = implementation.id;
+    contentEl.dataset.widgetId = implementation.id;
     contentEl.classList.add('widget');
     if (implementation.className) {
       contentEl.classList.add(css(implementation.className));

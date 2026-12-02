@@ -1,4 +1,5 @@
 import AppKit
+import WijetiCore
 
 /// A short warning that floats over the desktop without taking focus.
 ///
@@ -14,17 +15,21 @@ public final class WarningToastPresenter {
     private var dismiss: DispatchWorkItem?
 
     /// Callable from any context: the presenter itself is main-actor bound.
+    /// - Parameter dockTop: the upper edge of the dock band this warning is about (Cocoa points),
+    ///   so the toast floats clear of the Dock instead of resting on its edge.
     public nonisolated static func show(
         _ message: String,
         symbol: String = "exclamationmark.triangle.fill",
-        seconds: TimeInterval = 4
+        seconds: TimeInterval = 4,
+        dockTop: CGFloat? = nil
     ) {
         Task { @MainActor in
-            shared.present(message, symbol: symbol, seconds: seconds)
+            shared.present(message, symbol: symbol, seconds: seconds, dockTop: dockTop)
         }
     }
 
-    private func present(_ message: String, symbol: String, seconds: TimeInterval) {
+    private func present(_ message: String, symbol: String, seconds: TimeInterval,
+                         dockTop: CGFloat? = nil) {
         dismiss?.cancel()
         panel?.orderOut(nil)
         panel = nil
@@ -75,10 +80,9 @@ public final class WarningToastPresenter {
         panel.contentView = backdrop
 
         if let screen = NSScreen.main {
-            let visible = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(
-                x: visible.midX - size.width / 2,
-                y: visible.minY + 24
+            panel.setFrameOrigin(WarningToastPlacement.origin(
+                toastSize: size, screen: screen.frame,
+                visibleFrame: screen.visibleFrame, dockTop: dockTop
             ))
         }
         panel.orderFrontRegardless()

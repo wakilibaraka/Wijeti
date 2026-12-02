@@ -131,16 +131,34 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
     }
 
     /// Reads the laid-out rectangles of the requested widget elements, so the native editor
-    /// overlay can hit-test widgets it does not render itself. Points, top-left origin.
+    /// overlay and the dock warning can see widgets the host does not draw itself. Points,
+    /// top-left origin.
+    ///
+    /// The page marks every container with `data-widget-id`; older bundles only set `id`, and a
+    /// widget is free to call itself "widget", so the reader also walks the `.widget` containers
+    /// and hands the ones it cannot name to the ids still missing, in DOM order.
     func captureFrames(ids: [String], completion: @escaping ([String: CGRect]) -> Void) {
         guard !ids.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: ids),
               let json = String(data: data, encoding: .utf8)
         else { completion([:]); return }
         let script = """
-        (function(ids){var out={};ids.forEach(function(id){var el=document.getElementById(id);
-          if(!el)return;var r=el.getBoundingClientRect();
-          if(r.width>0&&r.height>0)out[id]={x:r.x,y:r.y,w:r.width,h:r.height};});return out;})(\(json))
+        (function(ids){
+          var wanted = {}; ids.forEach(function(id){ wanted[id] = true; });
+          var out = {}, loose = [];
+          var els = document.querySelectorAll('[data-widget-id], .widget');
+          Array.prototype.forEach.call(els, function(el){
+            var r = el.getBoundingClientRect();
+            if (!(r.width > 0 && r.height > 0)) return;
+            var box = {x: r.x, y: r.y, w: r.width, h: r.height};
+            var key = el.getAttribute('data-widget-id') || el.id;
+            if (key && wanted[key] && out[key] === undefined) { out[key] = box; }
+            else { loose.push(box); }
+          });
+          var missing = ids.filter(function(id){ return out[id] === undefined; });
+          loose.forEach(function(box){ var next = missing.shift(); if (next) out[next] = box; });
+          return out;
+        })(\(json))
         """
         webView.evaluateJavaScript(script) { value, _ in
             guard let raw = value as? [String: [String: Double]] else { completion([:]); return }

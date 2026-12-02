@@ -346,8 +346,23 @@ public final class ScreenCoordinator {
         guard WidgetPlacementPreferences.load(defaults: defaults).warnOnOverlap else { return }
         WarningToastPresenter.show(
             Self.overlapWarning(pairs: pairs, example: example, underDock: underDock),
-            symbol: "rectangle.on.rectangle"
+            symbol: "rectangle.on.rectangle",
+            dockTop: dockTopForWarning()
         )
+    }
+
+    /// The upper edge of the dock band on the screen showing the warning, in Cocoa points.
+    ///
+    /// `nil` when the dock hides itself or nothing published a band: then the work area is the
+    /// only thing the toast has to clear.
+    @MainActor
+    private func dockTopForWarning() -> CGFloat? {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return nil }
+        let uuid = ScreenIdentity.uuid(for: screen)
+        return dockBands
+            .filter { $0.displayUUID == uuid && !$0.autoHide && $0.edge == "bottom" }
+            .map { CGFloat($0.rect.maxY) }
+            .max()
     }
 
     /// The copy for the desktop warning: what may be covered, and that nothing was moved to
@@ -426,6 +441,8 @@ public final class ScreenCoordinator {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         // CSS frames are top-left of the page; bands are Cocoa bottom-left.
+                        NSLog("web frames: %{public}d widget(s) on screen %{public}d %{public}@",
+                              frames.count, index + 1, layer.rawValue)
                         self.warnedWebFrames[index + 1] = frames.map { id, rect in
                             (id: id,
                              rect: CGRect(x: rect.minX,
