@@ -458,7 +458,7 @@ private struct EqualizerBarsView: View {
                     let wave = isPlaying ? (0.4 + 0.6 * abs(sin(phase + Double(index) * 0.9))) : 0.28
                     Capsule()
                         .fill(color)
-                        .frame(width: 2.2, height: max(4, 16 * heights[index] * wave))
+                        .frame(width: 2.2, height: max(4, 16 * Double(heights[index]) * wave))
                 }
             }
             .frame(height: 16)
