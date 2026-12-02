@@ -2,9 +2,8 @@ import AppKit
 import SwiftUI
 import WijetiCore
 
-/// Unified Home Command Center: surfaces desktop depth composition, Lock Screen cards,
-/// multi-display topology, playback guards, solar phase curve, active layers, and KatiKati
-/// bridge readiness inside one Bento workspace.
+/// Unified Home Command Center: renders Desktop, Lock Screen, and Multi-Display stages inside
+/// a proportional true-aspect Virtual Screen Bezel paired with the 3-column Bento Telemetry row.
 struct HomeCommandCenterView: View {
     enum HeroSurface: String, CaseIterable, Identifiable {
         case desktop = "Desktop"
@@ -21,8 +20,8 @@ struct HomeCommandCenterView: View {
     let onNavigate: (WidgetLibraryModel.StudioSection) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @StateObject private var topology = ScreenTopologyMonitor()
     @State private var heroSurface: HeroSurface = .desktop
-    @State private var calmDesktopPreview = false
     @State private var readinessDismissed = false
     @State private var peerStatus: BridgePeerStatus = .notInstalled
     @State private var delegatedSurfaces: [BridgeSurface] = []
@@ -53,19 +52,21 @@ struct HomeCommandCenterView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 if !readinessDismissed && (pendingPermissionsCount > 0 || takeoverAssessment.needsTakeover) {
                     readinessBanner
                 }
                 heroStageCard
                 telemetryBentoRow
             }
-            .padding(AppMetrics.paneGutter)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
         .background(AppColor.bentoCanvas(isDark: isDark))
         .onAppear {
             probe.refresh()
             refreshBridge()
+            topology.refresh()
         }
     }
 
@@ -80,14 +81,12 @@ struct HomeCommandCenterView: View {
         HStack(spacing: 12) {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(AppColor.skyAccent)
-                .font(.system(size: 15))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Setup readiness")
-                    .font(.callout.weight(.semibold))
-                Text(readinessSummary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+                .font(.system(size: 14))
+            Text("Setup readiness:")
+                .font(.callout.weight(.semibold))
+                + Text(" " + readinessSummary)
+                .font(.callout)
+                .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             if pendingPermissionsCount > 0 {
                 Button("Grant Permissions") {
@@ -108,14 +107,14 @@ struct HomeCommandCenterView: View {
                 .controlSize(.small)
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(AppColor.skyAccent.opacity(isDark ? 0.12 : 0.08))
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(AppColor.skyAccent.opacity(isDark ? 0.11 : 0.08))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(AppColor.skyAccent.opacity(0.32), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(AppColor.skyAccent.opacity(0.28), lineWidth: 1)
                 )
         )
     }
@@ -135,8 +134,10 @@ struct HomeCommandCenterView: View {
     // MARK: - Hero Stage
 
     private var heroStageCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+        let screenSize = topology.activeLogicalSize
+        let currentPhase = desktop.activeDepthPhase()?.phase.title ?? "Day"
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Picker("Hero surface", selection: $heroSurface) {
                     ForEach(HeroSurface.allCases) { surface in
                         Text(surface.rawValue).tag(surface)
@@ -144,231 +145,88 @@ struct HomeCommandCenterView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 280)
+                .frame(maxWidth: 255)
 
                 Spacer(minLength: 8)
 
-                if heroSurface == .desktop {
-                    Toggle("Calm Desktop", isOn: $calmDesktopPreview)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                }
-
+                AppStatusBadge(
+                    text: "\(Int(screenSize.width))×\(Int(screenSize.height))",
+                    tone: .neutral,
+                    symbol: "display"
+                )
                 AppStatusBadge(
                     text: activeEngineTitle,
                     tone: (desktop.depth.isEnabled || desktop.video.isEnabled) ? .positive : .neutral,
                     symbol: desktop.depth.isEnabled ? "square.stack.3d.up.fill" : "sparkles"
                 )
                 AppStatusBadge(
-                    text: "\(Int((desktop.videoCoverage * 100).rounded()))% covered",
+                    text: "\(Int((desktop.videoCoverage * 100).rounded()))% · \(currentPhase) \(formattedHeroTime)",
                     tone: desktop.videoPaused ? .warning : .accent
                 )
             }
 
-            heroPreviewCanvas
-                .frame(height: 310)
+            heroPreviewCanvas(logicalSize: screenSize)
+                .frame(height: 326)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
+                        .strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 1)
                 )
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(desktop.activeDepthPack()?.name ?? "Desktop Composition")
-                        .font(.headline)
-                    Text("\(model.installed.count) active widget(s) · \(lockStudio.settings.widgets.count) lock card(s)")
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(desktop.activeDepthPhase()?.phase.title ?? "Day") phase · \(model.installed.count) widget(s) · \(lockStudio.settings.widgets.count) lock card(s)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Spacer(minLength: 8)
-
-                Button(desktop.depth.isEnabled ? "Customize Wallpapers" : "Enable Depth Scene") {
-                    if !desktop.depth.isEnabled {
-                        desktop.setDepthEnabled(true)
-                    } else {
-                        onNavigate(.wallpapers)
-                    }
+                Button(desktop.depth.isEnabled ? "Apply to Desktop" : "Enable Depth") {
+                    desktop.setDepthEnabled(true)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(AppColor.skyAccent)
                 .controlSize(.small)
 
-                Button("Edit Layout (⌘E)") {
-                    model.toggleLayoutEditing()
+                Button("Customize Layers") {
+                    model.inspectorTab = .clock
+                    model.inspectorVisible = true
                 }
                 .controlSize(.small)
 
-                if !desktop.depthPacks.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(desktop.depthPacks.prefix(3)) { pack in
-                            Button(pack.name) {
-                                desktop.setDepthPack(pack.id)
-                                if !desktop.depth.isEnabled {
-                                    desktop.setDepthEnabled(true)
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .tint(desktop.depth.activePackID == pack.id ? AppColor.skyAccent : nil)
-                        }
-                    }
-                }
+                Spacer(minLength: 6)
+
+                sceneSwitcherStrip
             }
         }
-        .padding(14)
+        .padding(13)
         .bentoCardSurface()
     }
 
     @ViewBuilder
-    private var heroPreviewCanvas: some View {
+    private func heroPreviewCanvas(logicalSize: CGSize) -> some View {
         switch heroSurface {
         case .desktop:
-            desktopHeroStage
+            DesktopVirtualScreenView(
+                logicalSize: logicalSize,
+                desktop: desktop,
+                installedCount: model.installed.count,
+                calmDesktop: model.calmDesktop,
+                formattedTime: formattedHeroTime,
+                onSelectLayer: { tab in
+                    model.inspectorTab = tab
+                    model.inspectorVisible = true
+                }
+            )
         case .lockScreen:
-            lockScreenHeroStage
-        case .displays:
-            displaysHeroStage
-        }
-    }
-
-    private var desktopHeroStage: some View {
-        let phase = desktop.activeDepthPhase()
-        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
-        let maskImg = phase?.foregroundMaskUrl.flatMap { desktop.resolveDepthAssetURL($0) }.flatMap(NSImage.init(contentsOf:))
-
-        return GeometryReader { geo in
-            ZStack {
-                if let baseImg {
-                    Image(nsImage: baseImg)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                } else {
-                    LinearGradient(
-                        colors: [Color(red: 0.08, green: 0.14, blue: 0.24), Color(red: 0.04, green: 0.06, blue: 0.10)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
-
-                // Layer 1: Oversized semi-transparent 9:19 Depth Clock
-                VStack {
-                    Text(formattedHeroTime)
-                        .font(.system(size: min(geo.size.width * 0.18, 128), weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .tracking(-3)
-                        .foregroundStyle(Color.white.opacity(desktop.depth.clockStyle.clampedOpacity))
-                        .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
-                        .padding(.top, 16)
-                    Spacer()
-                }
-
-                // Layer 2: Foreground subject mask
-                if desktop.depth.clockStyle.depthOcclusionEnabled, let maskImg {
-                    Image(nsImage: maskImg)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                        .opacity(desktop.depth.clockStyle.clampedOcclusionStrength)
-                }
-
-            // Layer 3: Companion HUD + Bottom-Center Frosted Music Dock
-            VStack {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(model.installed.count) Desktop Widgets")
-                            .font(.caption.weight(.semibold))
-                        Text(desktop.depth.clockStyle.depthOcclusionEnabled ? "Depth occlusion on" : "Depth occlusion off")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    Spacer()
-                }
-                .padding(14)
-
-                Spacer()
-
-                if desktop.depth.companions.showMusicDock {
-                    HStack(spacing: 10) {
-                        Image(systemName: "opticaldisc.fill")
-                            .font(.title3)
-                            .foregroundStyle(AppColor.skyAccent)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Now Playing Dock")
-                                .font(.caption.weight(.semibold))
-                            Text(desktop.depth.companions.musicDockTheme.title)
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.75))
-                        }
-                        Spacer(minLength: 16)
-                        Image(systemName: "backward.fill")
-                        Image(systemName: "pause.fill")
-                        Image(systemName: "forward.fill")
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: 320)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-                    )
-                    .padding(.bottom, 14)
-                }
-            }
-            .opacity(calmDesktopPreview ? 0.38 : 1.0)
-            .animation(.easeInOut(duration: 0.2), value: calmDesktopPreview)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-    }
-
-    private var lockScreenHeroStage: some View {
-        let phase = desktop.activeDepthPhase()
-        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
-
-        return ZStack {
-            if let baseImg {
-                Image(nsImage: baseImg)
-                    .resizable()
-                    .scaledToFill()
-                    .brightness(-0.14)
-            } else {
-                AppColor.bentoElevated(isDark: true)
-            }
-
-            VStack(spacing: 12) {
-                Text(formattedHeroTime)
-                    .font(.system(size: 56, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-
-                HStack(spacing: 8) {
-                    ForEach(lockStudio.settings.widgets.prefix(4)) { card in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Label(card.title, systemImage: card.symbol)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(AppColor.skyAccent)
-                            Text(lockStudio.settings.detail == .busyOnly && (card == .calendar || card == .nextEvent)
-                                 ? "Busy"
-                                 : card.title)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                }
-
+            LockScreenVirtualScreenView(
+                logicalSize: logicalSize,
+                desktop: desktop,
+                lockStudio: lockStudio,
+                formattedTime: formattedHeroTime
+            )
+            .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 8) {
                     Button(lockStudio.livePreviewActive ? "Previewing…" : "Preview 15s on Screen") {
                         lockStudio.previewOnScreen()
@@ -383,69 +241,62 @@ struct HomeCommandCenterView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+                .padding(12)
             }
-            .padding(16)
+        case .displays:
+            DisplaysTopologyStageView(topology: topology, desktop: desktop)
         }
     }
 
-    private var displaysHeroStage: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 20) {
-                displayMonitorTile(title: "Primary Display", subtitle: "Active Scene")
-                displayMonitorTile(
-                    title: "External Display",
-                    subtitle: desktop.video.arrangement.title,
-                    flipped: desktop.video.arrangement == .mirrored
-                )
-            }
-            .padding(.horizontal, 28)
+    private var sceneSwitcherStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(model.scenePresets.prefix(4)) { preset in
+                    let active = model.activeScenePresetID == preset.id
+                    let pack = desktop.depthPacks.first { $0.id == preset.packId } ?? desktop.depthPacks.first
+                    let thumbPath = pack?.phases.first { $0.phase.rawValue == preset.phaseMode }?.baseUrl ?? pack?.phases.first?.baseUrl
+                    let thumbImg = thumbPath.flatMap { desktop.resolveDepthAssetURL($0) }.flatMap(NSImage.init(contentsOf:))
+                    Button {
+                        model.applyScenePreset(preset.id)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Group {
+                                if let thumbImg {
+                                    Image(nsImage: thumbImg)
+                                        .resizable()
+                                        .scaledToFill()
+                                } else {
+                                    Color(depthHex: preset.swatchHex)
+                                }
+                            }
+                            .frame(width: 34, height: 24)
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
 
-            Picker("Display Arrangement", selection: Binding(
-                get: { desktop.video.arrangement },
-                set: { value in desktop.updateVideo { $0.arrangement = value } }
-            )) {
-                ForEach(DisplayArrangement.allCases, id: \.self) { arr in
-                    Text(arr.title).tag(arr)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(preset.name)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                Text("\(preset.phaseMode.capitalized)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(active ? AppColor.skyAccent.opacity(0.16) : AppColor.bentoPill(isDark: isDark))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(active ? AppColor.skyAccent : AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 380)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppColor.bentoElevated(isDark: isDark))
-    }
-
-    private func displayMonitorTile(title: String, subtitle: String, flipped: Bool = false) -> some View {
-        let phase = desktop.activeDepthPhase()
-        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
-        return VStack(spacing: 6) {
-            ZStack {
-                if let baseImg {
-                    Image(nsImage: baseImg)
-                        .resizable()
-                        .scaledToFill()
-                        .scaleEffect(x: flipped ? -1 : 1, y: 1)
-                } else {
-                    Color.accentColor.opacity(0.18)
-                }
-                Text(subtitle)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.ultraThinMaterial, in: Capsule())
-            }
-            .frame(height: 150)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
-            )
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        .frame(maxWidth: 460)
     }
 
     private var formattedHeroTime: String {
@@ -461,7 +312,7 @@ struct HomeCommandCenterView: View {
     // MARK: - Bottom 3-Column Bento Telemetry Row
 
     private var telemetryBentoRow: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             guardsCard
             solarCard
             layersAndKatiKatiCard
@@ -470,7 +321,7 @@ struct HomeCommandCenterView: View {
 
     private var guardsCard: some View {
         let cov = min(max(desktop.videoCoverage, 0), 1)
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Label("Engine & Power Guards", systemImage: "shield.lefthalf.filled")
                     .font(.callout.weight(.semibold))
@@ -483,7 +334,7 @@ struct HomeCommandCenterView: View {
                 .tint(desktop.isOverriding ? AppColor.mintAccent : nil)
             }
 
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 ZStack {
                     Circle()
                         .stroke(Color.primary.opacity(0.08), lineWidth: 6)
@@ -495,14 +346,14 @@ struct HomeCommandCenterView: View {
                     Text("\(Int((cov * 100).rounded()))%")
                         .font(.callout.weight(.bold).monospacedDigit())
                 }
-                .frame(width: 58, height: 58)
+                .frame(width: 54, height: 54)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(desktop.videoPaused ? "Paused" : "Ready / Playing")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(desktop.videoPaused ? AppTone.warning.color : AppTone.positive.color)
                     Text(desktop.pauseReasons.isEmpty
-                         ? "All hardware and window guards clear"
+                         ? "All hardware & window guards clear"
                          : desktop.pauseReasons.map(\.title).joined(separator: ", "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -510,32 +361,33 @@ struct HomeCommandCenterView: View {
                 }
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 AppStatusBadge(text: "Battery", tone: desktop.video.guards.pauseOnBattery ? .accent : .neutral)
                 AppStatusBadge(text: "Thermal", tone: desktop.video.guards.pauseUnderThermalPressure ? .accent : .neutral)
                 AppStatusBadge(text: "Camera", tone: desktop.video.guards.pauseWhileCameraInUse ? .accent : .neutral)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
         .bentoCardSurface()
     }
 
     private var solarCard: some View {
         let phase = desktop.activeDepthPhase()?.phase ?? desktop.depth.phaseOverride ?? .day
-        return VStack(alignment: .leading, spacing: 10) {
+        let mins = desktop.depth.scrubberMinutes ?? 559
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Time & Solar Schedule", systemImage: "sun.horizon.fill")
                     .font(.callout.weight(.semibold))
                 Spacer()
-                Text(phase.title)
+                Text(String(format: "%02d:%02d", (mins / 60) % 24, mins % 60))
                     .font(.caption.monospacedDigit().weight(.medium))
                     .foregroundStyle(AppColor.skyAccent)
             }
 
             Canvas { context, size in
-                let start = CGPoint(x: 10, y: size.height - 10)
-                let end = CGPoint(x: size.width - 10, y: size.height - 10)
+                let start = CGPoint(x: 10, y: size.height - 8)
+                let end = CGPoint(x: size.width - 10, y: size.height - 8)
                 let control = CGPoint(x: size.width / 2, y: -6)
 
                 var baseline = Path()
@@ -546,27 +398,41 @@ struct HomeCommandCenterView: View {
                 var arc = Path()
                 arc.move(to: start)
                 arc.addQuadCurve(to: end, control: control)
-                context.stroke(arc, with: .color(AppColor.skyAccent.opacity(0.7)), lineWidth: 2.2)
+                context.stroke(arc, with: .color(AppColor.skyAccent.opacity(0.75)), lineWidth: 2.2)
 
-                let t: CGFloat
-                switch phase {
-                case .sunrise: t = 0.2
-                case .day: t = 0.5
-                case .sunset: t = 0.8
-                case .night: t = 0.94
-                }
+                let t = CGFloat(min(max(Double(mins - 300) / 960.0, 0), 1))
                 let sunX = (1 - t) * (1 - t) * start.x + 2 * (1 - t) * t * control.x + t * t * end.x
                 let sunY = (1 - t) * (1 - t) * start.y + 2 * (1 - t) * t * control.y + t * t * end.y
                 let sunRect = CGRect(x: sunX - 5, y: sunY - 5, width: 10, height: 10)
                 context.fill(Path(ellipseIn: sunRect), with: .color(.yellow))
             }
-            .frame(height: 54)
+            .frame(height: 44)
+
+            Slider(
+                value: Binding(
+                    get: { Double(desktop.depth.scrubberMinutes ?? 559) },
+                    set: { val in
+                        let m = Int(val.rounded())
+                        let h = m / 60
+                        let nextPhase: DepthPhaseKind = (h >= 20 || h < 5) ? .night : (h >= 17 ? .sunset : (h >= 8 ? .day : .sunrise))
+                        desktop.updateDepth {
+                            $0.scrubberMinutes = m
+                            $0.phaseOverride = nextPhase
+                        }
+                    }
+                ),
+                in: 0...1439,
+                step: 1
+            )
+            .controlSize(.small)
 
             Picker("Phase", selection: Binding(
                 get: { desktop.depth.phaseOverride?.rawValue ?? "auto" },
                 set: { raw in
+                    let jump: [String: Int] = ["sunrise": 360, "day": 559, "sunset": 1110, "night": 1380]
                     desktop.updateDepth({
                         $0.phaseOverride = raw == "auto" ? nil : DepthPhaseKind(rawValue: raw)
+                        if let j = jump[raw] { $0.scrubberMinutes = j }
                     }, animated: true)
                 }
             )) {
@@ -590,13 +456,13 @@ struct HomeCommandCenterView: View {
                     .foregroundStyle(AppColor.mintAccent)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
         .bentoCardSurface()
     }
 
     private var layersAndKatiKatiCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Label("Active Layers & KatiKati", systemImage: "square.3.layers.3d")
                     .font(.callout.weight(.semibold))
@@ -606,18 +472,21 @@ struct HomeCommandCenterView: View {
                     .buttonStyle(.borderless)
             }
 
-            layerToggleRow("L3", "Music Dock & Companions", isOn: Binding(
-                get: { desktop.depth.companions.showMusicDock },
-                set: { val in desktop.updateDepth { $0.companions.showMusicDock = val } }
-            ))
-            layerToggleRow("L2", "Foreground Subject Mask", isOn: Binding(
-                get: { desktop.depth.clockStyle.depthOcclusionEnabled },
-                set: { val in desktop.updateDepth { $0.clockStyle.depthOcclusionEnabled = val } }
-            ))
-            layerToggleRow("L1", "Oversized 9:19 Depth Clock", isOn: Binding(
-                get: { desktop.depth.clockStyle.opacity > 0.25 },
-                set: { val in desktop.updateDepth { $0.clockStyle.opacity = val ? 0.52 : 0.20 } }
-            ))
+            layerRow("L3", "Widgets (\(model.installed.count)) & Music Dock",
+                     visible: desktop.depth.companions.showMusicDock,
+                     tab: .dock) {
+                desktop.updateDepth { $0.companions.showMusicDock.toggle() }
+            }
+            layerRow("L2", "Foreground Subject Mask",
+                     visible: desktop.depth.clockStyle.depthOcclusionEnabled,
+                     tab: .clock) {
+                desktop.updateDepth { $0.clockStyle.depthOcclusionEnabled.toggle() }
+            }
+            layerRow("L1", "Oversized 9:19 Depth Clock",
+                     visible: desktop.depth.clockStyle.opacity > 0.25,
+                     tab: .clock) {
+                desktop.updateDepth { $0.clockStyle.opacity = $0.clockStyle.opacity > 0.25 ? 0.20 : 0.52 }
+            }
 
             Divider()
 
@@ -630,8 +499,8 @@ struct HomeCommandCenterView: View {
                     .controlSize(.small)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
         .bentoCardSurface()
     }
 
@@ -643,20 +512,35 @@ struct HomeCommandCenterView: View {
         }
     }
 
-    private func layerToggleRow(_ tag: String, _ title: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            HStack(spacing: 7) {
-                Text(tag)
-                    .font(.caption2.monospaced().weight(.semibold))
-                    .foregroundStyle(AppColor.skyAccent)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(AppColor.skyAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                Text(title)
+    private func layerRow(
+        _ tag: String,
+        _ title: String,
+        visible: Bool,
+        tab: WidgetLibraryModel.StudioInspectorTab,
+        toggle: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 7) {
+            Text(tag)
+                .font(.caption2.monospaced().weight(.semibold))
+                .foregroundStyle(AppColor.skyAccent)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(AppColor.skyAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+            Text(title)
+                .font(.caption)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button(action: toggle) {
+                Image(systemName: visible ? "eye" : "eye.slash")
                     .font(.caption)
-                    .lineLimit(1)
+                    .foregroundStyle(visible ? AppColor.skyAccent : .secondary)
             }
+            .buttonStyle(.plain)
         }
-        .toggleStyle(.checkbox)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            model.inspectorTab = tab
+            model.inspectorVisible = true
+        }
     }
 }

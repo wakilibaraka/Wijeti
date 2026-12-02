@@ -252,15 +252,24 @@
   .stat-pill .dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
   .stat-pill .dot.paused{background:var(--amber)}
 
-  .hero-canvas-wrap{
-    position:relative;width:100%;aspect-ratio:16/8.2;min-height:270px;max-height:clamp(270px,40vh,380px);
+  .hero-stage-well{
+    position:relative;width:100%;height:clamp(290px,43vh,430px);
+    display:flex;align-items:center;justify-content:center;padding:10px;
     border-radius:14px;overflow:hidden;border:1px solid var(--hairline-strong);
-    background:#090C12;container-type:inline-size;
+    background:#080A0E;
   }
-  .hero-pane{position:absolute;inset:0}
+  .hero-pane{width:100%;height:100%;display:flex;align-items:center;justify-content:center;position:relative}
   .hero-pane[hidden]{display:none}
+  .screen-bezel{
+    position:relative;border-radius:10px;overflow:hidden;flex:none;padding:8px;
+    background:#121620;
+  }
+  .screen-bezel-inner{position:relative;width:100%;height:100%;border-radius:6px;overflow:hidden}
+  .virtual-screen{
+    position:absolute;top:0;left:0;transform-origin:top left;overflow:hidden;
+  }
 
-  /* 4-Layer Desktop Stage */
+  /* 4-Layer Desktop Stage (logical screen coordinates W x H) */
   .depth-layer-img{
     position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
     transition:opacity .32s cubic-bezier(.22,.61,.36,1);pointer-events:none;user-select:none;
@@ -268,172 +277,177 @@
   .depth-l0{z-index:0}
   .depth-l1{
     position:absolute;inset:0;z-index:10;pointer-events:none;
-    display:flex;justify-content:center;align-items:flex-start;padding-top:8.5%;
+    display:flex;justify-content:center;align-items:flex-start;padding-top:126px;
   }
   .depth-clock-digits{
-    font-family:var(--display);font-size:24cqw;font-weight:600;line-height:0.86;letter-spacing:-0.04em;
+    font-family:var(--display);font-size:345px;font-weight:600;line-height:0.86;letter-spacing:-0.04em;
     color:#D9EEFF;opacity:0.52;font-variant-numeric:tabular-nums;
-    text-shadow:0 8px 30px rgba(0,0,0,0.22);transition:color .35s ease,opacity .2s ease;
+    text-shadow:0 14px 48px rgba(0,0,0,0.24);transition:color .35s ease,opacity .2s ease;
     user-select:none;white-space:nowrap;
   }
   .depth-l2{position:absolute;inset:0;z-index:20;pointer-events:none;transition:opacity .2s ease}
   .depth-l3{position:absolute;inset:0;z-index:30;pointer-events:none;transition:opacity .28s ease,filter .28s ease}
-  .hero-canvas-wrap.calm-dim .depth-l3{opacity:0.38;filter:saturate(0.65)}
-  .hero-canvas-wrap.calm-dim .music-dock:hover,
-  .hero-canvas-wrap.calm-dim .placed:hover{opacity:1;filter:none}
+  .hero-stage-well.calm-dim .depth-l3{opacity:0.38;filter:saturate(0.65)}
+  .hero-stage-well.calm-dim .music-dock:hover,
+  .hero-stage-well.calm-dim .placed:hover{opacity:1;filter:none}
 
   .depth-pill{
-    position:absolute;top:4.5%;left:50%;transform:translateX(-50%);
-    display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;
-    background:rgba(18,21,28,0.34);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.14);
-    font-size:clamp(11px,1.25cqw,15px);font-weight:600;color:rgba(255,255,255,0.94);
+    position:absolute;top:26px;left:50%;transform:translateX(-50%);
+    display:inline-flex;align-items:center;gap:10px;padding:7px 18px;border-radius:999px;
+    background:rgba(18,21,28,0.38);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,0.16);
+    font-size:16px;font-weight:600;color:rgba(255,255,255,0.95);
     pointer-events:none;white-space:nowrap;
   }
   .depth-tl{
-    position:absolute;top:4.5%;left:2.6%;display:flex;flex-direction:column;gap:10px;
-    color:rgba(255,255,255,0.94);text-shadow:0 1px 6px rgba(0,0,0,0.42);pointer-events:none;
-    padding:8px 10px;border-radius:10px;background:rgba(14,17,24,0.28);
-    backdrop-filter:blur(10px);
+    position:absolute;top:28px;left:32px;display:flex;flex-direction:column;gap:14px;
+    color:rgba(255,255,255,0.94);text-shadow:0 2px 10px rgba(0,0,0,0.45);pointer-events:none;
+    padding:14px 16px;border-radius:14px;background:rgba(14,17,24,0.34);
+    backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,0.12);
   }
-  .depth-bat{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600}
-  .depth-bat-bar{width:96px;height:4.5px;border-radius:999px;background:rgba(255,255,255,0.22);overflow:hidden}
+  .depth-bat{display:flex;flex-direction:column;gap:6px;font-size:13.5px;font-weight:600}
+  .depth-bat-bar{width:142px;height:6px;border-radius:999px;background:rgba(255,255,255,0.22);overflow:hidden}
   .depth-bat-bar i{display:block;height:100%;width:78%;background:var(--mint);border-radius:999px}
-  .depth-cal-m{font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;opacity:0.9;margin-bottom:3px}
-  .depth-cal-grid{display:grid;grid-template-columns:repeat(7,15px);gap:2px;font-size:11px;text-align:center;font-variant-numeric:tabular-nums}
+  .depth-cal-m{font-size:12px;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;opacity:0.92;margin-bottom:5px}
+  .depth-cal-grid{display:grid;grid-template-columns:repeat(7,22px);gap:3px;font-size:12.5px;text-align:center;font-variant-numeric:tabular-nums}
   .depth-cal-grid span.hd{font-size:11px;font-weight:700;opacity:0.65}
-  .depth-cal-grid span.day{line-height:15px;height:15px;border-radius:50%}
+  .depth-cal-grid span.day{line-height:22px;height:22px;border-radius:50%}
   .depth-cal-grid span.today{background:#fff;color:#0B0D11;font-weight:700;text-shadow:none}
 
-  /* Frosted Bottom-Center Now Playing Music Dock */
+  /* Frosted Bottom-Center Now Playing Music Dock (exact 440pt width, 44pt bottom) */
   .music-dock{
-    position:absolute;left:50%;bottom:20px;transform:translateX(-50%);
-    width:min(410px,82%);border-radius:20px;padding:10px 14px;
+    position:absolute;left:50%;bottom:44px;transform:translateX(-50%);
+    width:440px;border-radius:22px;padding:14px 18px;
     background:rgba(20,24,33,0.48);backdrop-filter:blur(26px) saturate(165%);
     -webkit-backdrop-filter:blur(26px) saturate(165%);
-    border:1px solid rgba(255,255,255,0.18);box-shadow:0 16px 38px rgba(0,0,0,0.42);
-    color:#fff;pointer-events:auto;display:flex;flex-direction:column;gap:7px;
-    user-select:none;transition:background .25s ease,color .25s ease;
+    border:1px solid rgba(255,255,255,0.18);box-shadow:0 18px 42px rgba(0,0,0,0.44);
+    color:#fff;pointer-events:auto;display:flex;flex-direction:column;gap:9px;
+    user-select:none;transition:background .25s ease,color .25s ease;touch-action:none;
   }
   .music-dock.unlocked{cursor:grab}
   .music-dock.theme-light{background:rgba(244,247,252,0.72);border-color:rgba(0,0,0,0.14);color:#12151C}
   .music-dock.theme-vinyl{
     background:linear-gradient(180deg,#232630,#14161C);border-color:rgba(255,255,255,0.15);
-    flex-direction:row;align-items:center;gap:13px;
+    flex-direction:row;align-items:center;gap:14px;
   }
   .md-vinyl{
-    width:68px;height:68px;border-radius:50%;flex:none;display:none;position:relative;
+    width:78px;height:78px;border-radius:50%;flex:none;display:none;position:relative;
     background:radial-gradient(circle,#262830 0%,#0b0c10 42%,#1d1f26 68%,#0c0d11 100%);
     border:1px solid rgba(255,255,255,0.18);
   }
   .music-dock.theme-vinyl .md-vinyl{display:grid;place-items:center}
   .music-dock.theme-vinyl.is-playing .md-vinyl{animation:spinVinyl 6s linear infinite}
   @keyframes spinVinyl{to{transform:rotate(360deg)}}
-  .md-vinyl-core{width:26px;height:26px;border-radius:50%;background:var(--aurora);border:2px solid rgba(255,255,255,0.28)}
-  .md-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
-  .md-top{display:flex;align-items:center;gap:10px}
+  .md-vinyl-core{width:30px;height:30px;border-radius:50%;background:var(--aurora);border:2px solid rgba(255,255,255,0.28)}
+  .md-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+  .md-top{display:flex;align-items:center;gap:12px}
   .md-art{
-    width:42px;height:42px;border-radius:10px;flex:none;display:grid;place-items:center;
+    width:46px;height:46px;border-radius:11px;flex:none;display:grid;place-items:center;
     background:linear-gradient(135deg,#253D5B,#131A28);border:1px solid rgba(255,255,255,0.16);color:#8AD8FF;
   }
   .music-dock.theme-vinyl .md-art{display:none}
   .md-meta{min-width:0;flex:1}
-  .md-meta b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .md-meta span{display:block;font-size:11px;opacity:0.74;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .md-eq{display:flex;align-items:center;gap:2.5px;height:14px;flex:none}
-  .md-eq i{display:block;width:2.5px;border-radius:2px;background:currentColor;opacity:0.8;height:4px}
+  .md-meta b{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .md-meta span{display:block;font-size:12px;opacity:0.74;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .md-eq{display:flex;align-items:center;gap:3px;height:16px;flex:none}
+  .md-eq i{display:block;width:3px;border-radius:2px;background:currentColor;opacity:0.8;height:5px}
   .music-dock.is-playing .md-eq i{animation:eqPulse .9s ease-in-out infinite alternate}
   .music-dock.is-playing .md-eq i:nth-child(2){animation-delay:.18s}
   .music-dock.is-playing .md-eq i:nth-child(3){animation-delay:.36s}
   .music-dock.is-playing .md-eq i:nth-child(4){animation-delay:.14s}
-  @keyframes eqPulse{0%{height:4px;opacity:0.45}100%{height:14px;opacity:0.95}}
-  .md-scrub{display:flex;align-items:center;gap:8px;font-size:11px;opacity:0.86;font-variant-numeric:tabular-nums}
-  .md-bar{position:relative;flex:1;height:12px;display:flex;align-items:center;cursor:pointer}
-  .md-bar-track{width:100%;height:3.5px;border-radius:999px;background:rgba(128,136,150,0.38);overflow:hidden}
+  @keyframes eqPulse{0%{height:4px;opacity:0.45}100%{height:16px;opacity:0.95}}
+  .md-scrub{display:flex;align-items:center;gap:9px;font-size:12px;opacity:0.86;font-variant-numeric:tabular-nums}
+  .md-bar{position:relative;flex:1;height:14px;display:flex;align-items:center;cursor:pointer}
+  .md-bar-track{width:100%;height:4px;border-radius:999px;background:rgba(128,136,150,0.38);overflow:hidden}
   .md-bar-fill{height:100%;width:28%;background:currentColor;border-radius:999px}
-  .md-controls{display:flex;align-items:center;justify-content:center;gap:20px;position:relative}
-  .md-btn{background:none;border:0;color:inherit;cursor:pointer;padding:3px 6px;border-radius:7px;display:grid;place-items:center;opacity:0.92}
+  .md-controls{display:flex;align-items:center;justify-content:center;gap:24px;position:relative}
+  .md-btn{background:none;border:0;color:inherit;cursor:pointer;padding:4px 8px;border-radius:8px;display:grid;place-items:center;opacity:0.92}
   .md-btn:hover{background:rgba(255,255,255,0.14);opacity:1}
   .md-btn.airplay{position:absolute;right:0}
 
-  /* Placed widgets on Desktop Canvas */
+  /* Placed widgets on Desktop Canvas (logical coordinates) */
   .placed-layer{position:absolute;inset:0;z-index:32;pointer-events:none}
   .placed{
-    position:absolute;pointer-events:auto;border-radius:10px;overflow:hidden;
-    border:1px solid rgba(255,255,255,0.24);background:rgba(18,21,28,0.68);
-    backdrop-filter:blur(12px);box-shadow:0 10px 24px rgba(0,0,0,0.48);
+    position:absolute;pointer-events:auto;border-radius:14px;overflow:hidden;
+    border:1.5px solid rgba(255,255,255,0.26);background:rgba(18,21,28,0.68);
+    backdrop-filter:blur(14px);box-shadow:0 14px 32px rgba(0,0,0,0.48);
     cursor:grab;touch-action:none;user-select:none;
   }
   .placed:active{cursor:grabbing}
-  .placed.is-selected,.hero-canvas-wrap.edit-layout .placed{border-color:var(--accent);box-shadow:0 0 0 2px rgba(56,189,248,0.28),0 12px 26px rgba(0,0,0,0.52)}
+  .placed.is-selected,.hero-stage-well.edit-layout .placed{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,0.30),0 16px 34px rgba(0,0,0,0.55)}
   .placed img{width:100%;height:100%;object-fit:cover;opacity:0.92;pointer-events:none;display:block}
-  .placed.no-img{display:grid;place-items:center;padding:8px;background:linear-gradient(155deg,#202736,#12151C)}
-  .placed .pl-name{position:absolute;left:7px;bottom:5px;right:22px;font-size:10px;font-weight:600;color:#fff;text-shadow:0 1px 4px #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+  .placed.no-img{display:grid;place-items:center;padding:12px;background:linear-gradient(155deg,#202736,#12151C)}
+  .placed .pl-name{position:absolute;left:10px;bottom:8px;right:34px;font-size:14px;font-weight:600;color:#fff;text-shadow:0 1px 6px #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
   .placed.no-img .pl-name{position:static;text-align:center;white-space:normal}
   .placed .pl-close{
-    position:absolute;top:4px;right:4px;width:18px;height:18px;border-radius:50%;
+    position:absolute;top:7px;right:7px;width:24px;height:24px;border-radius:50%;
     border:1px solid rgba(255,255,255,0.28);background:rgba(0,0,0,0.68);color:#fff;
-    cursor:pointer;display:grid;place-items:center;padding:0;
+    cursor:pointer;display:grid;place-items:center;padding:0;font-size:15px;
   }
   .placed .pl-close:hover{background:var(--red)}
   .placed .pl-h{position:absolute;z-index:4;touch-action:none}
-  .hero-canvas-wrap.edit-layout .placed .pl-h[data-dir="ne"],
-  .hero-canvas-wrap.edit-layout .placed .pl-h[data-dir="nw"],
-  .hero-canvas-wrap.edit-layout .placed .pl-h[data-dir="se"],
-  .hero-canvas-wrap.edit-layout .placed .pl-h[data-dir="sw"]{
-    background:rgba(56,189,248,0.85);border-radius:3px;width:8px;height:8px;margin:2px;
+  .hero-stage-well.edit-layout .placed .pl-h[data-dir="ne"],
+  .hero-stage-well.edit-layout .placed .pl-h[data-dir="nw"],
+  .hero-stage-well.edit-layout .placed .pl-h[data-dir="se"],
+  .hero-stage-well.edit-layout .placed .pl-h[data-dir="sw"]{
+    background:rgba(56,189,248,0.92);border-radius:4px;width:12px;height:12px;margin:3px;
   }
-  .placed .pl-h[data-dir="n"],.placed .pl-h[data-dir="s"]{left:12px;right:12px;height:7px;cursor:ns-resize}
+  .placed .pl-h[data-dir="n"],.placed .pl-h[data-dir="s"]{left:16px;right:16px;height:10px;cursor:ns-resize}
   .placed .pl-h[data-dir="n"]{top:0}.placed .pl-h[data-dir="s"]{bottom:0}
-  .placed .pl-h[data-dir="e"],.placed .pl-h[data-dir="w"]{top:12px;bottom:12px;width:7px;cursor:ew-resize}
+  .placed .pl-h[data-dir="e"],.placed .pl-h[data-dir="w"]{top:16px;bottom:16px;width:10px;cursor:ew-resize}
   .placed .pl-h[data-dir="e"]{right:0}.placed .pl-h[data-dir="w"]{left:0}
-  .placed .pl-h[data-dir="ne"],.placed .pl-h[data-dir="nw"],.placed .pl-h[data-dir="se"],.placed .pl-h[data-dir="sw"]{width:12px;height:12px}
+  .placed .pl-h[data-dir="ne"],.placed .pl-h[data-dir="nw"],.placed .pl-h[data-dir="se"],.placed .pl-h[data-dir="sw"]{width:16px;height:16px}
   .placed .pl-h[data-dir="ne"]{top:0;right:0;cursor:nesw-resize}
   .placed .pl-h[data-dir="nw"]{top:0;left:0;cursor:nwse-resize}
   .placed .pl-h[data-dir="se"]{bottom:0;right:0;cursor:nwse-resize}
   .placed .pl-h[data-dir="sw"]{bottom:0;left:0;cursor:nesw-resize}
   .snap-guides{position:absolute;inset:0;z-index:35;pointer-events:none}
   .snap-line{position:absolute;background:var(--accent)}
-  .snap-line.v{width:1px;top:0;bottom:0}.snap-line.h{height:1px;left:0;right:0}
+  .snap-line.v{width:2px;top:0;bottom:0}.snap-line.h{height:2px;left:0;right:0}
 
-  /* Lock Screen Mode inside Hero */
+  /* Lock Screen Mode inside Virtual Screen */
   .lock-preview-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(0.76) saturate(1.06)}
   .lock-preview-overlay{
-    position:relative;z-index:5;height:100%;display:flex;flex-direction:column;align-items:center;
-    padding:22px 24px 18px;justify-content:space-between;
+    position:relative;z-index:5;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;
+    padding:56px 48px 54px;justify-content:space-between;
   }
-  .lock-clock-head{text-align:center;color:#fff;text-shadow:0 4px 20px rgba(0,0,0,0.4)}
-  .lock-clock-head .ldate{font-size:13px;font-weight:600;opacity:0.9}
-  .lock-clock-head .ltime{font-family:var(--display);font-size:clamp(42px,6cqw,68px);font-weight:600;line-height:0.98;letter-spacing:-0.03em;font-variant-numeric:tabular-nums}
-  .lock-cards-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:780px}
-  .lock-cards-row.vertical{flex-direction:column;align-items:center;max-width:300px}
+  .lock-clock-head{text-align:center;color:#fff;text-shadow:0 6px 26px rgba(0,0,0,0.45)}
+  .lock-clock-head .ldate{font-size:22px;font-weight:600;opacity:0.92;margin-bottom:4px}
+  .lock-clock-head .ltime{font-family:var(--display);font-size:138px;font-weight:500;line-height:0.96;letter-spacing:-0.03em;font-variant-numeric:tabular-nums}
+  .lock-cards-row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;max-width:1180px}
+  .lock-cards-row.vertical{flex-direction:column;align-items:center;max-width:340px}
   .ls-card{
-    min-width:142px;padding:9px 11px;border-radius:12px;
-    background:rgba(16,20,28,0.62);backdrop-filter:blur(18px);
+    min-width:220px;padding:14px 16px;border-radius:16px;
+    background:rgba(16,20,28,0.62);backdrop-filter:blur(22px);
     border:1px solid rgba(255,255,255,0.18);color:#fff;
-    display:flex;flex-direction:column;gap:3px;box-shadow:0 10px 24px rgba(0,0,0,0.34);
+    display:flex;flex-direction:column;gap:4px;box-shadow:0 14px 32px rgba(0,0,0,0.34);
   }
-  .ls-card-top{display:flex;align-items:center;gap:6px;font-size:10.5px;color:#BAE6FD;font-weight:600}
-  .ls-card b{font-size:13px;font-weight:600}
-  .ls-card span{font-size:11px;color:rgba(255,255,255,0.75)}
+  .ls-card-top{display:flex;align-items:center;gap:7px;font-size:13px;color:#BAE6FD;font-weight:600}
+  .ls-card b{font-size:17px;font-weight:600}
+  .ls-card span{font-size:13.5px;color:rgba(255,255,255,0.78)}
+  .lock-touch-hint{display:flex;flex-direction:column;align-items:center;gap:6px;color:rgba(255,255,255,0.72);font-size:14px}
+  .lock-avatar{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,0.2);border:1px solid rgba(255,255,255,0.26);display:grid;place-items:center;font-weight:700;font-size:15px}
+  .lock-actions-float{position:absolute;bottom:14px;right:14px;z-index:20;display:flex;gap:8px;align-items:center}
 
-  /* Displays Mode inside Hero */
+  /* Displays Mode inside Hero (Exact relative physical aspect & scale) */
   .displays-stage{
-    height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;
-    padding:20px;background:radial-gradient(circle at 50% 25%,#192233,#0B0D11 75%);
+    width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;
+    padding:8px 14px;background:radial-gradient(circle at 50% 25%,#141C2B,#080A0E 78%);
   }
-  .monitors-row{display:flex;align-items:flex-end;justify-content:center;gap:18px;width:100%;max-width:760px}
-  .mon-frame{
-    display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;max-width:350px;
-  }
-  .mon-frame.primary{max-width:290px}
+  .monitors-arena{position:relative;flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+  .monitors-cluster{position:relative;flex:none}
+  .mon-frame{position:absolute;display:flex;flex-direction:column;align-items:center;cursor:pointer}
   .mon-screen{
-    width:100%;aspect-ratio:16/10;border-radius:10px;overflow:hidden;position:relative;
-    border:2px solid rgba(255,255,255,0.22);box-shadow:0 14px 32px rgba(0,0,0,0.55);background:#090C12;
+    width:100%;height:100%;border-radius:8px;overflow:hidden;position:relative;
+    outline:1.5px solid rgba(255,255,255,0.22);outline-offset:1px;background:#090C12;
   }
-  .mon-screen img{width:100%;height:100%;object-fit:cover;display:block}
-  .mon-screen.spanned-left img{object-position:left center;transform:scaleX(1.35)}
-  .mon-screen.spanned-right img{object-position:right center;transform:scaleX(1.35)}
-  .mon-tag{font-size:11px;color:var(--dim)}
+  .mon-frame.selected .mon-screen{outline:2px solid var(--accent)}
+  .mon-screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .mon-screen.mirrored img{transform:scaleX(-1)}
+  .mon-screen .spanned-img{position:absolute;top:0;left:0;max-width:none;object-fit:cover}
+  .mon-tag{
+    position:absolute;top:calc(100% + 5px);left:50%;transform:translateX(-50%);
+    font-size:11px;color:var(--dim);white-space:nowrap;pointer-events:none;
+  }
 
   /* Hero Footer Strip */
   .hero-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
@@ -783,118 +797,131 @@
 
         <div class="hero-card">
           <div class="hero-top-bar">
-            <div class="seg" id="heroSurfaceSeg" role="group" aria-label="Hero surface mode">
-              <button data-surface="desktop" aria-pressed="true">Desktop</button>
-              <button data-surface="lockscreen" aria-pressed="false">Lock Screen</button>
-              <button data-surface="displays" aria-pressed="false">Displays</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <div class="seg" id="heroSurfaceSeg" role="group" aria-label="Hero surface mode">
+                <button data-surface="desktop" aria-pressed="true">Desktop</button>
+                <button data-surface="lockscreen" aria-pressed="false">Lock Screen</button>
+                <button data-surface="displays" aria-pressed="false">Displays</button>
+              </div>
+              <div class="seg" id="displayProfileSeg" role="group" aria-label="Screen aspect ratio">
+                <button data-profile="builtin" aria-pressed="true">Built-in 16:10</button>
+                <button data-profile="external4k" aria-pressed="false">4K 16:9</button>
+                <button data-profile="ultrawide" aria-pressed="false">Ultrawide 21:9</button>
+              </div>
             </div>
             <div class="hero-meta-pills">
+              <span class="stat-pill num" id="heroScreenDimPill"><b>1440×900</b></span>
               <span class="stat-pill"><i class="dot" id="heroPlayDot"></i><b id="heroEngineLabel">4-Layer Depth</b></span>
               <span class="stat-pill num" id="heroCoveragePill">Coverage <b>18%</b> · Playing</span>
               <span class="stat-pill num" id="heroPhasePill">Day <b>09:19</b></span>
             </div>
           </div>
 
-          <div class="hero-canvas-wrap" id="heroCanvas">
-            <!-- Mode 1: Desktop (4-Layer Depth + 9:19 + Music Dock + Placed Widgets) -->
+          <div class="hero-stage-well" id="heroCanvas">
+            <!-- Mode 1: Desktop (True-Aspect Virtual Screen + 4-Layer Depth + 9:19 + Music Dock) -->
             <div class="hero-pane" data-hero-pane="desktop" id="desk">
-              <img class="depth-layer-img depth-l0" id="dBaseA" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Desktop base wallpaper">
+              <div class="screen-bezel" id="deskBezel">
+                <div class="screen-bezel-inner">
+                  <div class="virtual-screen" id="deskScreen">
+                  <img class="depth-layer-img depth-l0" id="dBaseA" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Desktop base wallpaper">
 
-              <div class="depth-l1" id="dClockWrap" aria-hidden="true">
-                <div class="depth-clock-digits" id="deskClock">9:19</div>
-              </div>
-
-              <div class="depth-l2" id="dMaskWrap" aria-hidden="true">
-                <img class="depth-layer-img" id="dMaskA" src="wallpapers/packs/fuji-express/day-mask.png" alt="">
-              </div>
-
-              <div class="depth-l3" id="dLayer3">
-                <div class="depth-pill" id="dTopPill">
-                  <span id="deskDate">Sat 28</span>
-                  <span style="opacity:.55">·</span>
-                  <span>72° Clear</span>
-                </div>
-
-                <div class="depth-tl" id="dTopLeft">
-                  <div class="depth-bat">
-                    <span>MacBook Pro · 78%</span>
-                    <span class="depth-bat-bar"><i></i></span>
+                  <div class="depth-l1" id="dClockWrap" aria-hidden="true">
+                    <div class="depth-clock-digits" id="deskClock">9:19</div>
                   </div>
-                  <div class="depth-cal" id="dCal"></div>
-                </div>
 
-                <div class="music-dock is-playing" id="dMusicDock" role="region" aria-label="Now Playing dock">
-                  <div class="md-vinyl"><div class="md-vinyl-core"></div></div>
-                  <div class="md-main">
-                    <div class="md-top">
-                      <div class="md-art" id="dDockArt" aria-hidden="true">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
-                      </div>
-                      <div class="md-meta">
-                        <b id="dDockTitle">Dirty Deeds Done Dirt Cheap</b>
-                        <span id="dDockArtist">AC/DC</span>
-                      </div>
-                      <div class="md-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-                    </div>
-                    <div class="md-scrub">
-                      <span id="dDockElapsed">1:06</span>
-                      <div class="md-bar" id="dDockScrub"><div class="md-bar-track"><div class="md-bar-fill" id="dDockFill"></div></div></div>
-                      <span id="dDockRemain">-2:46</span>
-                    </div>
-                    <div class="md-controls">
-                      <button class="md-btn" id="dDockPrev" aria-label="Previous track">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-                      </button>
-                      <button class="md-btn" id="dDockPlay" aria-label="Play or pause">
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" id="dDockPlayIcon"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-                      </button>
-                      <button class="md-btn" id="dDockNext" aria-label="Next track">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-                      </button>
-                      <button class="md-btn airplay" id="dDockAirplay" aria-label="Audio output">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg>
-                      </button>
-                    </div>
+                  <div class="depth-l2" id="dMaskWrap" aria-hidden="true">
+                    <img class="depth-layer-img" id="dMaskA" src="wallpapers/packs/fuji-express/day-mask.png" alt="">
                   </div>
-                </div>
 
-                <div class="placed-layer" id="placedLayer" aria-label="Placed desktop widgets"></div>
-                <div class="snap-guides" id="snapGuides" aria-hidden="true"></div>
-              </div>
-            </div>
+                  <div class="depth-l3" id="dLayer3">
+                    <div class="depth-pill" id="dTopPill">
+                      <span id="deskDate">Sat 28</span>
+                      <span style="opacity:.55">·</span>
+                      <span>72° Clear</span>
+                    </div>
 
-            <!-- Mode 2: Lock Screen Preview inside Hero -->
-            <div class="hero-pane" data-hero-pane="lockscreen" hidden>
-              <img class="lock-preview-bg" id="heroLockBg" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Lock screen wallpaper">
-              <div class="lock-preview-overlay">
-                <div class="lock-clock-head">
-                  <div class="ldate" id="heroLockDate">Wednesday, December 2</div>
-                  <div class="ltime" id="heroLockTime">9:19</div>
-                </div>
-                <div class="lock-cards-row" id="heroLockCards"></div>
-                <div style="display:flex;gap:8px;align-items:center">
-                  <button class="btn small primary" id="heroPreviewLock15">Preview 15s on Screen</button>
-                  <button class="btn small" data-jump="lockscreen">Open Lock Studio</button>
+                    <div class="depth-tl" id="dTopLeft">
+                      <div class="depth-bat">
+                        <span>MacBook Pro · 78%</span>
+                        <span class="depth-bat-bar"><i></i></span>
+                      </div>
+                      <div class="depth-cal" id="dCal"></div>
+                    </div>
+
+                    <div class="music-dock is-playing" id="dMusicDock" role="region" aria-label="Now Playing dock">
+                      <div class="md-vinyl"><div class="md-vinyl-core"></div></div>
+                      <div class="md-main">
+                        <div class="md-top">
+                          <div class="md-art" id="dDockArt" aria-hidden="true">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+                          </div>
+                          <div class="md-meta">
+                            <b id="dDockTitle">Dirty Deeds Done Dirt Cheap</b>
+                            <span id="dDockArtist">AC/DC</span>
+                          </div>
+                          <div class="md-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                        </div>
+                        <div class="md-scrub">
+                          <span id="dDockElapsed">1:06</span>
+                          <div class="md-bar" id="dDockScrub"><div class="md-bar-track"><div class="md-bar-fill" id="dDockFill"></div></div></div>
+                          <span id="dDockRemain">-2:46</span>
+                        </div>
+                        <div class="md-controls">
+                          <button class="md-btn" id="dDockPrev" aria-label="Previous track">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                          </button>
+                          <button class="md-btn" id="dDockPlay" aria-label="Play or pause">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" id="dDockPlayIcon"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                          </button>
+                          <button class="md-btn" id="dDockNext" aria-label="Next track">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                          </button>
+                          <button class="md-btn airplay" id="dDockAirplay" aria-label="Audio output">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="placed-layer" id="placedLayer" aria-label="Placed desktop widgets"></div>
+                    <div class="snap-guides" id="snapGuides" aria-hidden="true"></div>
+                  </div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Mode 3: Multi-Display Topology -->
-            <div class="hero-pane" data-hero-pane="displays" hidden>
+            <!-- Mode 2: Lock Screen Preview inside True-Aspect Virtual Screen -->
+            <div class="hero-pane" data-hero-pane="lockscreen" id="heroLockPane" hidden>
+              <div class="screen-bezel" id="heroLockBezel">
+                <div class="screen-bezel-inner">
+                  <div class="virtual-screen" id="heroLockScreen">
+                    <img class="lock-preview-bg" id="heroLockBg" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Lock screen wallpaper">
+                    <div class="lock-preview-overlay">
+                      <div class="lock-clock-head">
+                        <div class="ldate" id="heroLockDate">Wednesday, December 2</div>
+                        <div class="ltime" id="heroLockTime">9:19</div>
+                      </div>
+                      <div class="lock-cards-row" id="heroLockCards"></div>
+                      <div class="lock-touch-hint">
+                        <div class="lock-avatar">EB</div>
+                        <span>Touch ID or Enter Password</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="lock-actions-float">
+                <button class="btn small primary" id="heroPreviewLock15">Preview 15s on Screen</button>
+                <button class="btn small" data-jump="lockscreen">Open Lock Studio</button>
+              </div>
+            </div>
+
+            <!-- Mode 3: Multi-Display Topology (Exact Relative Physical Scale & Aspect) -->
+            <div class="hero-pane" data-hero-pane="displays" id="heroDisplaysPane" hidden>
               <div class="displays-stage">
-                <div class="monitors-row">
-                  <div class="mon-frame primary">
-                    <div class="mon-screen" id="monPrimary">
-                      <img id="monPrimaryImg" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Primary Display">
-                    </div>
-                    <span class="mon-tag">Built-in Liquid Retina 16" · Primary</span>
-                  </div>
-                  <div class="mon-frame">
-                    <div class="mon-screen" id="monSecondary">
-                      <img id="monSecondaryImg" src="wallpapers/packs/fuji-express/day-base.jpg" alt="External Display">
-                    </div>
-                    <span class="mon-tag">Studio Display 27" · External</span>
-                  </div>
+                <div class="monitors-arena" id="monitorsArena">
+                  <div class="monitors-cluster" id="monitorsCluster"></div>
                 </div>
                 <div class="seg" id="heroArrangeSeg" role="group" aria-label="Display arrangement">
                   <button data-arr="independent" aria-pressed="true">Independent</button>
@@ -1099,17 +1126,27 @@
             <div class="ctrl-row"><span>Card scale</span><input id="lsScale" type="range" min="75" max="135" value="100"></div>
           </div>
           <div style="display:flex;flex-direction:column;gap:10px">
-            <div class="hero-canvas-wrap" style="min-height:360px">
-              <img class="lock-preview-bg" id="studioLockBg" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Lock Studio Wallpaper">
-              <div class="lock-preview-overlay">
-                <div class="lock-clock-head">
-                  <div class="ldate">Wednesday, December 2</div>
-                  <div class="ltime" id="studioLockTime">9:19</div>
+            <div class="hero-stage-well" id="studioLockWell" style="height:380px">
+              <div class="screen-bezel" id="studioLockBezel">
+                <div class="screen-bezel-inner">
+                  <div class="virtual-screen" id="studioLockScreen">
+                    <img class="lock-preview-bg" id="studioLockBg" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Lock Studio Wallpaper">
+                    <div class="lock-preview-overlay">
+                      <div class="lock-clock-head">
+                        <div class="ldate">Wednesday, December 2</div>
+                        <div class="ltime" id="studioLockTime">9:19</div>
+                      </div>
+                      <div class="lock-cards-row" id="studioLockCards"></div>
+                      <div class="lock-touch-hint">
+                        <div class="lock-avatar">EB</div>
+                        <span>Touch ID or Enter Password</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div class="lock-cards-row" id="studioLockCards"></div>
-                <span style="font-size:12px;color:rgba(255,255,255,0.78)">Click Inspector or reorder cards on the left</span>
               </div>
             </div>
+            <span style="font-size:12px;color:var(--dim);text-align:center" id="studioLockDimLabel">True-scale 1440×900 lock screen preview · toggle or reorder cards on the left</span>
           </div>
         </div>
       </section>
@@ -1407,10 +1444,24 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
   /* ── Shared Constants ─────────────────────────────────────── */
-  const STORAGE_DESKTOP = 'wijeti.community.desktop.v1';
+  const STORAGE_DESKTOP = 'wijeti.community.desktop.v2';
   const STORAGE_SCENES = 'wijeti.scenes.v2';
   const PAGE = 60;
   const CAT_ORDER = ['Clock & Calendar','System & Telemetry','Weather','Now Playing & Media','Network & IP','Productivity & Tasks','Finance & Crypto','Developer & Git','Minimal & Quotes','Other'];
+
+  const DISPLAY_PROFILES = {
+    builtin: { id:'builtin', label:'Built-in 16:10', w:1440, h:900 },
+    external4k: { id:'external4k', label:'4K 16:9', w:1920, h:1080 },
+    ultrawide: { id:'ultrawide', label:'Ultrawide 21:9', w:2560, h:1080 },
+  };
+  function detectInitialDisplayProfile(){
+    const sw = window.screen?.width || 1440;
+    const sh = window.screen?.height || 900;
+    const r = sw / Math.max(sh, 1);
+    if (r >= 2.15) return 'ultrawide';
+    if (r >= 1.70) return 'external4k';
+    return 'builtin';
+  }
 
   const RISK = {
     'read-only': { label:'Read-only', tone:'green', note:'Only reads local system state.' },
@@ -1490,6 +1541,8 @@
   const app = {
     view:'home',
     heroSurface:'desktop',
+    displayProfile:detectInitialDisplayProfile(),
+    previewScale:0.35,
     arrangement:'independent',
     calmDesktop:false,
     editLayout:false,
@@ -1650,6 +1703,95 @@
   const fmtSec = s => { const t = Math.max(0, Math.round(s)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2,'0')}`; };
   const initials = name => (String(name || '?').replace(/[^A-Za-z0-9 ]/g,' ').trim().split(/\s+/).map(w => w[0]).join('').slice(0,2) || '?').toUpperCase();
   const currentPack = () => app.packs.find(p => p.id === app.packId) || app.packs[0];
+  const currentDisplay = () => DISPLAY_PROFILES[app.displayProfile] || DISPLAY_PROFILES.builtin;
+
+  /* ── True-Aspect Virtual Screen Geometry & Displays Topology ─ */
+  function layoutBezel(wellEl, bezelEl, screenEl){
+    if (!wellEl || !bezelEl || !screenEl) return 1;
+    const { w: W, h: H } = currentDisplay();
+    const cs = getComputedStyle(wellEl);
+    const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 16;
+    const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 16;
+    const availW = Math.max(wellEl.clientWidth - padX, 80);
+    const availH = Math.max(wellEl.clientHeight - padY, 80);
+    const s = Math.min(availW / W, availH / H);
+    const pw = W * s;
+    const ph = H * s;
+    bezelEl.style.width = `${(pw + 16).toFixed(2)}px`;
+    bezelEl.style.height = `${(ph + 16).toFixed(2)}px`;
+    const inner = screenEl.parentElement;
+    if (inner){
+      inner.style.width = `${pw.toFixed(2)}px`;
+      inner.style.height = `${ph.toFixed(2)}px`;
+      inner.style.aspectRatio = `${W} / ${H}`;
+    }
+    screenEl.style.width = `${W}px`;
+    screenEl.style.height = `${H}px`;
+    screenEl.style.transform = `scale(${s.toFixed(6)})`;
+    return s;
+  }
+
+  function renderDisplaysTopology(baseUrl){
+    const arena = $('#monitorsArena');
+    const cluster = $('#monitorsCluster');
+    if (!arena || !cluster) return;
+    const secProf = app.displayProfile === 'ultrawide' ? DISPLAY_PROFILES.ultrawide : DISPLAY_PROFILES.external4k;
+    const primary = { id:'builtin', label:'Built-in 16:10 · Primary', x:0, y:Math.max(0, secProf.h - 900), w:1440, h:900, primary:true };
+    const secondary = { id:secProf.id, label:`${secProf.label} · External`, x:1460, y:0, w:secProf.w, h:secProf.h, primary:false };
+    const mons = [primary, secondary];
+    const minX = Math.min(...mons.map(m => m.x));
+    const minY = Math.min(...mons.map(m => m.y));
+    const maxX = Math.max(...mons.map(m => m.x + m.w));
+    const maxY = Math.max(...mons.map(m => m.y + m.h));
+    const unionW = maxX - minX;
+    const unionH = maxY - minY;
+    const availW = Math.max(arena.clientWidth - 24, 160);
+    const availH = Math.max(arena.clientHeight - 28, 90);
+    const s = Math.min(availW / unionW, availH / unionH);
+
+    cluster.style.width = `${(unionW * s).toFixed(2)}px`;
+    cluster.style.height = `${(unionH * s).toFixed(2)}px`;
+    const altBase = FALLBACK_PACKS[1].phases.find(x => x.phase === (resolvedPhase()?.phase || 'day'))?.baseUrl || baseUrl;
+
+    cluster.innerHTML = mons.map(m => {
+      const pw = (m.w * s).toFixed(2);
+      const ph = (m.h * s).toFixed(2);
+      const pl = ((m.x - minX) * s).toFixed(2);
+      const pt = ((m.y - minY) * s).toFixed(2);
+      const sel = app.displayProfile === m.id;
+      const src = (m.primary || app.arrangement !== 'independent') ? baseUrl : altBase;
+      const imgStyle = app.arrangement === 'spanned'
+        ? `width:${(unionW * s).toFixed(2)}px;height:${(unionH * s).toFixed(2)}px;left:-${pl}px;top:-${pt}px;`
+        : '';
+      return `<div class="mon-frame${sel ? ' selected' : ''}" data-pick-display="${m.id}" style="left:${pl}px;top:${pt}px;width:${pw}px;height:${ph}px">
+        <div class="mon-screen${app.arrangement === 'mirrored' && !m.primary ? ' mirrored' : ''}">
+          <img ${app.arrangement === 'spanned' ? `class="spanned-img" style="${imgStyle}"` : ''} src="${esc(src)}" alt="${esc(m.label)}">
+        </div>
+        <span class="mon-tag">${esc(m.label)} (${m.w}×${m.h})</span>
+      </div>`;
+    }).join('');
+  }
+
+  function layoutVirtualScreens(){
+    const { w: W, h: H } = currentDisplay();
+    const pill = $('#heroScreenDimPill');
+    if (pill) pill.innerHTML = `<b>${W}×${H}</b>`;
+    const lsLbl = $('#studioLockDimLabel');
+    if (lsLbl) lsLbl.textContent = `True-scale ${W}×${H} lock screen preview · toggle or reorder cards on the left`;
+    $$('#displayProfileSeg [data-profile]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.profile === app.displayProfile)));
+
+    if (app.heroSurface === 'desktop'){
+      app.previewScale = layoutBezel($('#heroCanvas'), $('#deskBezel'), $('#deskScreen')) || app.previewScale;
+    } else if (app.heroSurface === 'lockscreen'){
+      app.previewScale = layoutBezel($('#heroCanvas'), $('#heroLockBezel'), $('#heroLockScreen')) || app.previewScale;
+    } else if (app.heroSurface === 'displays'){
+      const phase = resolvedPhase();
+      if (phase) renderDisplaysTopology(phase.baseUrl);
+    }
+    if (app.view === 'lockscreen'){
+      layoutBezel($('#studioLockWell'), $('#studioLockBezel'), $('#studioLockScreen'));
+    }
+  }
 
   function resolvedPhase(){
     const pack = currentPack();
@@ -1721,7 +1863,8 @@
     });
     renderTopSubtabs(view);
     if (view === 'wallpapers') renderWallpapersView();
-    if (view === 'lockscreen') renderLockStudio();
+    if (view === 'lockscreen'){ renderLockStudio(); requestAnimationFrame(layoutVirtualScreens); }
+    if (view === 'home') requestAnimationFrame(layoutVirtualScreens);
     if (view === 'creator') renderDynamicCreator();
     if (view === 'my-widgets') renderMyWidgets();
     if (view === 'bridge') renderBridgeView();
@@ -1777,14 +1920,15 @@
     const hDisp = app.clock.use24h ? String(h24).padStart(2,'0') : String(h24 % 12 || 12);
     const timeStr = `${hDisp}:${String(min).padStart(2,'0')}`;
 
+    const { w: W, h: H } = currentDisplay();
     const cd = $('#deskClock');
     cd.textContent = timeStr;
     cd.style.fontFamily = FONT_STACKS[app.clock.font] || FONT_STACKS.rounded;
-    cd.style.fontSize = `${app.clock.size}cqw`;
+    cd.style.fontSize = `${Math.round(W * app.clock.size / 100)}px`;
     cd.style.fontWeight = String(app.clock.weight);
     cd.style.opacity = String(app.clock.opacity / 100);
     cd.style.color = app.clock.autoTint ? (phase.clockTint || app.smartContrast.hex) : app.clock.color;
-    $('#dClockWrap').style.paddingTop = `${Math.max(3, 13 + app.clock.offsetY * 0.55)}%`;
+    $('#dClockWrap').style.paddingTop = `${Math.max(24, Math.round(H * 0.14 + H * (app.clock.offsetY / 100)))}px`;
 
     // Sync Lock Screen, Mini Preview, Displays, Solar Arc
     $('#heroLockBg').src = phase.baseUrl;
@@ -1793,8 +1937,8 @@
     $('#studioLockTime').textContent = timeStr;
     $('#miniStageImg').src = phase.baseUrl;
     $('#miniClockOver').textContent = timeStr;
-    $('#monPrimaryImg').src = phase.baseUrl;
-    $('#monSecondaryImg').src = app.arrangement === 'independent' ? (FALLBACK_PACKS[1].phases.find(x => x.phase === phase.phase)?.baseUrl || phase.baseUrl) : phase.baseUrl;
+    renderDisplaysTopology(phase.baseUrl);
+    layoutVirtualScreens();
 
     const titlePhase = phase.phase.charAt(0).toUpperCase() + phase.phase.slice(1);
     $('#heroSceneTitle').textContent = pack.name;
@@ -1855,9 +1999,13 @@
     $('#inspDockPlay').textContent = playing ? 'Pause' : 'Play';
 
     if (app.dock.pinned || app.dock.x === null || app.dock.y === null){
-      dock.style.left = '50%'; dock.style.bottom = '20px'; dock.style.top = ''; dock.style.transform = 'translateX(-50%)';
+      dock.style.left = '50%'; dock.style.bottom = '44px'; dock.style.top = ''; dock.style.transform = 'translateX(-50%)';
     } else {
-      dock.style.left = `${app.dock.x}px`; dock.style.top = `${app.dock.y}px`; dock.style.bottom = ''; dock.style.transform = 'none';
+      const { w: W, h: H } = currentDisplay();
+      const dw = dock.offsetWidth || 440, dh = dock.offsetHeight || 118;
+      const cx = clamp(app.dock.x, 16, W - dw - 16);
+      const cy = clamp(app.dock.y, 16, H - dh - 16);
+      dock.style.left = `${cx}px`; dock.style.top = `${cy}px`; dock.style.bottom = ''; dock.style.transform = 'none';
     }
   }
 
@@ -2266,40 +2414,80 @@
     $('#cAll').textContent = `Load all ${list.length}`;
   }
 
-  /* ── Desktop Placement + Drag/Resize/Snap ─────────────────── */
+  /* ── Desktop Placement + Logical Drag/Resize/Snap ─────────── */
   function rectOf(node){
-    const stage = $('#desk');
-    if (!node || !stage || node.hidden) return null;
-    const sr = stage.getBoundingClientRect();
-    const r = node.getBoundingClientRect();
-    if (!r.width || !r.height) return null;
-    return { left:r.left - sr.left, top:r.top - sr.top, width:r.width, height:r.height };
+    if (!node || node.hidden) return null;
+    const w = node.offsetWidth, h = node.offsetHeight;
+    if (!w || !h) return null;
+    return { left:node.offsetLeft, top:node.offsetTop, width:w, height:h };
   }
   function reservedRects(){
-    return [rectOf($('#dClockWrap .depth-clock-digits')), rectOf($('#dMusicDock')), rectOf($('#dTopLeft')), rectOf($('#dTopPill'))].filter(Boolean);
+    const { w: W, h: H } = currentDisplay();
+    const clockBox = { left:W * 0.24, top:Math.max(24, H * 0.10), width:W * 0.52, height:Math.min(H * 0.34, 340) };
+    const tlBox = app.showTL ? { left:32, top:28, width:220, height:280 } : null;
+    const pillBox = app.showPill ? { left:W / 2 - 120, top:24, width:240, height:42 } : null;
+    const dockBox = !app.dock.simIdle ? { left:app.dock.pinned || app.dock.x === null ? W / 2 - 220 : app.dock.x, top:app.dock.pinned || app.dock.y === null ? H - 180 : app.dock.y, width:440, height:136 } : null;
+    return [clockBox, tlBox, pillBox, dockBox].filter(Boolean);
   }
-  function overlaps(a, b, pad = 10){
+  function overlaps(a, b, pad = 18){
     return !(a.left + a.width + pad <= b.left || b.left + b.width + pad <= a.left || a.top + a.height + pad <= b.top || b.top + b.height + pad <= a.top);
   }
-  function smartSlot(w, h){
+  function clampBoxToScreen(g){
+    const { w: W, h: H } = currentDisplay();
+    const width = clamp(Math.round(g.width || 300), 160, W - 32);
+    const height = clamp(Math.round(g.height || 180), 100, H - 32);
+    const left = clamp(Math.round(g.left || 0), 0, W - width);
+    const top = clamp(Math.round(g.top || 0), 0, H - height);
+    return { left, top, width, height };
+  }
+  function anchorBoxOnScreen(anchor, width = 300, height = 180){
+    const { w: W, h: H } = currentDisplay();
+    const pad = 28;
+    const map = {
+      'top-left': { left:pad, top:pad },
+      'top-center': { left:(W - width) / 2, top:pad },
+      'top-right': { left:W - width - pad, top:pad },
+      'center-left': { left:pad, top:(H - height) / 2 },
+      'center': { left:(W - width) / 2, top:(H - height) / 2 },
+      'center-right': { left:W - width - pad, top:(H - height) / 2 },
+      'bottom-left': { left:pad, top:H - height - pad },
+      'bottom-center': { left:(W - width) / 2, top:H - height - pad },
+      'bottom-right': { left:W - width - pad, top:H - height - pad },
+    };
+    return clampBoxToScreen({ ...(map[anchor] || map['top-right']), width, height });
+  }
+  function smartSlot(w = 300, h = 180){
+    const { w: W, h: H } = currentDisplay();
     const layer = $('#placedLayer');
-    const bw = layer.clientWidth || 860;
-    const bh = layer.clientHeight || 420;
     const occ = [...reservedRects(), ...$$('[data-placed]', layer).map(n => ({ left:n.offsetLeft, top:n.offsetTop, width:n.offsetWidth, height:n.offsetHeight }))];
     const candidates = [
-      { left:bw - w - 20, top:20 }, { left:bw - w - 20, top:20 + h + 12 },
-      { left:20, top:bh - h - 20 }, { left:bw - w - 20, top:bh - h - 20 },
+      { left:W - w - 32, top:32 },
+      { left:W - w - 32, top:32 + h + 20 },
+      { left:32, top:H - h - 32 },
+      { left:W - w - 32, top:H - h - 32 },
+      { left:32, top:Math.round(H * 0.42) },
     ];
     for (const c of candidates){
-      const box = { left:Math.max(12, c.left), top:Math.max(12, c.top), width:w, height:h };
+      const box = clampBoxToScreen({ left:c.left, top:c.top, width:w, height:h });
       if (!occ.some(o => overlaps(box, o))) return box;
     }
-    return { left:Math.max(16, bw - w - 24), top:24, width:w, height:h };
+    return clampBoxToScreen({ left:W - w - 32, top:32, width:w, height:h });
+  }
+  function syncPlacedLayerPositions(){
+    $$('#placedLayer [data-placed]').forEach(node => {
+      const id = node.dataset.placed;
+      const clamped = clampBoxToScreen(app.placements[id] || smartSlot());
+      app.placements[id] = clamped;
+      node.style.left = `${clamped.left}px`;
+      node.style.top = `${clamped.top}px`;
+      node.style.width = `${clamped.width}px`;
+      node.style.height = `${clamped.height}px`;
+    });
   }
   function placeWidgetOnStage(w){
     const layer = $('#placedLayer');
     if (!layer || layer.querySelector(`[data-placed="${w.id}"]`)) return;
-    const g = app.placements[w.id] || smartSlot(188, 114);
+    const g = clampBoxToScreen(app.placements[w.id] || smartSlot(300, 180));
     app.placements[w.id] = g;
     const node = document.createElement('div');
     node.className = `placed${w.screenshot ? '' : ' no-img'}${app.selectedWidgetId === w.id ? ' is-selected' : ''}`;
@@ -2454,6 +2642,21 @@
       app.heroSurface = surf.dataset.surface;
       $$('#heroSurfaceSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.surface === app.heroSurface)));
       $$('.hero-pane').forEach(p => { p.hidden = p.dataset.heroPane !== app.heroSurface; });
+      requestAnimationFrame(layoutVirtualScreens);
+      return;
+    }
+
+    const prof = e.target.closest('#displayProfileSeg [data-profile], [data-pick-display]');
+    if (prof){
+      const id = prof.dataset.profile || prof.dataset.pickDisplay;
+      if (DISPLAY_PROFILES[id]){
+        app.displayProfile = id;
+        syncPlacedLayerPositions();
+        saveDesktop();
+        renderDepthScene();
+        renderInspectorWidget();
+        toast(`Display: ${DISPLAY_PROFILES[id].w}×${DISPLAY_PROFILES[id].h}`);
+      }
       return;
     }
 
@@ -2461,8 +2664,6 @@
     if (arr){
       app.arrangement = arr.dataset.arr;
       $$('#heroArrangeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.arr === app.arrangement)));
-      $('#monPrimary').className = `mon-screen${app.arrangement === 'spanned' ? ' spanned-left' : ''}`;
-      $('#monSecondary').className = `mon-screen${app.arrangement === 'spanned' ? ' spanned-right' : ''}`;
       renderDepthScene();
       return;
     }
@@ -2536,6 +2737,18 @@
     const anchor = e.target.closest('#inspAnchorGrid [data-anchor]');
     if (anchor){
       app.widgetAnchor = anchor.dataset.anchor;
+      const w = app.widgets.find(x => x.id === app.selectedWidgetId);
+      if (w && app.installed.has(w.id)){
+        const cur = app.placements[w.id] || { width:300, height:180 };
+        const boxed = anchorBoxOnScreen(app.widgetAnchor, cur.width, cur.height);
+        app.placements[w.id] = boxed;
+        const node = $('#placedLayer')?.querySelector(`[data-placed="${w.id}"]`);
+        if (node){
+          node.style.left = `${boxed.left}px`; node.style.top = `${boxed.top}px`;
+          node.style.width = `${boxed.width}px`; node.style.height = `${boxed.height}px`;
+        }
+        saveDesktop();
+      }
       renderInspectorWidget();
       toast(`Anchor set to ${app.widgetAnchor}`);
       return;
@@ -2868,10 +3081,11 @@
     if (!e.target.closest('.gsearch-wrap')) $('#globalSearchPop').hidden = true;
   });
 
-  /* ── Placed Widget Drag, 8-Handle Resize & 8px Snap Guides ── */
+  /* ── Placed Widget Drag, 8-Handle Resize & 8px Snap (Logical Screen Coords) ── */
   let drag = null;
+  let dockDrag = null;
   const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max));
-  function bestSnap(edges, targets, th = 8){
+  function bestSnap(edges, targets, th = 16){
     let delta = 0, line = null, minD = th;
     for (const e of edges) for (const t of targets){
       const d = t - e;
@@ -2896,35 +3110,62 @@
   });
   $('#placedLayer').addEventListener('pointermove', e => {
     if (!drag) return;
-    const layer = $('#placedLayer');
-    const bw = layer.clientWidth, bh = layer.clientHeight;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    const { w: bw, h: bh } = currentDisplay();
+    const s = Math.max(app.previewScale || 0.25, 0.05);
+    const dx = (e.clientX - drag.x) / s;
+    const dy = (e.clientY - drag.y) / s;
     if (drag.mode === 'move'){
-      const xT = [16, bw / 2, bw - 16], yT = [16, bh / 2, bh - 16];
+      const xT = [24, bw / 2, bw - 24], yT = [24, bh / 2, bh - 24];
       const rl = drag.left + dx, rt = drag.top + dy;
       const sx = bestSnap([rl, rl + drag.width / 2, rl + drag.width], xT);
       const sy = bestSnap([rt, rt + drag.height / 2, rt + drag.height], yT);
-      drag.node.style.left = `${clamp(rl + sx.delta, 0, bw - drag.width)}px`;
-      drag.node.style.top = `${clamp(rt + sy.delta, 0, bh - drag.height)}px`;
+      drag.node.style.left = `${Math.round(clamp(rl + sx.delta, 0, bw - drag.width))}px`;
+      drag.node.style.top = `${Math.round(clamp(rt + sy.delta, 0, bh - drag.height))}px`;
       renderGuides(sx.line, sy.line);
     } else {
       let { left, top, width, height } = drag;
-      if (drag.dir.includes('e')) width = clamp(drag.width + dx, 110, bw - drag.left);
-      if (drag.dir.includes('s')) height = clamp(drag.height + dy, 64, bh - drag.top);
-      if (drag.dir.includes('w')){ const nl = clamp(drag.left + dx, 0, drag.left + drag.width - 110); width = drag.width + (drag.left - nl); left = nl; }
-      if (drag.dir.includes('n')){ const nt = clamp(drag.top + dy, 0, drag.top + drag.height - 64); height = drag.height + (drag.top - nt); top = nt; }
-      drag.node.style.left = `${left}px`; drag.node.style.top = `${top}px`;
-      drag.node.style.width = `${width}px`; drag.node.style.height = `${height}px`;
+      if (drag.dir.includes('e')) width = clamp(drag.width + dx, 160, bw - drag.left);
+      if (drag.dir.includes('s')) height = clamp(drag.height + dy, 100, bh - drag.top);
+      if (drag.dir.includes('w')){ const nl = clamp(drag.left + dx, 0, drag.left + drag.width - 160); width = drag.width + (drag.left - nl); left = nl; }
+      if (drag.dir.includes('n')){ const nt = clamp(drag.top + dy, 0, drag.top + drag.height - 100); height = drag.height + (drag.top - nt); top = nt; }
+      drag.node.style.left = `${Math.round(left)}px`; drag.node.style.top = `${Math.round(top)}px`;
+      drag.node.style.width = `${Math.round(width)}px`; drag.node.style.height = `${Math.round(height)}px`;
     }
   });
   const endWidgetDrag = () => {
     if (!drag) return;
     const n = drag.node;
-    app.placements[n.dataset.placed] = { left:n.offsetLeft, top:n.offsetTop, width:n.offsetWidth, height:n.offsetHeight };
+    app.placements[n.dataset.placed] = clampBoxToScreen({ left:n.offsetLeft, top:n.offsetTop, width:n.offsetWidth, height:n.offsetHeight });
     saveDesktop(); renderGuides(null, null); renderInspectorWidget(); drag = null;
   };
   $('#placedLayer').addEventListener('pointerup', endWidgetDrag);
   $('#placedLayer').addEventListener('pointercancel', endWidgetDrag);
+
+  /* Unlocked Music Dock Drag in Logical Coords */
+  $('#dMusicDock').addEventListener('pointerdown', e => {
+    if (app.dock.pinned || e.target.closest('button,.md-bar')) return;
+    const dock = $('#dMusicDock');
+    const { w: W, h: H } = currentDisplay();
+    const left = app.dock.x !== null ? app.dock.x : Math.round((W - dock.offsetWidth) / 2);
+    const top = app.dock.y !== null ? app.dock.y : Math.round(H - dock.offsetHeight - 44);
+    dockDrag = { x:e.clientX, y:e.clientY, left, top };
+    try { dock.setPointerCapture?.(e.pointerId); } catch {}
+    e.preventDefault();
+  });
+  $('#dMusicDock').addEventListener('pointermove', e => {
+    if (!dockDrag) return;
+    const s = Math.max(app.previewScale || 0.25, 0.05);
+    const { w: W, h: H } = currentDisplay();
+    const dock = $('#dMusicDock');
+    const nx = clamp(dockDrag.left + (e.clientX - dockDrag.x) / s, 16, W - dock.offsetWidth - 16);
+    const ny = clamp(dockDrag.top + (e.clientY - dockDrag.y) / s, 16, H - dock.offsetHeight - 16);
+    app.dock.x = Math.round(nx);
+    app.dock.y = Math.round(ny);
+    renderMusicDock();
+  });
+  const endDockDrag = () => { dockDrag = null; };
+  $('#dMusicDock').addEventListener('pointerup', endDockDrag);
+  $('#dMusicDock').addEventListener('pointercancel', endDockDrag);
 
   /* ── Catalog Fetch (Local + GitHub Fallback) ──────────────── */
   async function loadCatalogs(){
@@ -2962,7 +3203,7 @@
     }
   }
 
-  /* ── Boot ─────────────────────────────────────────────────── */
+  /* ── Boot & Responsive Bezel Layout ───────────────────────── */
   renderCalendar();
   renderScenePresets();
   renderTopSubtabs('home');
@@ -2971,6 +3212,13 @@
   syncInspectorInputs();
   renderDepthScene();
   loadCatalogs();
+
+  if (typeof ResizeObserver === 'function'){
+    const ro = new ResizeObserver(() => requestAnimationFrame(layoutVirtualScreens));
+    if ($('#heroCanvas')) ro.observe($('#heroCanvas'));
+    if ($('#studioLockWell')) ro.observe($('#studioLockWell'));
+  }
+  window.addEventListener('resize', layoutVirtualScreens);
 
   setInterval(() => {
     if (app.dock.playing && !app.dock.simIdle){

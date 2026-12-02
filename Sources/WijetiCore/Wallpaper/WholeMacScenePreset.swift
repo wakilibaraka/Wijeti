@@ -1,0 +1,213 @@
+import Foundation
+
+/// Whole-Mac Scene Preset unifying Depth wallpaper pack, phase/time, Layer 1 Depth Clock style,
+/// bottom-center Music Dock theme, and placed widget IDs — schema-compatible with `wijeti-v5.html`.
+public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var swatchHex: String
+    public var packId: String
+    public var phaseMode: String
+    public var minutes: Int
+    public var clock: DepthClockStyle
+    public var dockTheme: MusicDockTheme
+    public var installedWidgetIDs: [String]
+
+    public init(
+        id: String,
+        name: String,
+        swatchHex: String = "#38BDF8",
+        packId: String,
+        phaseMode: String = "day",
+        minutes: Int = 559,
+        clock: DepthClockStyle = .default,
+        dockTheme: MusicDockTheme = .frostedDark,
+        installedWidgetIDs: [String] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.swatchHex = swatchHex
+        self.packId = packId
+        self.phaseMode = phaseMode
+        self.minutes = minutes
+        self.clock = clock
+        self.dockTheme = dockTheme
+        self.installedWidgetIDs = installedWidgetIDs
+    }
+
+    public static let builtIn: [WholeMacScenePreset] = [
+        WholeMacScenePreset(
+            id: "fuji-919",
+            name: "Fuji 9:19 Depth",
+            swatchHex: "#38BDF8",
+            packId: "fuji-express-depth",
+            phaseMode: "day",
+            minutes: 559,
+            clock: DepthClockStyle(fontFamily: .sfProRounded, fontSizeVw: 24, fontWeight: 600, opacity: 0.52, offsetYPercent: -8, use24Hour: false),
+            dockTheme: .frostedDark
+        ),
+        WholeMacScenePreset(
+            id: "window-horizon",
+            name: "Window Horizon",
+            swatchHex: "#F59E0B",
+            packId: "window-horizon-depth",
+            phaseMode: "sunset",
+            minutes: 1085,
+            clock: DepthClockStyle(fontFamily: .sfProRounded, fontSizeVw: 22, fontWeight: 600, opacity: 0.56, offsetYPercent: -10, use24Hour: false),
+            dockTheme: .frostedDark
+        ),
+        WholeMacScenePreset(
+            id: "midnight-focus",
+            name: "Midnight Focus",
+            swatchHex: "#6366F1",
+            packId: "fuji-express-depth",
+            phaseMode: "night",
+            minutes: 1340,
+            clock: DepthClockStyle(fontFamily: .sfProDisplay, fontSizeVw: 22, fontWeight: 500, opacity: 0.48, offsetYPercent: -6, use24Hour: true),
+            dockTheme: .vinylTurntable
+        ),
+        WholeMacScenePreset(
+            id: "studio-telemetry",
+            name: "Studio Telemetry",
+            swatchHex: "#38DBAD",
+            packId: "window-horizon-depth",
+            phaseMode: "day",
+            minutes: 615,
+            clock: DepthClockStyle(fontFamily: .jetbrainsMono, fontSizeVw: 20, fontWeight: 600, opacity: 0.58, offsetYPercent: -8, use24Hour: true),
+            dockTheme: .frostedLight
+        ),
+    ]
+
+    /// Accepts both canonical Swift JSON (`swatchHex`, `clock.fontSizeVw`, `installedWidgetIDs`) and
+    /// `wijeti-v5.html` export payloads (`swatch`, `clock.font`/`size`/`opacity: 0...100`/`offsetY`, `installed`).
+    public static func decodeFlexible(from data: Data, fallbackName: String = "Imported Scene") throws -> WholeMacScenePreset {
+        let obj = try JSONSerialization.jsonObject(with: data)
+        guard let dict = obj as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let id = (dict["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "imported-\(Int(Date().timeIntervalSince1970))"
+        let name = (dict["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackName
+        let swatch = (dict["swatchHex"] as? String) ?? (dict["swatch"] as? String) ?? "#38BDF8"
+        let packId = (dict["packId"] as? String) ?? DepthWallpaperSettings.defaultPackID
+        let phaseMode = (dict["phaseMode"] as? String) ?? "day"
+        let minutes = (dict["minutes"] as? Int) ?? 559
+        let rawDock = (dict["dockTheme"] as? String) ?? MusicDockTheme.frostedDark.rawValue
+        let dockTheme = MusicDockTheme(rawValue: rawDock) ?? .frostedDark
+        let installed = (dict["installedWidgetIDs"] as? [String]) ?? (dict["installed"] as? [String]) ?? []
+
+        var style = DepthClockStyle.default
+        if let clockObj = dict["clock"] as? [String: Any] {
+            if let fontRaw = (clockObj["fontFamily"] as? String) ?? (clockObj["font"] as? String) {
+                switch fontRaw.lowercased().replacingOccurrences(of: " ", with: "") {
+                case "sfprorounded", "rounded": style.fontFamily = .sfProRounded
+                case "sfprodisplay", "display", "system": style.fontFamily = .sfProDisplay
+                case "newyorkserif", "newyork", "serif": style.fontFamily = .newYorkSerif
+                case "jetbrainsmono", "mono", "sfmono": style.fontFamily = .jetbrainsMono
+                case "condensedtall", "condensed": style.fontFamily = .condensedTall
+                default: break
+                }
+            }
+            if let size = (clockObj["fontSizeVw"] as? Double) ?? (clockObj["size"] as? Double) {
+                style.fontSizeVw = size
+            }
+            if let weight = (clockObj["fontWeight"] as? Int) ?? (clockObj["weight"] as? Int) {
+                style.fontWeight = weight
+            }
+            if let op = clockObj["opacity"] as? Double {
+                style.opacity = op > 1.0 ? op / 100.0 : op
+            }
+            if let oy = (clockObj["offsetYPercent"] as? Double) ?? (clockObj["offsetY"] as? Double) {
+                style.offsetYPercent = oy
+            }
+            if let autoTint = clockObj["autoTint"] as? Bool { style.autoTint = autoTint }
+            if let use24 = (clockObj["use24Hour"] as? Bool) ?? (clockObj["use24h"] as? Bool) { style.use24Hour = use24 }
+            if let color = (clockObj["colorHex"] as? String) ?? (clockObj["color"] as? String) { style.colorHex = color }
+        }
+
+        return WholeMacScenePreset(
+            id: id,
+            name: name,
+            swatchHex: swatch,
+            packId: packId,
+            phaseMode: phaseMode,
+            minutes: minutes,
+            clock: style,
+            dockTheme: dockTheme,
+            installedWidgetIDs: installed
+        )
+    }
+
+    /// Exports web-prototype-compatible JSON for seamless sharing between `Wijeti.app` and `wijeti-v5.html`.
+    public func exportWebCompatibleJSON() throws -> Data {
+        let fontKey: String
+        switch clock.fontFamily {
+        case .sfProRounded: fontKey = "rounded"
+        case .sfProDisplay: fontKey = "display"
+        case .newYorkSerif: fontKey = "serif"
+        case .jetbrainsMono: fontKey = "mono"
+        case .condensedTall: fontKey = "condensed"
+        }
+        let payload: [String: Any] = [
+            "id": id,
+            "name": name,
+            "swatch": swatchHex,
+            "packId": packId,
+            "phaseMode": phaseMode,
+            "minutes": minutes,
+            "dockTheme": dockTheme.rawValue,
+            "installed": installedWidgetIDs,
+            "clock": [
+                "font": fontKey,
+                "size": clock.fontSizeVw,
+                "weight": clock.fontWeight,
+                "opacity": Int((clock.opacity * 100).rounded()),
+                "offsetY": clock.offsetYPercent,
+                "autoTint": clock.autoTint,
+                "color": clock.colorHex,
+                "use24h": clock.use24Hour,
+            ],
+        ]
+        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    }
+}
+
+/// Persists user-saved Whole-Mac Scene Presets to `ScenePresets.json` alongside built-ins.
+public final class WholeMacScenePresetStore {
+    public static let fileName = "ScenePresets.json"
+    public let url: URL
+
+    public init(url: URL) {
+        self.url = url
+    }
+
+    public func loadCustom() -> [WholeMacScenePreset] {
+        guard let data = try? Data(contentsOf: url),
+              let list = try? JSONDecoder().decode([WholeMacScenePreset].self, from: data)
+        else { return [] }
+        let builtInIDs = Set(WholeMacScenePreset.builtIn.map(\.id))
+        return list.filter { !builtInIDs.contains($0.id) }
+    }
+
+    public func allPresets() -> [WholeMacScenePreset] {
+        WholeMacScenePreset.builtIn + loadCustom()
+    }
+
+    public func saveCustom(_ preset: WholeMacScenePreset) throws {
+        var list = loadCustom()
+        if let idx = list.firstIndex(where: { $0.id == preset.id }) {
+            list[idx] = preset
+        } else {
+            list.append(preset)
+        }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(list)
+        try data.write(to: url, options: .atomic)
+    }
+
+    public func deleteCustom(id: String) throws {
+        let list = loadCustom().filter { $0.id != id }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(list)
+        try data.write(to: url, options: .atomic)
+    }
+}

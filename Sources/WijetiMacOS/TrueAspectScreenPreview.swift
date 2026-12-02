@@ -1,0 +1,485 @@
+import AppKit
+import SwiftUI
+import WijetiCore
+
+/// Live observer for `NSScreen.screens` frames & display parameters.
+@MainActor
+final class ScreenTopologyMonitor: ObservableObject {
+    @Published private(set) var screens: [DisplayFrameInput] = []
+    @Published var selectedDisplayID: String = ""
+
+    private var observer: NSObjectProtocol?
+
+    init() {
+        refresh()
+        observer = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    func refresh() {
+        let main = NSScreen.main ?? NSScreen.screens.first
+        let mapped: [DisplayFrameInput] = NSScreen.screens.enumerated().map { idx, scr in
+            let id = WallpaperEngine.displayUUID(for: scr) ?? "display-\(idx)"
+            return DisplayFrameInput(
+                id: id,
+                name: scr.localizedName,
+                frame: scr.frame,
+                isPrimary: scr == main
+            )
+        }
+        if mapped.isEmpty {
+            screens = [
+                DisplayFrameInput(
+                    id: "builtin-fallback",
+                    name: "Built-in Display",
+                    frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                    isPrimary: true
+                ),
+            ]
+        } else {
+            screens = mapped
+        }
+        if selectedDisplayID.isEmpty || !screens.contains(where: { $0.id == selectedDisplayID }) {
+            selectedDisplayID = screens.first(where: \.isPrimary)?.id ?? screens[0].id
+        }
+    }
+
+    var activeLogicalSize: CGSize {
+        if let chosen = screens.first(where: { $0.id == selectedDisplayID }) {
+            return chosen.frame.size
+        }
+        return screens.first?.frame.size ?? CGSize(width: 1440, height: 900)
+    }
+
+    var activeDisplayName: String {
+        screens.first(where: { $0.id == selectedDisplayID })?.name ?? "Built-in Display"
+    }
+}
+
+/// True-aspect Virtual Screen Stage for Desktop (`4-Layer Depth` + `9:19` + `Music Dock`).
+struct DesktopVirtualScreenView: View {
+    let logicalSize: CGSize
+    @ObservedObject var desktop: DesktopPictureModel
+    let installedCount: Int
+    let calmDesktop: Bool
+    let formattedTime: String
+    var onSelectLayer: ((WidgetLibraryModel.StudioInspectorTab) -> Void)?
+
+    var body: some View {
+        let phase = desktop.activeDepthPhase()
+        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
+        let maskImg = phase?.foregroundMaskUrl.flatMap { desktop.resolveDepthAssetURL($0) }.flatMap(NSImage.init(contentsOf:))
+
+        GeometryReader { geo in
+            let geom = ScreenPreviewGeometry(
+                logicalSize: logicalSize,
+                containerSize: CGSize(width: max(geo.size.width - 20, 40), height: max(geo.size.height - 20, 40))
+            )
+
+            ZStack {
+                AppColor.bentoStageWell
+
+                virtualDesktopScreen(
+                    baseImg: baseImg,
+                    maskImg: maskImg,
+                    clockTint: phase?.clockTint
+                )
+                .frame(width: logicalSize.width, height: logicalSize.height)
+                .scaleEffect(geom.scale, anchor: .center)
+                .frame(width: geom.fittedSize.width, height: geom.fittedSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
+                )
+                .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    @ViewBuilder
+    private func virtualDesktopScreen(baseImg: NSImage?, maskImg: NSImage?, clockTint: String?) -> some View {
+        let style = desktop.depth.clockStyle
+        ZStack {
+            // L0: Base Wallpaper
+            if let baseImg {
+                Image(nsImage: baseImg)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: logicalSize.width, height: logicalSize.height)
+                    .clipped()
+            } else {
+                LinearGradient(
+                    colors: [Color(red: 0.08, green: 0.14, blue: 0.24), Color(red: 0.04, green: 0.06, blue: 0.10)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+
+            // L1: Oversized 9:19 Depth Clock using exact real-desktop proportions
+            let fontPoints = logicalSize.width * CGFloat(style.clampedFontSizeVw / 100.0)
+            let verticalOffset = logicalSize.height * CGFloat(style.clampedOffsetYPercent / 100.0)
+            let clockColor = Color(depthHex: style.autoTint ? (clockTint ?? style.colorHex) : style.colorHex)
+
+            VStack {
+                Text(formattedTime)
+                    .font(resolvedClockFont(style: style, size: fontPoints))
+                    .monospacedDigit()
+                    .tracking(fontPoints * CGFloat(style.trackingEm))
+                    .foregroundStyle(clockColor.opacity(style.clampedOpacity))
+                    .shadow(color: .black.opacity(0.22), radius: 24, y: 8)
+                    .padding(.top, max(24, logicalSize.height * 0.14 + verticalOffset))
+                Spacer()
+            }
+            .frame(width: logicalSize.width, height: logicalSize.height)
+            .contentShape(Rectangle())
+            .onTapGesture { onSelectLayer?(.clock) }
+
+            // L2: Foreground Subject Cutout Mask
+            if style.depthOcclusionEnabled, let maskImg {
+                Image(nsImage: maskImg)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: logicalSize.width, height: logicalSize.height)
+                    .clipped()
+                    .opacity(style.clampedOcclusionStrength)
+                    .allowsHitTesting(false)
+            }
+
+            // L3: Top-Left Battery & Calendar, Top-Center Weather Pill, Bottom-Center Music Dock
+            ZStack(alignment: .topLeading) {
+                if desktop.depth.companions.showTopCenterPill {
+                    HStack(spacing: 10) {
+                        Text(Date().formatted(.dateTime.weekday(.abbreviated).day()))
+                        Text("·").opacity(0.55)
+                        Text("72° Clear")
+                    }
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 7)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .padding(.top, 26)
+                }
+
+                if desktop.depth.companions.showBatteryWidget || desktop.depth.companions.showCalendarWidget {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if desktop.depth.companions.showBatteryWidget {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("MacBook Pro · 78%")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Capsule()
+                                    .fill(Color.white.opacity(0.2))
+                                    .frame(width: 140, height: 6)
+                                    .overlay(alignment: .leading) {
+                                        Capsule().fill(AppColor.mintAccent).frame(width: 109, height: 6)
+                                    }
+                            }
+                        }
+                        if desktop.depth.companions.showCalendarWidget {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(Date().formatted(.dateTime.month(.wide)))
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .textCase(.uppercase)
+                                    .tracking(0.8)
+                                HStack(spacing: 6) {
+                                    ForEach(["S","M","T","W","T","F","S"], id: \.self) { d in
+                                        Text(d).frame(width: 20).opacity(0.7)
+                                    }
+                                }
+                                .font(.system(size: 11, weight: .bold))
+                                Text("\(installedCount) Desktop Widget\(installedCount == 1 ? "" : "s")")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(AppColor.skyAccent)
+                                    .padding(.top, 2)
+                            }
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(14)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                    )
+                    .padding(.top, 28)
+                    .padding(.leading, 32)
+                }
+
+                if desktop.depth.companions.showMusicDock {
+                    VStack {
+                        Spacer()
+                        musicDockPreview(theme: desktop.depth.companions.musicDockTheme)
+                            .frame(width: 440)
+                            .padding(.bottom, 44)
+                            .onTapGesture { onSelectLayer?(.dock) }
+                    }
+                    .frame(width: logicalSize.width, height: logicalSize.height)
+                }
+            }
+            .frame(width: logicalSize.width, height: logicalSize.height)
+            .opacity(calmDesktop ? 0.38 : 1.0)
+            .animation(.easeInOut(duration: 0.2), value: calmDesktop)
+        }
+    }
+
+    @ViewBuilder
+    private func musicDockPreview(theme: MusicDockTheme) -> some View {
+        let isLight = theme == .frostedLight
+        HStack(spacing: 12) {
+            Image(systemName: theme == .vinylTurntable ? "record.circle.fill" : "opticaldisc.fill")
+                .font(.system(size: 28))
+                .foregroundStyle(AppColor.skyAccent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Dirty Deeds Done Dirt Cheap")
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                Text("AC/DC · \(theme.title)")
+                    .font(.system(size: 12))
+                    .opacity(0.75)
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 16) {
+                Image(systemName: "backward.fill")
+                Image(systemName: "pause.fill")
+                Image(systemName: "forward.fill")
+            }
+            .font(.system(size: 15))
+        }
+        .foregroundStyle(isLight ? Color(red: 0.07, green: 0.08, blue: 0.11) : .white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(
+            isLight
+                ? AnyShapeStyle(Color(red: 0.96, green: 0.97, blue: 0.99).opacity(0.78))
+                : AnyShapeStyle(.ultraThinMaterial),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(isLight ? Color.black.opacity(0.14) : Color.white.opacity(0.18), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.42), radius: 20, y: 8)
+    }
+
+    private func resolvedClockFont(style: DepthClockStyle, size: CGFloat) -> Font {
+        let weight: Font.Weight
+        switch style.clampedFontWeight {
+        case ..<350: weight = .light
+        case 350..<450: weight = .regular
+        case 450..<550: weight = .medium
+        case 550..<650: weight = .semibold
+        case 650..<750: weight = .bold
+        default: weight = .heavy
+        }
+        switch style.fontFamily {
+        case .sfProRounded: return .system(size: size, weight: weight, design: .rounded)
+        case .sfProDisplay: return .system(size: size, weight: weight, design: .default)
+        case .newYorkSerif: return .system(size: size, weight: weight, design: .serif)
+        case .jetbrainsMono: return .system(size: size, weight: weight, design: .monospaced)
+        case .condensedTall: return .system(size: size, weight: weight, design: .default)
+        }
+    }
+}
+
+/// True-aspect Virtual Screen Stage for Lock Screen inside the Hero Stage.
+struct LockScreenVirtualScreenView: View {
+    let logicalSize: CGSize
+    @ObservedObject var desktop: DesktopPictureModel
+    @ObservedObject var lockStudio: LockScreenStudioModel
+    let formattedTime: String
+
+    var body: some View {
+        let phase = desktop.activeDepthPhase()
+        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
+
+        GeometryReader { geo in
+            let geom = ScreenPreviewGeometry(
+                logicalSize: logicalSize,
+                containerSize: CGSize(width: max(geo.size.width - 20, 40), height: max(geo.size.height - 20, 40))
+            )
+
+            ZStack {
+                AppColor.bentoStageWell
+
+                ZStack {
+                    if let baseImg {
+                        Image(nsImage: baseImg)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: logicalSize.width, height: logicalSize.height)
+                            .clipped()
+                            .brightness(-0.14)
+                    } else {
+                        AppColor.bentoElevated(isDark: true)
+                    }
+
+                    LockScreenSurfaceView(
+                        snapshot: lockStudio.snapshot,
+                        widgets: lockStudio.settings.widgets,
+                        layout: lockStudio.settings.layout
+                    )
+
+                    VStack(spacing: 4) {
+                        Text(lockStudio.snapshot.date)
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                        Text(formattedTime)
+                            .font(.system(size: 132, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.35), radius: 20, y: 6)
+                    }
+                    .position(x: logicalSize.width / 2, y: logicalSize.height * 0.17)
+                    .allowsHitTesting(false)
+
+                    VStack(spacing: 6) {
+                        Circle()
+                            .fill(Color.white.opacity(0.22))
+                            .frame(width: 44, height: 44)
+                        Text("Touch ID or Enter Password")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    .position(x: logicalSize.width / 2, y: logicalSize.height * 0.87)
+                    .allowsHitTesting(false)
+                }
+                .frame(width: logicalSize.width, height: logicalSize.height)
+                .scaleEffect(geom.scale, anchor: .center)
+                .frame(width: geom.fittedSize.width, height: geom.fittedSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
+                )
+                .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
+/// Multi-display topology preview rendering connected/simulated screens at exact relative physical scale.
+struct DisplaysTopologyStageView: View {
+    @ObservedObject var topology: ScreenTopologyMonitor
+    @ObservedObject var desktop: DesktopPictureModel
+
+    var body: some View {
+        let phase = desktop.activeDepthPhase()
+        let primaryImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
+        let altPack = desktop.depthPacks.first { $0.id != desktop.depth.activePackID } ?? desktop.depthPacks.first
+        let altPhase = altPack?.resolvedPhase(at: Date(), overridePhase: desktop.depth.phaseOverride, overrideMinutes: desktop.depth.scrubberMinutes)
+        let altImg = altPhase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
+
+        let displayInputs: [DisplayFrameInput] = topology.screens.count > 1
+            ? topology.screens
+            : topology.screens + [
+                DisplayFrameInput(
+                    id: "sim-external",
+                    name: "Studio Display 27\" (Preview)",
+                    frame: CGRect(
+                        x: (topology.screens.first?.frame.maxX ?? 1440) + 28,
+                        y: 0,
+                        width: 1920,
+                        height: 1080
+                    ),
+                    isPrimary: false
+                ),
+            ]
+
+        VStack(spacing: 10) {
+            GeometryReader { geo in
+                let layout = DisplayTopologyLayout(
+                    displays: displayInputs,
+                    containerSize: CGSize(width: geo.size.width, height: max(geo.size.height - 18, 60)),
+                    padding: 14
+                )
+                ZStack {
+                    Color.clear
+                    ZStack(alignment: .topLeading) {
+                        ForEach(layout.items) { mon in
+                            let selected = mon.id == topology.selectedDisplayID
+                            let img = (mon.isPrimary || desktop.video.arrangement != .independent) ? primaryImg : (altImg ?? primaryImg)
+                            VStack(spacing: 4) {
+                                ZStack {
+                                    if desktop.video.arrangement == .spanned, let img {
+                                        GeometryReader { _ in
+                                            Image(nsImage: img)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(
+                                                    width: layout.fittedUnionSize.width,
+                                                    height: layout.fittedUnionSize.height
+                                                )
+                                                .offset(
+                                                    x: -mon.spannedNormalizedCrop.minX * layout.fittedUnionSize.width,
+                                                    y: -mon.spannedNormalizedCrop.minY * layout.fittedUnionSize.height
+                                                )
+                                        }
+                                        .clipped()
+                                    } else if let img {
+                                        Image(nsImage: img)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: mon.previewRect.width, height: mon.previewRect.height)
+                                            .clipped()
+                                            .scaleEffect(x: (desktop.video.arrangement == .mirrored && !mon.isPrimary) ? -1 : 1, y: 1)
+                                    } else {
+                                        AppColor.bentoElevated(isDark: true)
+                                    }
+                                }
+                                .frame(width: mon.previewRect.width, height: mon.previewRect.height)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(selected ? AppColor.skyAccent : Color.white.opacity(0.24), lineWidth: selected ? 2 : 1.5)
+                                )
+                                Text("\(mon.name) (\(Int(mon.logicalSize.width))×\(Int(mon.logicalSize.height)))")
+                                    .font(.caption2)
+                                    .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
+                                    .lineLimit(1)
+                            }
+                            .position(
+                                x: mon.previewRect.midX,
+                                y: mon.previewRect.midY + 6
+                            )
+                            .onTapGesture {
+                                if topology.screens.contains(where: { $0.id == mon.id }) {
+                                    topology.selectedDisplayID = mon.id
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: layout.fittedUnionSize.width, height: layout.fittedUnionSize.height + 24)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+
+            Picker("Display Arrangement", selection: Binding(
+                get: { desktop.video.arrangement },
+                set: { value in desktop.updateVideo { $0.arrangement = value } }
+            )) {
+                ForEach(DisplayArrangement.allCases, id: \.self) { arr in
+                    Text(arr.title).tag(arr)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 380)
+            .padding(.bottom, 8)
+        }
+        .background(AppColor.bentoStageWell)
+    }
+}

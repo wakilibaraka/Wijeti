@@ -1,0 +1,511 @@
+import AppKit
+import SwiftUI
+import WijetiCore
+
+/// Persistent collapsible `280pt` Right Contextual Live Inspector (`Layer Inspector`)
+/// mirroring Zone 3 of `wijeti-v5.html`: mini preview stage (`Dark | Light | Calm`),
+/// `Clock | Dock | Scene | Widget` contextual tabs, live Depth Clock / Music Dock controls,
+/// and 1:1 `PreviewWebView` / `CommunityWidget` inspection.
+struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: View>: View {
+    @ObservedObject var model: WidgetLibraryModel
+    @ObservedObject var desktop: DesktopPictureModel
+    let formattedTime: String
+    let previewContent: () -> PreviewContent
+    let bundledWidgetActions: (Preset) -> WidgetActionsContent
+    let bulkPanel: () -> AnyView
+    let customInspectorPanel: (WidgetLibraryModel.Installed) -> AnyView
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var miniContrast: MiniContrast = .dark
+
+    private enum MiniContrast: String, CaseIterable, Identifiable {
+        case dark = "Dark"
+        case light = "Light"
+        case calm = "Calm"
+        var id: String { rawValue }
+    }
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+            miniStageSection
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+            inspectorTabPills
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    panelBody
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+            }
+        }
+        .frame(width: 280)
+        .background(AppColor.bentoRail(isDark: isDark))
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack {
+            Text("Layer Inspector")
+                .font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Button {
+                desktop.primaryPlaybackAction()
+            } label: {
+                Text(desktop.videoPaused ? "Paused" : "Playing")
+                    .font(.caption.weight(.medium))
+            }
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .tint(desktop.videoPaused ? AppTone.warning.color : AppColor.skyAccent)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 11)
+    }
+
+    // MARK: - Mini Preview Stage
+
+    private var miniStageSection: some View {
+        let phase = desktop.activeDepthPhase()
+        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
+        return VStack(spacing: 8) {
+            ZStack {
+                if miniContrast == .light {
+                    LinearGradient(
+                        colors: [Color(red: 0.94, green: 0.95, blue: 0.97), Color(red: 0.83, green: 0.86, blue: 0.91)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                } else if let baseImg {
+                    Image(nsImage: baseImg)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    AppColor.bentoStageWell
+                }
+
+                Text(formattedTime)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(miniContrast == .light ? Color(red: 0.08, green: 0.10, blue: 0.14) : Color.white.opacity(0.76))
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+            }
+            .aspectRatio(16 / 10, contentMode: .fit)
+            .saturation(miniContrast == .calm ? 0.65 : 1.0)
+            .brightness(miniContrast == .calm ? -0.10 : 0)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 1)
+            )
+
+            HStack {
+                Picker("Contrast", selection: $miniContrast) {
+                    ForEach(MiniContrast.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(maxWidth: 155)
+
+                Spacer()
+
+                Text("\(phase?.phase.title ?? "Day") · \(desktop.depth.isEnabled ? "Depth" : "Still")")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: - Tab Switcher
+
+    private var inspectorTabPills: some View {
+        HStack(spacing: 4) {
+            ForEach(WidgetLibraryModel.StudioInspectorTab.allCases) { tab in
+                let selected = model.inspectorTab == tab
+                Button {
+                    model.inspectorTab = tab
+                } label: {
+                    Text(tab.rawValue)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(
+                                selected
+                                    ? AppColor.skyAccent.opacity(0.18)
+                                    : Color.primary.opacity(isDark ? 0.05 : 0.04)
+                            )
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                selected ? AppColor.skyAccent.opacity(0.45) : AppColor.bentoHairline(isDark: isDark),
+                                lineWidth: 1
+                            )
+                        )
+                        .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 13)
+        .padding(.top, 9)
+    }
+
+    // MARK: - Panels
+
+    @ViewBuilder
+    private var panelBody: some View {
+        switch model.inspectorTab {
+        case .clock:
+            clockPanel
+        case .dock:
+            dockPanel
+        case .scene:
+            scenePanel
+        case .widget:
+            widgetPanel
+        }
+    }
+
+    private var clockPanel: some View {
+        let style = desktop.depth.clockStyle
+        return VStack(alignment: .leading, spacing: 10) {
+            inspectorRow("Font") {
+                Picker("Font", selection: Binding(
+                    get: { style.fontFamily },
+                    set: { val in desktop.updateDepth { $0.clockStyle.fontFamily = val } }
+                )) {
+                    ForEach(DepthClockFont.allCases) { f in
+                        Text(f.title).tag(f)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 136)
+            }
+
+            sliderRow("Size", valueText: "\(Int(style.fontSizeVw))%", value: Binding(
+                get: { style.fontSizeVw },
+                set: { val in desktop.updateDepth { $0.clockStyle.fontSizeVw = val } }
+            ), range: 12...32, step: 1)
+
+            sliderRow("Weight", valueText: "\(style.fontWeight)", value: Binding(
+                get: { Double(style.fontWeight) },
+                set: { val in desktop.updateDepth { $0.clockStyle.fontWeight = Int(val.rounded()) } }
+            ), range: 300...800, step: 100)
+
+            sliderRow("Opacity", valueText: "\(Int((style.opacity * 100).rounded()))%", value: Binding(
+                get: { style.opacity },
+                set: { val in desktop.updateDepth { $0.clockStyle.opacity = val } }
+            ), range: 0.2...1.0, step: 0.02)
+
+            sliderRow("Y Offset", valueText: "\(Int(style.offsetYPercent))%", value: Binding(
+                get: { style.offsetYPercent },
+                set: { val in desktop.updateDepth { $0.clockStyle.offsetYPercent = val } }
+            ), range: -25...25, step: 1)
+
+            Toggle("Smart Sky Tint", isOn: Binding(
+                get: { style.autoTint },
+                set: { val in desktop.updateDepth { $0.clockStyle.autoTint = val } }
+            ))
+            .controlSize(.small)
+
+            Toggle("24-hour clock", isOn: Binding(
+                get: { style.use24Hour },
+                set: { val in desktop.updateDepth { $0.clockStyle.use24Hour = val } }
+            ))
+            .controlSize(.small)
+
+            Toggle("Depth occlusion", isOn: Binding(
+                get: { style.depthOcclusionEnabled },
+                set: { val in desktop.updateDepth { $0.clockStyle.depthOcclusionEnabled = val } }
+            ))
+            .controlSize(.small)
+
+            if style.depthOcclusionEnabled {
+                sliderRow("Mask opacity", valueText: "\(Int((style.depthOcclusionStrength * 100).rounded()))%", value: Binding(
+                    get: { style.depthOcclusionStrength },
+                    set: { val in desktop.updateDepth { $0.clockStyle.depthOcclusionStrength = val } }
+                ), range: 0...1, step: 0.05)
+            }
+        }
+        .font(.caption)
+    }
+
+    private var dockPanel: some View {
+        let comp = desktop.depth.companions
+        return VStack(alignment: .leading, spacing: 10) {
+            inspectorRow("Glass Style") {
+                Picker("Theme", selection: Binding(
+                    get: { comp.musicDockTheme },
+                    set: { val in desktop.updateDepth { $0.companions.musicDockTheme = val } }
+                )) {
+                    ForEach(MusicDockTheme.allCases) { t in
+                        Text(t.title).tag(t)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 136)
+            }
+
+            inspectorRow("Idle Behavior") {
+                Picker("Idle", selection: Binding(
+                    get: { comp.musicDockIdleBehavior },
+                    set: { val in desktop.updateDepth { $0.companions.musicDockIdleBehavior = val } }
+                )) {
+                    ForEach(MusicDockIdleBehavior.allCases) { b in
+                        Text(b.title).tag(b)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 136)
+            }
+
+            Toggle("Show Music Dock", isOn: Binding(
+                get: { comp.showMusicDock },
+                set: { val in desktop.updateDepth { $0.companions.showMusicDock = val } }
+            ))
+            .controlSize(.small)
+
+            Toggle("Pin bottom-center", isOn: Binding(
+                get: { comp.musicDockPinnedToReference },
+                set: { val in desktop.updateDepth { $0.companions.musicDockPinnedToReference = val } }
+            ))
+            .controlSize(.small)
+
+            Toggle("Preview sample when idle", isOn: Binding(
+                get: { comp.previewMusicDockWhenIdle },
+                set: { val in desktop.updateDepth { $0.companions.previewMusicDockWhenIdle = val } }
+            ))
+            .controlSize(.small)
+        }
+        .font(.caption)
+    }
+
+    private var scenePanel: some View {
+        let comp = desktop.depth.companions
+        return VStack(alignment: .leading, spacing: 10) {
+            inspectorRow("Scene Pack") {
+                Picker("Pack", selection: Binding(
+                    get: { desktop.depth.activePackID },
+                    set: { val in desktop.setDepthPack(val) }
+                )) {
+                    ForEach(desktop.depthPacks) { pack in
+                        Text(pack.name).tag(pack.id)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 144)
+            }
+
+            Toggle("Top-center pill", isOn: Binding(
+                get: { comp.showTopCenterPill },
+                set: { val in desktop.updateDepth { $0.companions.showTopCenterPill = val } }
+            ))
+            .controlSize(.small)
+
+            Toggle("Battery bar cluster", isOn: Binding(
+                get: { comp.showBatteryWidget },
+                set: { val in desktop.updateDepth { $0.companions.showBatteryWidget = val } }
+            ))
+            .controlSize(.small)
+
+            Toggle("Monthly calendar grid", isOn: Binding(
+                get: { comp.showCalendarWidget },
+                set: { val in desktop.updateDepth { $0.companions.showCalendarWidget = val } }
+            ))
+            .controlSize(.small)
+
+            Divider()
+
+            Button(desktop.depth.isEnabled ? "Refresh Desktop Layers" : "Enable 4-Layer Depth") {
+                desktop.setDepthEnabled(true)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .frame(maxWidth: .infinity)
+        }
+        .font(.caption)
+    }
+
+    @ViewBuilder
+    private var widgetPanel: some View {
+        if model.selectMode {
+            bulkPanel()
+        } else if let folder = model.selectedCustomFolder,
+                  let widget = model.installed.first(where: { $0.folder == folder }) {
+            customInspectorPanel(widget)
+        } else if let preset = model.selectedPreset {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(preset.title)
+                            .font(.callout.weight(.semibold))
+                            .lineLimit(2)
+                        Text("\(preset.category) · \(preset.source)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    AppStatusBadge(
+                        text: model.previewReady ? "Live" : (model.previewFailed ? "Error" : "Loading"),
+                        tone: model.previewReady ? .positive : (model.previewFailed ? .negative : .neutral)
+                    )
+                }
+
+                Text(preset.description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                previewContent()
+                    .frame(height: 168)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 1)
+                    )
+
+                bundledWidgetActions(preset)
+            }
+        } else if let cw = model.selectedCommunityWidget {
+            communityInspector(cw)
+        } else {
+            Text("Click any widget card in the gallery to inspect its command, anchor, and scale.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func communityInspector(_ w: CommunityWidget) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(w.name)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(2)
+                Text("by \(w.author) · \(w.category)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 6) {
+                let riskTone: AppTone = w.commandRisk == "destructive" ? .negative : (w.commandRisk == "network" ? .warning : .positive)
+                AppStatusBadge(text: w.riskLabel, tone: riskTone)
+                if w.isKatiKati {
+                    AppStatusBadge(text: "KatiKati", tone: .positive)
+                }
+            }
+
+            Text(w.description.isEmpty ? "Community desktop widget." : w.description)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Text("Screen Anchor")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                anchorGrid
+            }
+
+            Group {
+                if let cmd = w.command, !cmd.isEmpty {
+                    Text(cmd)
+                } else {
+                    Text("Pure HTML/JS — no shell command.")
+                }
+            }
+            .font(.system(size: 10.5, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 8))
+
+            if let bundled = model.matchingBundledPreset(for: w) {
+                Button(model.isInstalled(bundled) ? "Already on Desktop" : "+ Add Bundled Preset to Desktop") {
+                    if !model.isInstalled(bundled) { model.install(bundled) }
+                    model.select(bundled, navigateToGallery: false)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+            } else if let urlStr = w.repoUrl ?? w.downloadUrl, let url = URL(string: urlStr) {
+                Button("Open Widget Source in Browser") {
+                    NSWorkspace.shared.open(url)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var anchorGrid: some View {
+        let anchors = [
+            "top-left", "top-center", "top-right",
+            "center-left", "center", "center-right",
+            "bottom-left", "bottom-center", "bottom-right",
+        ]
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(18), spacing: 3), count: 3), spacing: 3) {
+            ForEach(anchors, id: \.self) { a in
+                let active = model.widgetAnchor == a
+                Button {
+                    model.widgetAnchor = a
+                    model.status = "Anchor set to \(a)"
+                } label: {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(active ? AppColor.skyAccent : AppColor.bentoPill(isDark: isDark))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 0.7)
+                        )
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+                .help(a)
+            }
+        }
+        .frame(width: 60)
+    }
+
+    private func inspectorRow<C: View>(_ label: String, @ViewBuilder control: () -> C) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            control()
+        }
+    }
+
+    private func sliderRow(
+        _ label: String,
+        valueText: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(label).foregroundStyle(.secondary)
+                Spacer()
+                Text(valueText).monospacedDigit().fontWeight(.semibold)
+            }
+            Slider(value: value, in: range, step: step)
+                .controlSize(.small)
+        }
+    }
+}

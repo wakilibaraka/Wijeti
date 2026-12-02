@@ -94,14 +94,24 @@ enum AppColor {
     static func bentoCanvas(isDark: Bool) -> Color {
         isDark ? Color(red: 0.043, green: 0.051, blue: 0.067) : Color(nsColor: .windowBackgroundColor)
     }
+    static func bentoRail(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.055, green: 0.063, blue: 0.086) : Color(nsColor: .underPageBackgroundColor)
+    }
     static func bentoCard(isDark: Bool) -> Color {
         isDark ? Color(red: 0.071, green: 0.082, blue: 0.110) : Color(nsColor: .controlBackgroundColor)
     }
     static func bentoElevated(isDark: Bool) -> Color {
         isDark ? Color(red: 0.094, green: 0.110, blue: 0.149) : Color.primary.opacity(0.04)
     }
+    static func bentoPill(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.102, green: 0.118, blue: 0.157) : Color.primary.opacity(0.06)
+    }
+    static let bentoStageWell = Color(red: 0.031, green: 0.039, blue: 0.055)
     static func bentoHairline(isDark: Bool) -> Color {
         isDark ? Color.white.opacity(0.08) : Color.primary.opacity(0.10)
+    }
+    static func bentoHairlineStrong(isDark: Bool) -> Color {
+        isDark ? Color.white.opacity(0.14) : Color.primary.opacity(0.16)
     }
     static let skyAccent = Color(red: 0.220, green: 0.741, blue: 0.973)
     static let mintAccent = Color(red: 0.220, green: 0.859, blue: 0.678)

@@ -1,158 +1,89 @@
+import AppKit
 import SwiftUI
 import WebKit
 import WijetiCore
 
-// MARK: - Library view
+// MARK: - Unified 3-Zone Obsidian Bento Studio View
 
-/// The Widget Library window's content: a native navigation sidebar, searchable widget gallery,
-/// and an inspector that stays beside the live preview.
-///
-/// The sidebar navigates; the gallery previews and installs; the inspector manages installed
-/// widgets. System controls handle the title bar, toolbar, selection, and search.
+/// Main Wijeti window content: a `210pt` Left Navigation Rail (`STUDIO`, `WIDGETS`, `SYSTEM`,
+/// `SCENE PRESETS`), fluid Center Workspace (`48pt` contextual sub-tabs + `⌘K` search + active view),
+/// and a collapsible `280pt` Right Contextual Live Inspector (`Layer Inspector`).
 struct WidgetLibraryView: View {
     @ObservedObject var model: WidgetLibraryModel
 
-    // Shared metrics: the library uses the same spacing and radii as Settings and onboarding.
     private static let gutter = AppMetrics.paneGutter
     private static let radius = AppMetrics.cardRadius
     private static let cardRadius = AppMetrics.smallRadius
 
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("library.viewMode") private var viewMode = "grid"
-    @AppStorage("library.sidebarCollapsed") private var sidebarCollapsed = false
 
-    private let l10n = WijetiLocalizedStrings.Key.self
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    /// The window's content width, used to decide whether the gallery and the preview can share
-    /// the row or whether one has to take over the content area.
-    @State private var contentWidth: CGFloat = 1400
-    /// True while the sidebar was folded away by the narrow layout rather than by the user, so
-    /// widening the window restores it without overruling a manual choice.
-    @State private var autoCollapsedSidebar = false
+    @State private var contentWidth: CGFloat = 1360
+    @State private var sidebarOpen = true
+    @State private var searchPopoverOpen = false
+    @FocusState private var searchFocused: Bool
+
+    private var isDark: Bool { colorScheme == .dark }
 
     private var currentDisplaySize: CGSize {
         let screen = NSScreen.main ?? NSScreen.screens.first
         guard let frame = screen?.frame, frame.width > 1, frame.height > 1 else {
-            return CGSize(width: 1710, height: 1112)
+            return CGSize(width: 1440, height: 900)
         }
         return frame.size
     }
 
-
-    private var showsInspector: Bool {
-        model.selectMode || model.selectedPreset != nil || model.selectedCustomFolder != nil
-    }
-
-    /// A half-screen tile (or any narrow window) cannot hold a category sidebar, the gallery and
-    /// the preview at once. Below this width the layout keeps a single content pane.
     private var isCompact: Bool {
         contentWidth > 0 && contentWidth < AppMetrics.librarySideBySideMinimum
     }
 
+    private var showsRightInspector: Bool {
+        (model.inspectorVisible && !isCompact) || (model.selectedPreset != nil && isCompact)
+    }
+
+    private var formattedInspectorTime: String {
+        if let mins = model.desktopPicture.depth.scrubberMinutes {
+            let h = (mins / 60) % 24
+            let m = mins % 60
+            let dispH = model.desktopPicture.depth.clockStyle.use24Hour ? h : (h % 12 == 0 ? 12 : h % 12)
+            return String(format: "%d:%02d", dispH, m)
+        }
+        return "9:19"
+    }
+
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
-        } detail: {
-            // The pane layout is driven from a measured box rather than from the column's own
-            // proposal: the hosted preview is a real `WKWebView`, and handing it an unbounded
-            // height let it size itself to its page content (measured at 1195pt tall inside a
-            // 520pt window) and paint over the rest of the window.
-            GeometryReader { proxy in
-                detailContent(in: proxy.size)
+        HStack(spacing: 0) {
+            if sidebarOpen && !isCompact {
+                leftNavigationRail
+                Divider().overlay(AppColor.bentoHairline(isDark: isDark))
             }
-            .background(AppColor.windowSurface)
+
+            VStack(spacing: 0) {
+                centerTopBar
+                Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+                GeometryReader { proxy in
+                    detailContent(in: proxy.size)
+                }
+                .background(AppColor.bentoCanvas(isDark: isDark))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if showsRightInspector {
+                Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+                RightContextualInspectorView(
+                    model: model,
+                    desktop: model.desktopPicture,
+                    formattedTime: formattedInspectorTime,
+                    previewContent: { AnyView(preview) },
+                    bundledWidgetActions: { preset in AnyView(inspectorActions(preset)) },
+                    bulkPanel: { AnyView(bulkPanel) },
+                    customInspectorPanel: { widget in AnyView(customInspector(widget)) }
+                )
+            }
         }
-        .navigationSplitViewStyle(.balanced)
-        .searchable(text: $model.search, placement: .toolbar, prompt: WijetiL10n.localized(.widgetLibrarySearchPlaceholder))
         .background(widthReader)
-        .onChange(of: contentWidth) { _, _ in updateLayoutForWidth() }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    withAnimation { columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                }
-                .help(columnVisibility == .detailOnly ? WijetiL10n.localized(.widgetLibraryShowHidden) : WijetiL10n.localized(.widgetLibraryHideCategories))
-                .accessibilityLabel(columnVisibility == .detailOnly ? WijetiL10n.localized(.widgetLibraryShowHidden) : WijetiL10n.localized(.widgetLibraryHideCategories))
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Picker(WijetiL10n.localized(.widgetLayoutPickerTitle), selection: $viewMode) {
-                    Image(systemName: "square.grid.2x2").tag("grid")
-                    Image(systemName: "list.bullet").tag("list")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 76)
-                                    .help(WijetiL10n.localized(.widgetLayoutHelp))
-
-                Button {
-                    model.toggleLayoutEditing()
-                } label: {
-                    Label("Edit Layout", systemImage: "rectangle.3.group")
-                }
-                .help("Edit Desktop Layout (⌘E): drag, resize, snap and lock widgets on the desktop")
-
-                if model.selectMode {
-                    Button(WijetiL10n.localized(.genericDone)) { model.exitSelectMode() }
-                        .keyboardShortcut(.escape, modifiers: [])
-                } else {
-                    Button(WijetiL10n.localized(.widgetLibrarySelectButton)) {
-                        model.selectedPreset = nil
-                        model.selectedCustomFolder = nil
-                        model.selectMode = true
-                    }
-                    .help(WijetiL10n.localized(.widgetSelectHelp))
-                }
-
-                Button {
-                    model.chooseFilesToImport()
-                } label: {
-                    Label(WijetiL10n.localized(.widgetLibraryImportButton), systemImage: "plus")
-                }
-                .help(WijetiL10n.localized(.widgetImportHelp))
-
-                Menu {
-                    if columnVisibility == .detailOnly {
-                        Button(WijetiL10n.localized(.studioHomeSidebar)) { applySection(.home) }
-                        Button(WijetiL10n.localized(.widgetLibraryAllWidgets)) { applySection(.allWidgets) }
-                        Button(WijetiL10n.localized(.widgetLibraryInstalled)) { applySection(.installedWidgets) }
-                        Divider()
-                        ForEach(model.categories, id: \.self) { category in
-                            Button(category) { applySection(.category(category)) }
-                        }
-                        Divider()
-                    }
-                    Button(WijetiL10n.localized(.widgetLibraryWallpaperCategory)) { applySection(.wallpapers) }
-                    Button(WijetiL10n.localized(.studioLockScreenSidebar)) { applySection(.lockScreen) }
-                    Button(WijetiL10n.localized(.widgetLibraryDynamicCreatorCategory)) { applySection(.dynamicCreator) }
-                    Button(WijetiL10n.localized(.studioKatiKatiBridgeSidebar)) { applySection(.katikatiBridge) }
-                    Button(WijetiL10n.localized(.settingsTitle)) { applySection(.settings) }
-                    Button(WijetiL10n.localized(.widgetLibrarySelectAll)) { selectAll(items) }
-                        .keyboardShortcut("a", modifiers: .command)
-                    Divider()
-                    Button(WijetiL10n.localized(.widgetLibraryShowAllWidgets)) { model.enableAllVisibleNow() }
-                        .disabled(model.installed.isEmpty)
-                    Button(WijetiL10n.localized(.widgetLibraryHideAllWidgets)) { model.disableAllNow() }
-                        .disabled(model.installed.isEmpty)
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                                 .help(WijetiL10n.localized(.widgetMoreActionsHelp))
-                .accessibilityLabel(WijetiL10n.localized(.widgetMoreActionsHelp))
-            }
-        }
-        .onAppear {
-            columnVisibility = sidebarCollapsed ? .detailOnly : .all
-            updateLayoutForWidth()
-        }
-        .onChange(of: columnVisibility) { _, value in
-            // Only a change the user made is remembered as their preference.
-            guard !autoCollapsedSidebar || value == .all else { return }
-            sidebarCollapsed = (value == .detailOnly)
-        }
+        .background(AppColor.bentoCanvas(isDark: isDark))
         .frame(minWidth: AppMetrics.libraryMinimum.width, minHeight: AppMetrics.libraryMinimum.height)
-        .background(AppColor.windowSurface)
         .onDrop(of: [.fileURL], isTargeted: $model.isDropTargeted) { providers in
             handleDrop(providers)
         }
@@ -169,15 +100,21 @@ struct WidgetLibraryView: View {
         }
         .alert(model.popupTitle, isPresented: $model.showPopup) {
             Button(model.popupActionLabel) { model.popupAction?() }
-                                Button(WijetiL10n.localized(.settingsCancel), role: .cancel) {}
+            Button(WijetiL10n.localized(.settingsCancel), role: .cancel) {}
         } message: {
             Text(model.popupMessage)
         }
+        // Hidden keyboard shortcut buttons for ⌘K search and ⌘E layout editing
+        .background {
+            Button("") { searchFocused = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .hidden()
+            Button("") { model.toggleLayoutEditing() }
+                .keyboardShortcut("e", modifiers: .command)
+                .hidden()
+        }
     }
 
-    // MARK: Adaptation
-
-    /// Reports the content width, so the layout can react to a tiled or resized window.
     private var widthReader: some View {
         GeometryReader { proxy in
             Color.clear
@@ -186,22 +123,379 @@ struct WidgetLibraryView: View {
         }
     }
 
-    /// Folds the category sidebar away when there is not enough width for three columns, and
-    /// restores it when the window grows again — unless the user had collapsed it themselves.
-    private func updateLayoutForWidth() {
-        guard contentWidth > 0 else { return }
-        if isCompact {
-            guard columnVisibility != .detailOnly else { return }
-            autoCollapsedSidebar = true
-            columnVisibility = .detailOnly
-        } else if autoCollapsedSidebar {
-            autoCollapsedSidebar = false
-            columnVisibility = sidebarCollapsed ? .detailOnly : .all
+    // MARK: - Zone 1: Left Navigation Rail (210pt)
+
+    private var leftNavigationRail: some View {
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
+        return VStack(alignment: .leading, spacing: 0) {
+            // Clearance for native macOS traffic lights under .fullSizeContentView
+            Spacer().frame(height: 32)
+
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(AppGradient.brand)
+                    .frame(width: 26, height: 26)
+                    .overlay {
+                        Image(systemName: "square.grid.2x2.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color(red: 0.02, green: 0.07, blue: 0.10))
+                    }
+                Text("Wijeti")
+                    .font(.system(size: 13.5, weight: .semibold))
+                Text("v\(appVersion.split(separator: "-").first.map(String.init) ?? appVersion)")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
+                Spacer(minLength: 4)
+                Circle()
+                    .fill(model.desktopPicture.videoPaused ? AppTone.warning.color : AppTone.positive.color)
+                    .frame(width: 7, height: 7)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    railSectionHeader(WijetiL10n.localized(.studioSectionTitle)) {
+                        railNavButton(.home, title: WijetiL10n.localized(.studioHomeSidebar), symbol: "house")
+                        railNavButton(.wallpapers, title: WijetiL10n.localized(.widgetLibraryWallpaperSection), symbol: "photo.on.rectangle.angled")
+                        railNavButton(.lockScreen, title: WijetiL10n.localized(.studioLockScreenSidebar), symbol: "lock.rectangle.stack")
+                        railNavButton(.dynamicCreator, title: WijetiL10n.localized(.widgetLibraryDynamicCreatorSection), symbol: "sun.horizon")
+                    }
+
+                    let totalWidgets = max(model.communityCatalog.widgets.count, model.catalog.presets.count)
+                    let kkCount = model.communityCatalog.widgets.filter(\.isKatiKati).count
+                    railSectionHeader(WijetiL10n.localized(.widgetSectionLibrary)) {
+                        railNavButton(.allWidgets, title: "Community Library", symbol: "square.grid.2x2", badge: "\(totalWidgets)")
+                        railNavButton(.katikatiOriginals, title: "KatiKati Originals", symbol: "star.fill", badge: "\(max(kkCount, 6))", badgePositive: true)
+                        railNavButton(.installedWidgets, title: WijetiL10n.localized(.widgetLibraryInstalledSidebar), symbol: "checkmark.circle", badge: "\(model.installed.count)")
+                    }
+
+                    railSectionHeader(WijetiL10n.localized(.studioSystemSection)) {
+                        let peer = model.bridgeHost.katiKatiStatus()
+                        let delegated = model.bridgeHost.katiKatiState?.delegatedSurfaces ?? []
+                        let overlap = TakeoverAssessment(peerStatus: peer, delegatedSurfaces: delegated).needsTakeover
+                        railNavButton(
+                            .katikatiBridge,
+                            title: WijetiL10n.localized(.studioKatiKatiBridgeSidebar),
+                            symbol: "arrow.left.arrow.right.square",
+                            badge: overlap ? "Overlap" : (peer == .running ? "Synced" : "Idle"),
+                            badgeWarn: overlap,
+                            badgePositive: !overlap && peer == .running
+                        )
+                        railNavButton(.settings, title: WijetiL10n.localized(.settingsTitle), symbol: "gearshape")
+                    }
+
+                    railSectionHeader("Scene Presets") {
+                        VStack(spacing: 3) {
+                            ForEach(model.scenePresets) { preset in
+                                let active = model.activeScenePresetID == preset.id
+                                Button {
+                                    model.applyScenePreset(preset.id)
+                                    applySection(.home)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .fill(Color(depthHex: preset.swatchHex))
+                                            .frame(width: 10, height: 10)
+                                        Text(preset.name)
+                                            .font(.system(size: 12))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(active ? AppColor.bentoPill(isDark: isDark) : Color.clear)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(active ? AppColor.bentoHairlineStrong(isDark: isDark) : Color.clear, lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        VStack(spacing: 5) {
+                            Button("+ Save Current Theme") {
+                                model.saveCurrentScenePreset()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity)
+
+                            HStack(spacing: 5) {
+                                Button("Export") { model.exportScenePresetJSON() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .frame(maxWidth: .infinity)
+                                Button("Import") { model.importScenePresetJSON() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 12)
+            }
+        }
+        .frame(width: 210)
+        .background(AppColor.bentoRail(isDark: isDark))
+    }
+
+    private func railSectionHeader<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title.uppercased())
+                .font(.system(size: 10.5, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
+            content()
         }
     }
 
-    /// Gallery and inspector share the row when there is room; otherwise one takes over. Both
-    /// branches pin their children to a definite box, so the preview always has a bounded frame.
+    private func railNavButton(
+        _ section: WidgetLibraryModel.StudioSection,
+        title: String,
+        symbol: String,
+        badge: String? = nil,
+        badgeWarn: Bool = false,
+        badgePositive: Bool = false
+    ) -> some View {
+        let selected = model.selectedSection == section
+        return Button {
+            applySection(section)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
+                    .frame(width: 16)
+                Text(title)
+                    .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule().fill(
+                                badgeWarn
+                                    ? AppTone.warning.fill
+                                    : (badgePositive ? AppTone.positive.fill : Color.primary.opacity(0.06))
+                            )
+                        )
+                        .foregroundStyle(
+                            badgeWarn
+                                ? AppTone.warning.color
+                                : (badgePositive ? AppTone.positive.color : .secondary)
+                        )
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? AppColor.skyAccent.opacity(0.14) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(selected ? AppColor.skyAccent.opacity(0.30) : Color.clear, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Zone 2 Top Bar (Contextual Sub-Tabs + Global ⌘K Search + Quick Toggles)
+
+    private var centerTopBar: some View {
+        HStack(spacing: 10) {
+            if isCompact || !sidebarOpen {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) { sidebarOpen.toggle() }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+                .buttonStyle(.borderless)
+                .padding(.leading, isCompact ? 68 : 0)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    topSubtab("Overview", target: .home)
+                    topSubtab("Wallpapers", target: .wallpapers)
+                    topSubtab("Lock", target: .lockScreen)
+                    topSubtab("Widgets", target: .allWidgets)
+                    topSubtab("KatiKati", target: .katikatiBridge)
+                    topSubtab("Settings", target: .settings)
+                }
+            }
+            .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+
+            // Global ⌘K Search Pill
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Search 555+ widgets…", text: $model.search)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .focused($searchFocused)
+                    .onSubmit {
+                        if model.selectedSection == .home {
+                            applySection(.allWidgets)
+                        }
+                    }
+                    .onChange(of: model.search) { _, text in
+                        searchPopoverOpen = !text.trimmingCharacters(in: .whitespaces).isEmpty
+                    }
+                Text("⌘K")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08)))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .frame(minWidth: 150, maxWidth: 220)
+            .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
+            .overlay(Capsule().strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 1))
+            .popover(isPresented: $searchPopoverOpen, arrowEdge: .bottom) {
+                globalSearchPopover
+            }
+
+            Toggle("Calm", isOn: $model.calmDesktop)
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .tint(model.calmDesktop ? AppColor.skyAccent : nil)
+                .help("Calm Desktop: subtly dim desktop widgets")
+
+            Button {
+                model.toggleLayoutEditing()
+            } label: {
+                Text("Edit ⌘E")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Edit Desktop Layout (⌘E)")
+
+            Button {
+                model.inspectorVisible.toggle()
+            } label: {
+                Image(systemName: "sidebar.right")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(model.inspectorVisible ? AppColor.skyAccent : nil)
+            .help("Toggle Right Live Inspector")
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 50)
+        .background(AppColor.bentoRail(isDark: isDark).opacity(0.9))
+    }
+
+    private func topSubtab(_ label: String, target: WidgetLibraryModel.StudioSection) -> some View {
+        let active: Bool = {
+            if target == .allWidgets {
+                if case .category = model.selectedSection { return true }
+                return model.selectedSection == .allWidgets || model.selectedSection == .katikatiOriginals || model.selectedSection == .installedWidgets
+            }
+            return model.selectedSection == target
+        }()
+        return Button {
+            applySection(target)
+        } label: {
+            VStack(spacing: 12) {
+                Spacer(minLength: 0)
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(active ? Color.primary : Color.secondary)
+                Rectangle()
+                    .fill(active ? AppColor.skyAccent : Color.clear)
+                    .frame(height: 2)
+            }
+            .frame(height: 48)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var globalSearchPopover: some View {
+        let needle = model.search.trimmingCharacters(in: .whitespaces).lowercased()
+        let sceneHits = model.scenePresets.filter { $0.name.lowercased().contains(needle) }.prefix(3)
+        let commHits = model.communityCatalog.widgets.filter {
+            $0.name.lowercased().contains(needle) || $0.author.lowercased().contains(needle) || $0.category.lowercased().contains(needle)
+        }.prefix(6)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(sceneHits) { s in
+                Button {
+                    model.applyScenePreset(s.id)
+                    searchPopoverOpen = false
+                    applySection(.home)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(s.name).font(.callout.weight(.semibold))
+                            Text("Whole-Mac Scene Preset").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        AppChip(text: "Scene")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            ForEach(commHits) { w in
+                Button {
+                    model.selectCommunityWidget(w)
+                    searchPopoverOpen = false
+                    applySection(.allWidgets)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(w.name).font(.callout.weight(.semibold))
+                            Text("\(w.category) · \(w.author)").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        AppChip(text: "Widget")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if sceneHits.isEmpty && commHits.isEmpty {
+                Text("No matching scenes or widgets.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(6)
+            }
+        }
+        .padding(10)
+        .frame(width: 300)
+    }
+
+    // MARK: - Detail Routing
+
     @ViewBuilder
     private func detailContent(in size: CGSize) -> some View {
         let width = max(size.width, 1)
@@ -247,41 +541,19 @@ struct WidgetLibraryView: View {
                 model.preferencesModel.reload()
                 model.permissionProbe.refresh()
             }
-        case .allWidgets, .installedWidgets, .category:
-            if isCompact {
-                if showsInspector {
-                    inspector
-                        .frame(width: width, height: height)
-                } else {
-                    browser
-                        .frame(width: width, height: height)
-                }
-            } else {
-                HStack(spacing: 0) {
-                    browser
-                    if showsInspector {
-                        Divider()
-                        inspector
-                            .frame(width: min(max(width * 0.42, 420), 680), height: height)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                }
+        case .installedWidgets, .category:
+            browser
                 .frame(width: width, height: height)
-                .animation(.easeInOut(duration: 0.2), value: showsInspector)
+        case .allWidgets, .katikatiOriginals:
+            if model.communityCatalog.widgets.isEmpty {
+                browser
+                    .frame(width: width, height: height)
+            } else {
+                communityGalleryPane
+                    .frame(width: width, height: height)
             }
         }
     }
-
-    /// Leaves the preview/management pane and returns to the gallery — the compact layout shows
-    /// one pane at a time, so there has to be a way back.
-    private func closeInspector() {
-        model.selectMode = false
-        model.selection.clear()
-        model.selectedPreset = nil
-        model.selectedCustomFolder = nil
-    }
-
-    // MARK: Sidebar
 
     private func applySection(_ section: WidgetLibraryModel.StudioSection) {
         model.selectedSection = section
@@ -289,8 +561,10 @@ struct WidgetLibraryView: View {
         switch section {
         case .home, .wallpapers, .lockScreen, .dynamicCreator, .katikatiBridge, .settings:
             model.selectedCategory = nil
-            model.selectedPreset = nil
-            model.selectedCustomFolder = nil
+        case .katikatiOriginals:
+            model.communitySourceFilter = .katikati
+            model.communityCategory = "All"
+            model.communityLimit = 60
         case .installedWidgets:
             model.selectedCategory = nil
             model.showRecentFirst = true
@@ -298,101 +572,199 @@ struct WidgetLibraryView: View {
             model.selectedCategory = category
             model.showRecentFirst = false
         case .allWidgets:
+            model.communitySourceFilter = .all
             model.selectedCategory = nil
             model.showRecentFirst = false
         }
     }
 
-    private var sectionBinding: Binding<WidgetLibraryModel.StudioSection?> {
-        Binding(
-            get: { model.selectedSection },
-            set: { item in applySection(item ?? .home) }
-        )
+    // MARK: - 555+ Community & KatiKati Gallery (16:10 Dark-Gradient Cards)
+
+    private var filteredCommunityWidgets: [CommunityWidget] {
+        let needle = model.search.trimmingCharacters(in: .whitespaces).lowercased()
+        return model.communityCatalog.widgets.filter { w in
+            if model.selectedSection == .katikatiOriginals && !w.isKatiKati { return false }
+            switch model.communitySourceFilter {
+            case .all: break
+            case .katikati: if !w.isKatiKati { return false }
+            case .official: if !w.inOfficialRepo { return false }
+            case .hosted: if !w.hosted { return false }
+            case .installed:
+                guard let b = model.matchingBundledPreset(for: w), model.isInstalled(b) else { return false }
+            }
+            if model.communityCategory != "All" && w.category != model.communityCategory { return false }
+            if !needle.isEmpty {
+                let hay = "\(w.name) \(w.author) \(w.description) \(w.category)".lowercased()
+                if !hay.contains(needle) { return false }
+            }
+            return true
+        }
+        .sorted { ($0.featured ? 1 : 0, $1.name) > ($1.featured ? 1 : 0, $0.name) }
     }
 
-    private var sidebar: some View {
-        List(selection: sectionBinding) {
-            Section(WijetiL10n.localized(.studioSectionTitle)) {
-                Label(WijetiL10n.localized(.studioHomeSidebar), systemImage: "house")
-                    .tag(WidgetLibraryModel.StudioSection.home)
-                Label(WijetiL10n.localized(.widgetLibraryWallpaperSection),
-                      systemImage: "photo.on.rectangle.angled")
-                    .tag(WidgetLibraryModel.StudioSection.wallpapers)
-                    .help(WijetiL10n.localized(.widgetWallpaperHelp))
-                Label(WijetiL10n.localized(.studioLockScreenSidebar),
-                      systemImage: "lock.rectangle.stack")
-                    .tag(WidgetLibraryModel.StudioSection.lockScreen)
-                Label(WijetiL10n.localized(.widgetLibraryDynamicCreatorSection),
-                      systemImage: "sun.horizon")
-                    .tag(WidgetLibraryModel.StudioSection.dynamicCreator)
-                    .help(WijetiL10n.localized(.widgetDynamicCreatorHelp))
-            }
-            Section(WijetiL10n.localized(.widgetSectionLibrary)) {
-                Label(WijetiL10n.localized(.widgetLibraryAllWidgetsSidebar), systemImage: "square.grid.2x2")
-                    .tag(WidgetLibraryModel.StudioSection.allWidgets)
-                Label {
-                    HStack {
-                        Text(WijetiL10n.localized(.widgetLibraryInstalledSidebar))
-                        Spacer()
-                        Text("\(model.installed.count)")
-                            .font(.caption.monospacedDigit())
+    private var communityGalleryPane: some View {
+        let filtered = filteredCommunityWidgets
+        let shown = Array(filtered.prefix(model.communityLimit))
+        let total = model.communityCatalog.widgets.count
+        let kkCount = model.communityCatalog.widgets.filter(\.isKatiKati).count
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.selectedSection == .katikatiOriginals ? "KatiKati Originals" : "Community Widget Library")
+                            .font(.title2.weight(.semibold))
+                        Text("\(total) community widgets · \(kkCount) KatiKati Originals · \(model.catalog.presets.count) locally bundled presets")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                } icon: {
-                    Image(systemName: "checkmark.circle")
+                    Spacer()
+                    Button("+ Import Widget…") { model.chooseFilesToImport() }
+                        .controlSize(.small)
                 }
-                .tag(WidgetLibraryModel.StudioSection.installedWidgets)
-            }
-            Section(WijetiL10n.localized(.studioSystemSection)) {
-                Label(WijetiL10n.localized(.studioKatiKatiBridgeSidebar),
-                      systemImage: "arrow.left.arrow.right.square")
-                    .tag(WidgetLibraryModel.StudioSection.katikatiBridge)
-                Label(WijetiL10n.localized(.settingsTitle),
-                      systemImage: "gearshape")
-                    .tag(WidgetLibraryModel.StudioSection.settings)
-            }
-            Section(WijetiL10n.localized(.widgetSectionBrowseCategory)) {
-                ForEach(model.categories, id: \.self) { category in
-                    Label {
-                        HStack(spacing: 6) {
-                            Text(category)
-                            Spacer(minLength: 6)
-                            Text("\(model.countForCategory(category))")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+
+                // Source filter chips
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(WidgetLibraryModel.CommunitySourceFilter.allCases) { src in
+                            let on = model.communitySourceFilter == src
+                            Button(src.rawValue) {
+                                model.communitySourceFilter = src
+                                model.communityLimit = 60
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .tint(on ? AppColor.skyAccent : nil)
                         }
-                    } icon: {
-                        Image(systemName: Self.symbol(forCategory: category))
                     }
-                    .tag(WidgetLibraryModel.StudioSection.category(category))
-                    .help(WijetiL10n.localized(.widgetCategoryHelpWithCount))
+                }
+
+                // Category chips
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        let cats = ["All"] + CommunityWidgetCatalog.preferredCategoryOrder
+                        ForEach(cats, id: \.self) { cat in
+                            let on = model.communityCategory == cat
+                            Button(cat) {
+                                model.communityCategory = cat
+                                model.communityLimit = 60
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .tint(on ? AppColor.mintAccent : nil)
+                        }
+                    }
+                }
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 12)], spacing: 12) {
+                    ForEach(shown) { widget in
+                        communityCard(widget)
+                    }
+                }
+
+                if shown.count < filtered.count {
+                    HStack {
+                        Text("Showing \(shown.count) of \(filtered.count) widgets")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Show 60 more") { model.communityLimit += 60 }
+                            .controlSize(.small)
+                        Button("Load all \(filtered.count)") { model.communityLimit = filtered.count }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                    }
+                    .padding(.top, 6)
                 }
             }
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .background(VisualEffectView(material: .sidebar, blendingMode: .withinWindow))
-    }
-
-    private static func symbol(forCategory category: String) -> String {
-        switch category {
-        case "Calendar": return "calendar"
-        case "Clock": return "clock"
-        case "Finance": return "chart.line.uptrend.xyaxis"
-        case "Fun": return "party.popper"
-        case "Lyrics": return "music.mic"
-        case "Music": return "music.note"
-        case "Productivity": return "checklist"
-        case "Quotes": return "quote.bubble"
-        case "System": return "gauge.medium"
-        case "Weather": return "cloud.sun"
-        default: return "square.grid.2x2"
+            .padding(18)
         }
     }
 
-    // MARK: Items
+    private func communityCard(_ w: CommunityWidget) -> some View {
+        let selected = model.selectedCommunityWidget?.id == w.id
+        let bundled = model.matchingBundledPreset(for: w)
+        let isOnDesktop = bundled.map { model.isInstalled($0) } ?? false
+        let thumbURL = model.resolveCommunityThumbnailURL(w.screenshot)
 
-    /// One thing in the library, whether bundled, imported, installed or not.
+        let badgeText = isOnDesktop ? "On desktop" : (w.isKatiKati ? "KatiKati" : (bundled != nil ? "Bundled" : (w.inOfficialRepo ? "Official" : "Community")))
+        let badgeTone: AppTone = isOnDesktop ? .positive : (w.isKatiKati ? .positive : .accent)
+
+        return Button {
+            model.selectCommunityWidget(w)
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                    ZStack(alignment: .topTrailing) {
+                        Group {
+                            if let thumbURL, thumbURL.isFileURL, let img = NSImage(contentsOf: thumbURL) {
+                                Image(nsImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                LinearGradient(
+                                    colors: [Color(red: 0.118, green: 0.145, blue: 0.204), Color(red: 0.055, green: 0.067, blue: 0.094)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                                .overlay(alignment: .leading) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(w.category.uppercased())
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(.secondary)
+                                        Text(w.name)
+                                            .font(.subheadline.weight(.medium))
+                                            .lineLimit(2)
+                                        Text(w.author)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(12)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(AppColor.bentoStageWell)
+                        .clipped()
+
+                        AppStatusBadge(text: badgeText, tone: badgeTone)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(8)
+                    }
+                    .aspectRatio(16 / 10, contentMode: .fit)
+                    .clipped()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(w.name)
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                    Text(w.description.isEmpty ? "Community desktop widget." : w.description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .frame(minHeight: 30, alignment: .topLeading)
+                    HStack {
+                        Text(w.author)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(bundled != nil ? (isOnDesktop ? "Inspect" : "+ Bundled") : "Inspect")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(AppColor.skyAccent)
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(11)
+            }
+            .bentoCardSurface(radius: 14, selected: selected)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Installed / Bundled Legacy Browser (Used when viewing Installed or Category or fallback)
+
     private struct LibraryItem: Identifiable {
         let key: String
         var id: String { key }
@@ -407,7 +779,6 @@ struct WidgetLibraryView: View {
     private var items: [LibraryItem] {
         if model.showRecentFirst {
             let needle = model.search.lowercased()
-            // This list is installed by definition, so the "free to add" filter empties it.
             guard model.installFilter != .available else { return [] }
             return model.installed
                 .filter { needle.isEmpty || $0.title.lowercased().contains(needle) }
@@ -438,136 +809,80 @@ struct WidgetLibraryView: View {
         return bundled + custom
     }
 
-    // MARK: Browser (header + grid / list)
-
     private var browser: some View {
         let items = self.items
         return VStack(alignment: .leading, spacing: 0) {
-            header(items)
+            HStack {
+                Text(model.showRecentFirst ? WijetiL10n.localized(.widgetLibraryRecentlyInstalledTitle) : (model.selectedCategory ?? WijetiL10n.localized(.widgetLibraryAllWidgetsTitle)))
+                    .font(.title2.weight(.semibold))
+                Spacer()
+                AppStatusBadge(text: "\(items.count)", tone: .neutral)
+                Button("+ Import Widget…") { model.chooseFilesToImport() }
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, Self.gutter)
+            .padding(.vertical, 14)
+
             Divider()
-            // A missing library used to look like a normal window whenever the desktop still
-            // had imported widgets to list: the problem was only drawn on an empty gallery.
-            // With nothing to list, the empty state below carries the same message in full.
+
             if model.catalogProblem != nil, !items.isEmpty {
                 libraryProblemBanner
             }
+
             if items.isEmpty {
                 ScrollView { emptyState }
-            } else if viewMode == "list" {
-                listView(items)
             } else {
-                gridView(items)
-            }
-        }
-        .frame(minWidth: 380, maxWidth: .infinity)
-    }
-
-    private var title: String {
-        if model.showRecentFirst { return WijetiL10n.localized(.widgetLibraryRecentlyInstalledTitle) }
-        return model.selectedCategory ?? WijetiL10n.localized(.widgetLibraryAllWidgetsTitle)
-    }
-
-    /// A one-line report of an unreadable library, with the same three ways out as the empty
-    /// state, so the problem is visible whether or not the gallery has anything to list.
-    private var libraryProblemBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(AppTone.warning.color)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(WijetiL10n.localized(.widgetLibraryMissingFolder))
-                    .font(.callout.weight(.medium))
-                Text(model.libraryDirectoryDisplayPath)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            Button(WijetiL10n.localized(.widgetLibraryChooseFolder)) { model.chooseLibraryDirectory() }
-                .help(WijetiL10n.localized(.widgetLibraryChooseFolderHelp))
-            Button(WijetiL10n.localized(.widgetRestoreBundledWidgets)) { model.restoreBundledLibrary() }
-                .help(WijetiL10n.localized(.widgetRestoreHelp))
-            Button(WijetiL10n.localized(.widgetCopyDiagnostics)) { model.copyLibraryDiagnostics() }
-                .help(WijetiL10n.localized(.widgetCopyDiagnosticsHelp))
-        }
-        .controlSize(.small)
-        .padding(.horizontal, Self.gutter)
-        .padding(.vertical, 8)
-        .background(AppTone.warning.fill)
-        .overlay(alignment: .bottom) { Divider() }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func header(_ items: [LibraryItem]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title)
-                    .font(.title2.weight(.semibold))
-                Spacer(minLength: 8)
-                                        Text("\(items.count)")
-                    .font(.callout.monospacedDigit().weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Color.secondary.opacity(0.1), in: Capsule())
-                    .accessibilityLabel(WijetiL10n.localized(.widgetCountAccessibilityItems))
-            }
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    if model.showRecentFirst {
-                        Label(WijetiL10n.localized(.widgetLibraryYourWidgets), systemImage: "checkmark.circle")
-                    } else if let category = model.selectedCategory {
-                        Label(category, systemImage: Self.symbol(forCategory: category))
-                    } else {
-                        Label(WijetiL10n.localized(.widgetLibraryExploreLibrary), systemImage: "sparkles")
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 12)], spacing: 12) {
+                        ForEach(items) { item in
+                            bundledCard(item, in: items)
+                        }
                     }
-                    Text(WijetiL10n.localized(.widgetDivider))
-                    Text(model.search.isEmpty ? WijetiL10n.localized(.widgetSelectToPreview) : WijetiL10n.localized(.widgetResultsUpdate))
+                    .padding(Self.gutter)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-                Spacer(minLength: 8)
-
-                // Search found widgets; this narrows them by whether they are already on the
-                // desktop, which the sidebar's categories cannot express.
-                Picker(WijetiL10n.localized(.widgetLibraryFilterPickerTitle), selection: $model.installFilter) {
-                    ForEach(WidgetLibraryModel.LibraryFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 250)
-                .help(WijetiL10n.localized(.widgetLibraryFilterHelp))
             }
         }
-        .padding(.horizontal, Self.gutter)
-        .padding(.top, 18)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func selectAll(_ items: [LibraryItem]) {
-        if case .category = model.selectedSection {} else if model.selectedSection != .installedWidgets {
-            model.selectedSection = .allWidgets
+    private func bundledCard(_ item: LibraryItem, in items: [LibraryItem]) -> some View {
+        let selected: Bool = {
+            if model.selectMode { return model.selection.contains(item.key) }
+            if let preset = item.preset { return model.selectedPreset?.id == preset.id }
+            return model.selectedCustomFolder != nil && model.selectedCustomFolder == item.widget?.folder
+        }()
+        return Button {
+            handleTap(item, in: items)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(item.category.uppercased())
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    statusView(item)
+                }
+                Text(item.title)
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(item.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+            .bentoCardSurface(radius: 14, selected: selected)
+            .contentShape(Rectangle())
         }
-        model.showDynamicCreator = false
-        model.selectedPreset = nil
-        model.selectedCustomFolder = nil
-        model.selectMode = true
-        model.selection.selectAll(items.map(\.key))
+        .buttonStyle(.plain)
+        .contextMenu { itemMenu(item) }
     }
 
-    // MARK: Selection and tap handling
-
-    /// Click behaviour shared by cards and rows: ⌘ toggles, ⇧ extends a range, and in select
-    /// mode every click toggles. Otherwise a click opens the single-item inspector.
     private func handleTap(_ item: LibraryItem, in items: [LibraryItem]) {
         model.showDynamicCreator = false
+        model.inspectorVisible = true
+        model.inspectorTab = .widget
         let flags = NSEvent.modifierFlags
         if flags.contains(.shift), model.selectMode || !model.selection.isEmpty {
             model.selectMode = true
@@ -578,419 +893,176 @@ struct WidgetLibraryView: View {
             model.selectedCustomFolder = nil
             model.selection.toggle(item.key)
         } else if let preset = item.preset {
-            model.select(preset)
+            model.select(preset, navigateToGallery: false)
         } else if let widget = item.widget {
             model.selectedPreset = nil
             model.selectedCustomFolder = widget.folder
         }
     }
 
-    private func isSelected(_ item: LibraryItem) -> Bool {
-        if model.selectMode { return model.selection.contains(item.key) }
-        if let preset = item.preset { return model.selectedPreset?.id == preset.id }
-        return model.selectedCustomFolder != nil && model.selectedCustomFolder == item.widget?.folder
-    }
-
-    private func leadingIcon(_ item: LibraryItem) -> some View {
-        let chosen = model.selection.contains(item.key)
-        return ZStack {
-            RoundedRectangle(cornerRadius: Self.cardRadius)
-                .fill(model.selectMode && chosen ? Color.accentColor : Color.accentColor.opacity(0.12))
-            Image(systemName: model.selectMode
-                ? (chosen ? "checkmark" : "circle")
-                : Self.symbol(forCategory: item.category))
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(model.selectMode && chosen ? Color.white : Color.accentColor)
-        }
-        .frame(width: 38, height: 38)
-        .accessibilityHidden(true)
-    }
-
     @ViewBuilder
     private func statusView(_ item: LibraryItem) -> some View {
         if let widget = item.widget {
-                                AppStatusBadge(
+            AppStatusBadge(
                 text: widget.visible ? WijetiL10n.localized(.widgetLibraryInstalled) : WijetiL10n.localized(.widgetLibraryHidden),
-                tone: widget.visible ? .positive : .neutral,
-                symbol: widget.visible ? "checkmark.circle.fill" : "eye.slash"
+                tone: widget.visible ? .positive : .neutral
             )
         } else if let preset = item.preset {
-                            Button {
+            Button(WijetiL10n.localized(.widgetLibraryInstallButton)) {
                 model.doInstall(preset)
-            } label: {
-                Label(WijetiL10n.localized(.widgetLibraryInstallButton), systemImage: "arrow.down.to.line")
             }
             .controlSize(.small)
             .buttonStyle(.bordered)
-            .help(WijetiL10n.localized(.widgetInstallHelpPreset))
         }
     }
 
     @ViewBuilder
     private func itemMenu(_ item: LibraryItem) -> some View {
         if let widget = item.widget {
-            installedMenu(widget)
+            Button(widget.visible ? WijetiL10n.localized(.widgetHideFromDesktop) : WijetiL10n.localized(.widgetShowOnDesktop)) {
+                model.setVisible(!widget.visible, for: widget.id)
+            }
+            Button(WijetiL10n.localized(.widgetRemoveFromDesktopButton), role: .destructive) {
+                model.confirmRemove(widget)
+            }
         } else if let preset = item.preset {
             Button(WijetiL10n.localized(.widgetLibraryAddToDesktop)) { model.doInstall(preset) }
-        }
-                    if let preset = item.preset {
-            Divider()
             Button(WijetiL10n.localized(.widgetPreviewButton)) { model.select(preset) }
             Button(WijetiL10n.localized(.widgetRevealSourceButton)) { model.revealSource(for: preset) }
-            Button(WijetiL10n.localized(.widgetEditSourceButton)) { model.openSource(for: preset) }
-        }
-        Divider()
-        Button(model.selection.contains(item.key) ? WijetiL10n.localized(.widgetDeselectButton) : WijetiL10n.localized(.widgetLibrarySelectButton)) {
-            model.selectMode = true
-            model.selectedPreset = nil
-            model.selectedCustomFolder = nil
-            model.selection.toggle(item.key)
         }
     }
 
-    // MARK: Grid
-
-    private var columns: [GridItem] {
-        // Wide enough that a tiled window gets two comfortable columns rather than three
-        // cramped ones whose titles and status badges truncate.
-        [GridItem(.adaptive(minimum: 240, maximum: 360), spacing: Self.gutter)]
-    }
-
-    private func gridView(_ items: [LibraryItem]) -> some View {
-        let bundled = items.filter { !$0.isCustom }
-        let custom = items.filter { $0.isCustom }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: Self.gutter) {
-                LazyVGrid(columns: columns, spacing: Self.gutter) {
-                    ForEach(bundled) { card($0, in: items) }
-                }
-                if !custom.isEmpty {
-                    AppSectionTitle(text: "Your widgets").padding(.top, 4)
-                    LazyVGrid(columns: columns, spacing: Self.gutter) {
-                        ForEach(custom) { card($0, in: items) }
-                    }
-                }
-            }
-            .padding(Self.gutter)
-        }
-    }
-
-    private func card(_ item: LibraryItem, in items: [LibraryItem]) -> some View {
-        let selected = isSelected(item)
-        return VStack(alignment: .leading, spacing: 12) {
-            Button {
-                handleTap(item, in: items)
-            } label: {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 10) {
-                        leadingIcon(item)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title)
-                                .font(.headline)
-                                // Was a single line, so "Day & Week Progress" read "Day & We…"
-                                // at the default card width.
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .help(item.title)
-                            Text(item.category)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
-                    }
-                    Text(item.subtitle)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .topLeading)
-                    HStack {
-                        if selected {
-                            Label(model.selectMode ? "Selected" : "Previewing", systemImage: "checkmark.circle.fill")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.tint)
-                        } else {
-                            Text("Preview widget")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Preview \(item.title)")
-            .accessibilityHint("Shows a live preview and widget options")
-
-            HStack {
-                Text(item.isCustom ? "YOUR WIDGET" : "WIDGET")
-                    .font(.caption2.weight(.semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(.tertiary)
-                Spacer(minLength: 8)
-                // Every status lives in the footer, so a widget's name has the card's full
-                // width instead of whatever the badge on its right left over.
-                statusView(item)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 172, alignment: .topLeading)
-        .appCardSurface(radius: Self.radius, selected: selected)
-        .contentShape(RoundedRectangle(cornerRadius: Self.radius))
-        .contextMenu { itemMenu(item) }
-    }
-
-    // MARK: List
-
-    private func listView(_ items: [LibraryItem]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    row(item, in: items)
-                    if index < items.count - 1 { Divider().padding(.leading, 58) }
-                }
-            }
-            .appCardSurface(radius: Self.radius, interactive: false)
-            .padding(Self.gutter)
-        }
-    }
-
-    private func row(_ item: LibraryItem, in items: [LibraryItem]) -> some View {
-        HStack(spacing: 12) {
-            leadingIcon(item)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(item.title)
-                        .fontWeight(.medium)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(item.title)
-                    tag(item.category)
-                }
-                Text(item.subtitle)
-                    .font(.caption)
+    private var libraryProblemBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(AppTone.warning.color)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(WijetiL10n.localized(.widgetLibraryMissingFolder))
+                    .font(.callout.weight(.medium))
+                Text(model.libraryDirectoryDisplayPath)
+                    .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Spacer(minLength: 8)
-            // No inline switches here: the inspector beside the preview is the one place a
-            // widget's show/hide, placement and screen settings are changed, so the same
-            // widget is not represented by two competing sets of controls.
-            statusView(item)
-                .fixedSize()
-            if let widget = item.widget {
-                Menu { installedMenu(widget) } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-            }
+            Spacer()
+            Button(WijetiL10n.localized(.widgetLibraryChooseFolder)) { model.chooseLibraryDirectory() }
+            Button(WijetiL10n.localized(.widgetRestoreBundledWidgets)) { model.restoreBundledLibrary() }
         }
-        .padding(.horizontal, 12)
+        .controlSize(.small)
+        .padding(.horizontal, Self.gutter)
         .padding(.vertical, 8)
-        .background(isSelected(item) ? Color.accentColor.opacity(0.12) : Color.clear)
-        .contentShape(Rectangle())
-        .onTapGesture { handleTap(item, in: items) }
-        .contextMenu { itemMenu(item) }
+        .background(AppTone.warning.fill)
     }
-
-    /// Shared right-click / ⋯ menu for anything installed.
-    @ViewBuilder
-    private func installedMenu(_ widget: WidgetLibraryModel.Installed) -> some View {
-        Button(widget.visible ? WijetiL10n.localized(.widgetHideFromDesktop) : WijetiL10n.localized(.widgetShowOnDesktop)) {
-            model.setVisible(!widget.visible, for: widget.id)
-        }
-        Toggle(WijetiL10n.localized(.widgetBehindOtherAppsToggle), isOn: Binding(
-            get: { widget.inBackground }, set: { model.setInBackground($0, for: widget.id) }
-        ))
-        Toggle(WijetiL10n.localized(.widgetOnEveryScreenToggle), isOn: Binding(
-            get: { widget.onAllScreens }, set: { model.setOnAllScreens($0, for: widget.id) }
-        ))
-        Divider()
-        if widget.isCustom {
-            Button(WijetiL10n.localized(.widgetSettingsButton)) { model.beginCustomize(widget) }
-        }
-        Button(WijetiL10n.localized(.widgetRevealInFinderButton)) { model.revealOnDisk(widget) }
-        Divider()
-        Button(WijetiL10n.localized(.widgetRemoveFromDesktopButton), role: .destructive) { model.confirmRemove(widget) }
-    }
-
-    // MARK: Empty state
 
     private var emptyState: some View {
         VStack(spacing: 10) {
-            Image(systemName: model.showRecentFirst ? "tray" : (model.search.isEmpty ? "square.grid.2x2" : "magnifyingglass"))
+            Image(systemName: "square.grid.2x2")
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.tertiary)
-            if model.showRecentFirst && model.search.isEmpty {
-                Text(WijetiL10n.localized(.widgetEmptyNoWidgets))
-                    .font(.headline)
-                Text(WijetiL10n.localized(.widgetEmptyAddFromCatalog))
-                    .font(.callout).foregroundStyle(.secondary)
-                Button(WijetiL10n.localized(.widgetLibraryAddButton)) { model.chooseFilesToImport() }
-                    .buttonStyle(.borderedProminent)
-            } else if !model.search.isEmpty {
-                Text(WijetiL10n.localized(.widgetNoResultsForSearchPlain))
-                    .font(.headline)
-                Button(WijetiL10n.localized(.widgetClearSearch)) { model.search = "" }
-            } else if let problem = model.catalogProblem {
-                VStack(spacing: 10) {
-                    Text(WijetiL10n.localized(.widgetLibraryMissingFolder))
-                        .font(.headline)
-                    Text(problem)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(model.libraryDirectoryDisplayPath)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(AppColor.chipFill, in: RoundedRectangle(cornerRadius: 6))
-                    HStack(spacing: 8) {
-                        Button(WijetiL10n.localized(.widgetLibraryChooseFolder)) { model.chooseLibraryDirectory() }
-                            .buttonStyle(.borderedProminent)
-                            .help(WijetiL10n.localized(.widgetLibraryChooseFolderHelp))
-                        Button(WijetiL10n.localized(.widgetRestoreBundledWidgets)) { model.restoreBundledLibrary() }
-                            .buttonStyle(.bordered)
-                            .help(WijetiL10n.localized(.widgetRestoreHelp))
-                        Button(WijetiL10n.localized(.widgetCopyDiagnostics)) { model.copyLibraryDiagnostics() }
-                            .buttonStyle(.bordered)
-                            .help(WijetiL10n.localized(.widgetCopyDiagnosticsHelp))
-                        Button(WijetiL10n.localized(.widgetLibraryRevealButton)) { model.revealLibraryDirectory() }
-                            .buttonStyle(.link)
-                    }
-                    .controlSize(.small)
-                    Text(WijetiL10n.localized(.widgetLibraryRestoreCaption))
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: 640)
-            } else {
-                Text(WijetiL10n.localized(.widgetLibraryEmptyNoWidgets))
-                    .font(.headline)
-                Text(WijetiL10n.localized(.widgetLibraryEmptyHint))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
+            Text(WijetiL10n.localized(.widgetEmptyNoWidgets))
+                .font(.headline)
+            Text(WijetiL10n.localized(.widgetEmptyAddFromCatalog))
+                .font(.callout).foregroundStyle(.secondary)
+            Button(WijetiL10n.localized(.widgetLibraryAddButton)) { model.chooseFilesToImport() }
+                .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)
-        .padding(.horizontal, 24)
     }
 
-    // MARK: Inspector
-
-    private var inspector: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if model.selectMode {
-                bulkPanel
-            } else if let folder = model.selectedCustomFolder,
-               let widget = model.installed.first(where: { $0.folder == folder }) {
-                customInspector(widget)
-            } else if let preset = model.selectedPreset {
-                VStack(alignment: .leading, spacing: 6) {
-                    if isCompact {
-                        backToGalleryButton
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(preset.title)
-                            .font(.title3.weight(.semibold))
-                            .lineLimit(2)
-                        Spacer(minLength: 8)
-                        previewBadge
-                        // In the compact layout the back button above already returns to the
-                        // gallery, so a second control that does the same thing is left out.
-                        if !isCompact {
-                            Button { model.selectedPreset = nil } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .keyboardShortcut(.escape, modifiers: [])
-                            .help("Close preview")
-                        }
-                    }
-                    Text(preset.description)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        tag(preset.category)
-                        if preset.source != "Wijeti" { tag("by \(preset.source)") }
-                    }
-                }
-                .padding(Self.gutter)
-
-                preview
-                    .padding(.horizontal, Self.gutter)
-
-                inspectorActions(preset)
-                    .padding(Self.gutter)
-            }
-        }
-    }
-
-    /// Shown in the narrow layout, where the preview/management pane replaces the gallery.
-    private var backToGalleryButton: some View {
-        Button { closeInspector() } label: {
-            Label("Library", systemImage: "chevron.left")
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.tint)
-        .help("Back to the widget gallery")
-    }
+    // MARK: - Inspector Subpanels (Preserved for PreviewWebView, Custom, Bulk)
 
     @ViewBuilder
     private func customInspector(_ widget: WidgetLibraryModel.Installed) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if isCompact {
-                backToGalleryButton
-            }
-            HStack(alignment: .firstTextBaseline) {
-                Text(widget.title)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(2)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(widget.title).font(.callout.weight(.semibold))
                 Spacer()
-                if !isCompact {
-                    Button { model.selectedCustomFolder = nil } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
+                Button { model.selectedCustomFolder = nil } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            Toggle("Visible on desktop", isOn: Binding(
+                get: { widget.visible }, set: { model.setVisible($0, for: widget.id) }
+            ))
+            Toggle("Behind other apps", isOn: Binding(
+                get: { widget.inBackground }, set: { model.setInBackground($0, for: widget.id) }
+            ))
+            Toggle("On every screen", isOn: Binding(
+                get: { widget.onAllScreens }, set: { model.setOnAllScreens($0, for: widget.id) }
+            ))
+            WidgetGeometryEditor(
+                widgetID: widget.id,
+                initial: model.geometry(for: widget.id) ?? WidgetGeometry(frame: CGRect(x: 0, y: 0, width: 320, height: 180)),
+                onApply: { model.applyGeometry($0, for: widget.id) },
+                onCenter: { model.centerOnScreen(widget.id) },
+                onReset: { model.resetGeometry(for: widget.id) }
+            )
+            HStack {
+                Button("Reveal") { model.revealOnDisk(widget) }
+                Spacer()
+                Button("Remove…", role: .destructive) { model.confirmRemove(widget) }
+            }
+            .controlSize(.small)
+        }
+        .font(.caption)
+    }
+
+    @State private var bulkCategory = ""
+    @State private var creatingBulkCategory = false
+
+    private var bulkPanel: some View {
+        let count = model.selection.count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("\(count) selected").font(.callout.weight(.semibold))
+                Spacer()
+                Button("Done") { model.exitSelectMode() }.controlSize(.small)
+            }
+            if count > 0 {
+                let notInstalled = model.selectedPresets.filter { !model.isInstalled($0) }.count
+                if notInstalled > 0 {
+                    Button("Add \(notInstalled) to Desktop") { model.bulkInstall() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+                HStack {
+                    Button("Show") { model.bulkSetVisible(true) }
+                    Button("Hide") { model.bulkSetVisible(false) }
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private var preview: some View {
+        ZStack {
+            Color.clear
+            if model.previewReady {
+                PreviewWebView(controller: model.previewController)
+            } else if model.previewFailed {
+                VStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(AppTone.warning.color)
+                    Text(model.previewStatus.isEmpty ? "Unavailable" : model.previewStatus)
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Try Again") { model.retryPreview() }.controlSize(.small)
+                }
+                .padding(10)
+            } else {
+                VStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(model.previewStatus.isEmpty ? "Preparing preview…" : model.previewStatus)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            HStack(spacing: 6) {
-                tag(widget.category ?? "Uncategorised")
-                tag("Your widget")
-            }
         }
-        .padding(Self.gutter)
+    }
 
-        VStack(spacing: 8) {
-            Image(systemName: "sparkles.rectangle.stack").font(.system(size: 36, weight: .light))
-            Text("Imported widgets run on your desktop")
-                .font(.headline)
-            Text("Use the switches below to show it, place it behind other apps or repeat it on every screen.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, minHeight: 240, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: Self.radius).fill(Color.secondary.opacity(0.08)))
-        .padding(.horizontal, Self.gutter)
-
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
+    @ViewBuilder
+    private func inspectorActions(_ preset: Preset) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let widget = model.installedWidget(for: preset) {
                 Toggle("Visible on desktop", isOn: Binding(
                     get: { widget.visible }, set: { model.setVisible($0, for: widget.id) }
                 ))
@@ -1000,218 +1072,31 @@ struct WidgetLibraryView: View {
                 Toggle("On every screen", isOn: Binding(
                     get: { widget.onAllScreens }, set: { model.setOnAllScreens($0, for: widget.id) }
                 ))
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            WidgetGeometryEditor(
-                widgetID: widget.id,
-                initial: model.geometry(for: widget.id)
-                    ?? WidgetGeometry(frame: CGRect(x: 0, y: 0, width: 320, height: 180)),
-                onApply: { model.applyGeometry($0, for: widget.id) },
-                onCenter: { model.centerOnScreen(widget.id) },
-                onReset: { model.resetGeometry(for: widget.id) }
-            )
-            HStack(spacing: 8) {
-                Button(WijetiL10n.localized(.widgetSettingsButton)) { model.beginCustomize(widget) }
-                Button("Reveal") { model.revealOnDisk(widget) }
-                Spacer()
-                Button("Remove from Desktop…", role: .destructive) { model.confirmRemove(widget) }
-                    .foregroundStyle(.red)
-                    .help("Takes \(widget.title) off the desktop and asks before deleting it")
-            }
-            .controlSize(.small)
-        }
-        .padding(Self.gutter)
-    }
-
-    // MARK: Bulk panel
-
-    @State private var bulkCategory = ""
-    @State private var creatingBulkCategory = false
-
-    private var bulkPanel: some View {
-        let count = model.selection.count
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(count == 0 ? "Select widgets" : "\(count) selected")
-                    .font(.title3.weight(.semibold))
-                Spacer()
-                Button("Done") { model.exitSelectMode() }
-                    .controlSize(.small)
-            }
-            if count == 0 {
-                Text("Click widgets to select them. ⌘-click toggles one, ⇧-click selects a range, ⌘A selects everything shown.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
-                let notInstalled = model.selectedPresets.filter { !model.isInstalled($0) }.count
-                if notInstalled > 0 {
-                    Button("Add \(notInstalled) to Desktop") { model.bulkInstall() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                }
-                GroupBox("Show") {
-                    HStack {
-                        Button("Show") { model.bulkSetVisible(true) }
-                        Button("Hide") { model.bulkSetVisible(false) }
-                        Spacer()
-                    }
-                    .padding(.vertical, 4)
-                }
-                GroupBox("Placement") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Behind other apps").frame(width: 150, alignment: .leading)
-                            Button("On") { model.bulkSetInBackground(true) }
-                            Button("Off") { model.bulkSetInBackground(false) }
-                        }
-                        HStack {
-                            Text("On every screen").frame(width: 150, alignment: .leading)
-                            Button("On") { model.bulkSetOnAllScreens(true) }
-                            Button("Off") { model.bulkSetOnAllScreens(false) }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                GroupBox("Category (imported widgets)") {
-                    HStack {
-                        if creatingBulkCategory {
-                            TextField("New category", text: $bulkCategory)
-                                .textFieldStyle(.roundedBorder)
-                        } else {
-                            Picker("Category", selection: $bulkCategory) {
-                                Text("Choose…").tag("")
-                                ForEach(model.assignableCategories, id: \.self) { Text($0).tag($0) }
-                            }
-                            .labelsHidden()
-                        }
-                        Button(creatingBulkCategory ? "Pick Existing" : "New…") {
-                            creatingBulkCategory.toggle()
-                            bulkCategory = ""
-                        }
-                        Button("Apply") { model.bulkSetCategory(bulkCategory) }
-                            .disabled(bulkCategory.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                    .padding(.vertical, 4)
-                }
-                Spacer(minLength: 0)
-                Button("Remove \(model.selectedInstalled.count) Installed…", role: .destructive) {
-                    model.confirmBulkRemove()
-                }
-                .foregroundStyle(.red)
-                .disabled(model.selectedInstalled.isEmpty)
-            }
-            Spacer(minLength: 0)
-        }
-        .controlSize(.small)
-        .padding(Self.gutter)
-    }
-
-    private func tag(_ text: String) -> some View {
-        AppChip(text: text)
-    }
-
-    private var preview: some View {
-        ZStack {
-            Color.clear
-            if model.previewReady {
-                PreviewWebView(controller: model.previewController)
-            } else if model.previewFailed {
-                // A preview that cannot start explains itself and offers a way back, instead
-                // of leaving the pane on "Preparing preview…" indefinitely.
-                VStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 22, weight: .light))
-                        .foregroundStyle(AppTone.warning.color)
-                        .accessibilityHidden(true)
-                    Text(model.previewStatus.isEmpty ? "The preview didn’t start." : model.previewStatus)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(4)
-                    Button("Try Again") { model.retryPreview() }
-                        .controlSize(.small)
-                }
-                .padding(20)
-            } else {
-                VStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(model.previewStatus.isEmpty ? "Preparing preview…" : model.previewStatus)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                }
-                .padding(20)
-            }
-        }
-        .frame(minHeight: 280, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
-        .appCardSurface(radius: Self.radius, interactive: false)
-    }
-
-    /// Says whether what is in the pane is a live render, still starting, or broken — the pane
-    /// used to look identical while loading and after a failure.
-    @ViewBuilder
-    private var previewBadge: some View {
-        if model.previewReady {
-            AppStatusBadge(text: "Live preview", tone: .positive, symbol: "dot.radiowaves.left.and.right")
-        } else if model.previewFailed {
-            AppStatusBadge(text: "Unavailable", tone: .negative, symbol: "exclamationmark.triangle.fill")
-        } else {
-            AppStatusBadge(text: "Loading", tone: .neutral, symbol: "clock")
-        }
-    }
-
-    @ViewBuilder
-    private func inspectorActions(_ preset: Preset) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let widget = model.installedWidget(for: preset) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Visible on desktop", isOn: Binding(
-                        get: { widget.visible }, set: { model.setVisible($0, for: widget.id) }
-                    ))
-                    Toggle("Behind other apps", isOn: Binding(
-                        get: { widget.inBackground }, set: { model.setInBackground($0, for: widget.id) }
-                    ))
-                    Toggle("On every screen", isOn: Binding(
-                        get: { widget.onAllScreens }, set: { model.setOnAllScreens($0, for: widget.id) }
-                    ))
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
                 WidgetGeometryEditor(
                     widgetID: widget.id,
-                    initial: model.geometry(for: widget.id)
-                        ?? WidgetGeometry(frame: CGRect(x: 0, y: 0, width: 320, height: 180)),
+                    initial: model.geometry(for: widget.id) ?? WidgetGeometry(frame: CGRect(x: 0, y: 0, width: 320, height: 180)),
                     onApply: { model.applyGeometry($0, for: widget.id) },
                     onCenter: { model.centerOnScreen(widget.id) },
                     onReset: { model.resetGeometry(for: widget.id) }
                 )
-            } else if model.isInstalled(preset) {
-                Text("Installed. Settings appear once the widget server picks it up.")
-                    .font(.callout).foregroundStyle(.secondary)
             } else {
                 Button(WijetiL10n.localized(.widgetLibraryAddToDesktop)) { model.doInstall(preset) }
                     .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
             }
 
-            HStack(spacing: 8) {
+            HStack {
                 Button("Reveal") { model.revealSource(for: preset) }
-                Button(WijetiL10n.localized(.widgetLibraryEditSource)) { model.openSource(for: preset) }
                 Spacer()
                 if model.isInstalled(preset) {
-                    Button("Remove from Desktop…", role: .destructive) { model.confirmRemoveInstalled(preset) }
-                        .foregroundStyle(.red)
-                        .help("Takes \(preset.title) off the desktop and asks before deleting it")
+                    Button("Remove…", role: .destructive) { model.confirmRemoveInstalled(preset) }
                 }
             }
             .controlSize(.small)
         }
+        .font(.caption)
     }
-
-    // MARK: Drop, toast
 
     @ViewBuilder
     private var dropOverlay: some View {
@@ -1223,14 +1108,11 @@ struct WidgetLibraryView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "arrow.down.doc.fill").font(.system(size: 40))
                     Text("Drop to install").font(.title3.weight(.semibold))
-                    Text("Folders, .zip, .jsx and .js files")
-                        .font(.callout).foregroundStyle(.secondary)
                 }
                 .foregroundStyle(Color.accentColor)
             }
             .padding(8)
             .allowsHitTesting(false)
-            .transition(.opacity)
         }
     }
 
@@ -1244,8 +1126,6 @@ struct WidgetLibraryView: View {
                 .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
                 .padding(.bottom, 18)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeInOut(duration: 0.2), value: model.status)
         }
     }
 
@@ -1266,16 +1146,15 @@ struct WidgetLibraryView: View {
     }
 }
 
-/// Mounts the preview controller's web view into SwiftUI. The controller owns the view
-/// (it must survive window close/reopen), so `make`/`update` are no-ops beyond mounting.
 private struct PreviewWebView: NSViewRepresentable {
     let controller: WidgetPreviewController
 
-    /// A container, because the surface changes: a native preset swaps the web view for a
-    /// SwiftUI hosting view, so the representable's own view has to outlive both.
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
-        mount(into: container)
+        let surface = controller.surface
+        surface.frame = container.bounds
+        surface.autoresizingMask = [.width, .height]
+        container.addSubview(surface)
         return container
     }
 
@@ -1287,18 +1166,8 @@ private struct PreviewWebView: NSViewRepresentable {
         wanted.autoresizingMask = [.width, .height]
         nsView.addSubview(wanted)
     }
-
-    private func mount(into container: NSView) {
-        let surface = controller.surface
-        surface.frame = container.bounds
-        surface.autoresizingMask = [.width, .height]
-        container.addSubview(surface)
-    }
 }
 
-// MARK: - Rename / classify sheet
-
-/// Names and files an imported widget. Shown after an import and from the right-click menu.
 private struct CustomizeSheet: View {
     @State var target: WidgetLibraryModel.CustomizeTarget
     let categories: [String]
@@ -1322,58 +1191,15 @@ private struct CustomizeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Name your widget")
-                .font(.title3.weight(.semibold))
-            Text("Choose how it appears in the library. The files on disk are not renamed.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Name").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                TextField("Widget name", text: $target.title)
-                    .textFieldStyle(.roundedBorder)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Category").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                if creatingCategory {
-                    HStack {
-                        TextField("New category", text: $newCategory)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Cancel") { creatingCategory = false; newCategory = "" }
-                    }
-                } else {
-                    Picker("Category", selection: $target.category) {
-                        ForEach(options, id: \.self) { Text($0).tag($0) }
-                    }
-                    .labelsHidden()
-                    Button("New Category…") { creatingCategory = true }
-                        .buttonStyle(.link)
-                        .controlSize(.small)
-                }
-            }
-
+            Text("Name your widget").font(.title3.weight(.semibold))
+            TextField("Widget name", text: $target.title).textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
                 Button("Skip") { onSkip() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    var result = target
-                    if creatingCategory, !newCategory.trimmingCharacters(in: .whitespaces).isEmpty {
-                        result.category = newCategory
-                    }
-                    onSave(result)
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(target.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Save") { onSave(target) }.buttonStyle(.borderedProminent)
             }
         }
         .padding(20)
-        .frame(width: 400)
-    }
-
-    private var options: [String] {
-        categories.contains(target.category) ? categories : categories + [target.category]
+        .frame(width: 360)
     }
 }

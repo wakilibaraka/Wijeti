@@ -28,21 +28,19 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
         hosting.sizingOptions = []
         let window = NSWindow(contentViewController: hosting)
         window.title = "Wijeti"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        // The sidebar material extends beneath the transparent title bar, while the content
-        // panes keep their own opaque system backgrounds.
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.toolbarStyle = .unified
         window.isOpaque = true
-        window.backgroundColor = .windowBackgroundColor
+        window.backgroundColor = NSColor(name: nil) { app in
+            app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(red: 0.043, green: 0.051, blue: 0.067, alpha: 1)
+                : .windowBackgroundColor
+        }
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
-        // Opens wide enough for three columns, but the minimum stays low so a half-screen tile
-        // on a 1280-point display is still usable — below the side-by-side width the view folds
-        // the sidebar away and shows one content pane at a time.
-        window.setContentSize(NSSize(width: 1260, height: 780))
+        window.setContentSize(NSSize(width: 1360, height: 820))
         window.minSize = AppMetrics.libraryMinimum
         pinHostingViewToWindowContent(window)
         window.center()
@@ -262,10 +260,28 @@ public final class WidgetLibraryModel: ObservableObject {
         case lockScreen
         case dynamicCreator
         case allWidgets
+        case katikatiOriginals
         case installedWidgets
         case katikatiBridge
         case settings
         case category(String)
+    }
+
+    public enum StudioInspectorTab: String, CaseIterable, Identifiable, Sendable {
+        case clock = "Clock"
+        case dock = "Dock"
+        case scene = "Scene"
+        case widget = "Widget"
+        public var id: String { rawValue }
+    }
+
+    public enum CommunitySourceFilter: String, CaseIterable, Identifiable, Sendable {
+        case all = "All"
+        case katikati = "KatiKati"
+        case official = "Official"
+        case hosted = "Hosted"
+        case installed = "On Desktop"
+        public var id: String { rawValue }
     }
 
     public struct Installed: Identifiable, Equatable {
@@ -385,6 +401,21 @@ public final class WidgetLibraryModel: ObservableObject {
     let dataSourceSettings: DataSourceSettings
     /// KatiKati bridge handle used by Home & KatiKati Bridge pane.
     let bridgeHost: BridgeHost
+    /// Community `555+` catalog loaded from `catalog/widgets.json`.
+    @Published public private(set) var communityCatalog = CommunityWidgetCatalog()
+    @Published public var selectedCommunityWidget: CommunityWidget?
+    @Published public var communityCategory = "All"
+    @Published public var communitySourceFilter: CommunitySourceFilter = .all
+    @Published public var communityLimit = 60
+    /// Whole-Mac Scene Presets (`ScenePresets.json`) synced with `wijeti-v5.html`.
+    let scenePresetStore: WholeMacScenePresetStore
+    @Published public private(set) var scenePresets: [WholeMacScenePreset] = []
+    @Published public var activeScenePresetID = "fuji-919"
+    /// Preview/Studio chrome toggles & right contextual inspector state.
+    @Published public var calmDesktop = false
+    @Published public var inspectorVisible = true
+    @Published public var inspectorTab: StudioInspectorTab = .clock
+    @Published public var widgetAnchor = "top-right"
     private let host: HostApp
     private let presetsDirectory: URL
     /// The folder the catalog is actually read from. Normally the app's own presets folder,
@@ -410,6 +441,15 @@ public final class WidgetLibraryModel: ObservableObject {
         permissionProbe = PermissionProbe()
         dataSourceSettings = DataSourceSettings()
         bridgeHost = BridgeHost()
+        scenePresetStore = WholeMacScenePresetStore(
+            url: host.settingsDirectoryURL.appendingPathComponent(WholeMacScenePresetStore.fileName)
+        )
+        scenePresets = scenePresetStore.allPresets()
+        let loadedCommunity = CommunityWidgetCatalog.locateCatalogURL().map {
+            CommunityWidgetCatalog.load(from: $0)
+        } ?? CommunityWidgetCatalog()
+        communityCatalog = loadedCommunity
+        selectedCommunityWidget = loadedCommunity.widgets.first
         previewController = WidgetPreviewController(
             platform: host.platform,
             loginShell: { host.loginShell }
@@ -592,6 +632,134 @@ public final class WidgetLibraryModel: ObservableObject {
         }
     }
 
+    // MARK: - Whole-Mac Scene Presets & Community Catalog Actions
+
+    public func applyScenePreset(_ id: String) {
+        guard let scene = scenePresets.first(where: { $0.id == id }) else { return }
+        activeScenePresetID = id
+        let phase = DepthPhaseKind(rawValue: scene.phaseMode)
+        desktopPicture.updateDepth({ s in
+            s.activePackID = scene.packId
+            s.phaseOverride = phase
+            s.scrubberMinutes = scene.minutes
+            s.clockStyle = scene.clock
+            s.companions.musicDockTheme = scene.dockTheme
+            if !s.isEnabled { s.isEnabled = true }
+        }, animated: true)
+        status = "Switched to “\(scene.name)”"
+    }
+
+    public func saveCurrentScenePreset() {
+        let packName = desktopPicture.activeDepthPack()?.name.split(separator: " ").first.map(String.init) ?? "Scene"
+        let mins = desktopPicture.depth.scrubberMinutes ?? 559
+        let title = String(format: "%@ %02d:%02d", packName, (mins / 60) % 24, mins % 60)
+        let id = "custom-scene-\(Int(Date().timeIntervalSince1970))"
+        let scene = WholeMacScenePreset(
+            id: id,
+            name: title,
+            swatchHex: "#38BDF8",
+            packId: desktopPicture.depth.activePackID,
+            phaseMode: desktopPicture.depth.phaseOverride?.rawValue ?? "day",
+            minutes: mins,
+            clock: desktopPicture.depth.clockStyle,
+            dockTheme: desktopPicture.depth.companions.musicDockTheme,
+            installedWidgetIDs: Array(installedPresetIDs).sorted()
+        )
+        do {
+            try scenePresetStore.saveCustom(scene)
+            scenePresets = scenePresetStore.allPresets()
+            activeScenePresetID = id
+            status = "Saved preset “\(title)”"
+        } catch {
+            status = "Could not save preset: \(error.localizedDescription)"
+        }
+    }
+
+    public func exportScenePresetJSON() {
+        let active = scenePresets.first { $0.id == activeScenePresetID } ?? WholeMacScenePreset(
+            id: "export-\(Int(Date().timeIntervalSince1970))",
+            name: desktopPicture.activeDepthPack()?.name ?? "Wijeti Scene",
+            packId: desktopPicture.depth.activePackID,
+            phaseMode: desktopPicture.depth.phaseOverride?.rawValue ?? "day",
+            minutes: desktopPicture.depth.scrubberMinutes ?? 559,
+            clock: desktopPicture.depth.clockStyle,
+            dockTheme: desktopPicture.depth.companions.musicDockTheme,
+            installedWidgetIDs: Array(installedPresetIDs).sorted()
+        )
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "\(active.packId)-scene.json"
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        do {
+            let data = try active.exportWebCompatibleJSON()
+            try data.write(to: dest, options: .atomic)
+            status = "Exported scene JSON to \(dest.lastPathComponent)"
+        } catch {
+            status = "Export failed: \(error.localizedDescription)"
+        }
+    }
+
+    public func importScenePresetJSON() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: chosen)
+            let scene = try WholeMacScenePreset.decodeFlexible(
+                from: data,
+                fallbackName: chosen.deletingPathExtension().lastPathComponent
+            )
+            try scenePresetStore.saveCustom(scene)
+            scenePresets = scenePresetStore.allPresets()
+            applyScenePreset(scene.id)
+        } catch {
+            status = "Invalid scene JSON: \(error.localizedDescription)"
+        }
+    }
+
+    public func matchingBundledPreset(for widget: CommunityWidget) -> Preset? {
+        if widget.isKatiKati {
+            let slug = widget.id.replacingOccurrences(of: "katikati-", with: "").replacingOccurrences(of: "-", with: "").lowercased()
+            if let hit = catalog.presets.first(where: {
+                $0.id.replacingOccurrences(of: "-", with: "").lowercased().contains(slug)
+            }) {
+                return hit
+            }
+        }
+        let needle = widget.name.lowercased()
+        return catalog.presets.first {
+            $0.title.lowercased() == needle || $0.id.lowercased() == widget.id.lowercased()
+        }
+    }
+
+    public func selectCommunityWidget(_ widget: CommunityWidget) {
+        selectedCommunityWidget = widget
+        inspectorTab = .widget
+        inspectorVisible = true
+        if let bundled = matchingBundledPreset(for: widget) {
+            select(bundled, navigateToGallery: false)
+        } else {
+            selectedPreset = nil
+            selectedCustomFolder = nil
+        }
+    }
+
+    public func resolveCommunityThumbnailURL(_ screenshot: String?) -> URL? {
+        guard let screenshot, !screenshot.isEmpty else { return nil }
+        if screenshot.hasPrefix("http://") || screenshot.hasPrefix("https://") {
+            return URL(string: screenshot)
+        }
+        var candidates: [URL] = []
+        if let res = Bundle.main.resourceURL {
+            candidates.append(res.appendingPathComponent(screenshot))
+        }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        candidates.append(cwd.appendingPathComponent(screenshot))
+        candidates.append(cwd.deletingLastPathComponent().appendingPathComponent(screenshot))
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     /// A writable place to keep the library when the bundled one cannot be repaired in place.
     private static func writableLibraryDirectory() -> URL? {
         FileManager.default
@@ -605,12 +773,13 @@ public final class WidgetLibraryModel: ObservableObject {
     public func select(_ preset: Preset, navigateToGallery: Bool = true) {
         if navigateToGallery {
             switch selectedSection {
-            case .allWidgets, .installedWidgets, .category:
+            case .allWidgets, .katikatiOriginals, .installedWidgets, .category:
                 break
             default:
                 selectedSection = .allWidgets
             }
         }
+        inspectorTab = .widget
         selectedCustomFolder = nil
         selectedPreset = preset
         beginPreview()
@@ -887,8 +1056,12 @@ public final class WidgetLibraryModel: ObservableObject {
 
     /// All presets, optionally filtered by category and search. Flat list — no section
     /// headers, so the filter chips at the top are the only category UI (no duplication).
+    /// Installed presets matching search and filter.
     public var filteredPresets: [Preset] {
         var presets = catalog.presets
+        if selectedSection == .katikatiOriginals {
+            presets = presets.filter { $0.id.lowercased().contains("katikati") }
+        }
         if let selectedCategory {
             presets = presets.filter { $0.category == selectedCategory }
         }
