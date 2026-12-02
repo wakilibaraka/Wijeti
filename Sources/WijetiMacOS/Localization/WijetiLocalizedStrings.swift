@@ -5,7 +5,7 @@ import Foundation
 /// Comments mark the surface that owns the key so future .lproj drops and
 /// the review-locale QA diagnostic can cross-check coverage.
 enum WijetiLocalizedStrings {
-    enum Key: String {
+    enum Key: String, CaseIterable {
         // MARK: Tray menu
         case trayMenuTitle = "Wijeti"
         case trayOpen = "Open Wijeti"
