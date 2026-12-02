@@ -9,8 +9,8 @@
     color-scheme: dark;
     --bg:#0d0e11; --panel:#1c1d22; --panel-2:#212228; --side:#16171b;
     --line:#ffffff14; --line-2:#ffffff0a;
-    --text:#e9eaee; --dim:#a4a9b4; --faint:#7b818d;
-    --accent:#0a84ff; --accent-soft:#0a84ff26;
+    --text:#e9eaee; --dim:#a4a9b4; --faint:#9ca3b0;
+    --accent:#0a84ff; --accent-link:#5aa9ff; --accent-soft:#0a84ff26;
     --green:#32d74b; --amber:#ffd60a; --red:#ff453a;
     --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
     --ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
@@ -60,13 +60,13 @@
     transition:background .12s ease, border-color .12s ease;
   }
   .btn:hover{background:#ffffff1c}
-  .btn.primary{background:var(--accent);border-color:#0a84ffe6;color:#fff}
-  .btn.primary:hover{background:#2b95ff}
-  .btn.ghost{background:transparent;border-color:transparent;color:var(--accent)}
+  .btn.primary{background:#0066d6;border-color:#0066d6e6;color:#fff}
+  .btn.primary:hover{background:#0054b3}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--accent-link)}
   .btn.ghost:hover{background:#0a84ff1c}
   .btn.small{padding:2px 8px;font-size:11.5px}
   .btn.danger{color:var(--red)}
-  .link{background:none;border:0;padding:0;font:inherit;font-size:11.5px;color:var(--accent);cursor:pointer}
+  .link{background:none;border:0;padding:0;font:inherit;font-size:11.5px;color:var(--accent-link);cursor:pointer}
   .link:hover{text-decoration:underline}
   :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 
@@ -375,7 +375,7 @@
   }
 
   /* community widgets placed on the desktop canvas */
-  .placed-layer{position:absolute;inset:0;z-index:2;pointer-events:none}
+  .placed-layer{position:absolute;inset:0;z-index:32;pointer-events:none}
   .placed{position:absolute;pointer-events:auto;border-radius:10px;overflow:hidden;border:1px solid #ffffff33;
     background:#12131a99;backdrop-filter:blur(12px) saturate(120%);box-shadow:0 10px 26px #0008, inset 0 1px 0 #ffffff1a;
     cursor:grab;touch-action:none;user-select:none}
@@ -410,8 +410,8 @@
     display:grid;place-items:center;font-size:13px;color:#fff;box-shadow:inset 0 0 0 1px #ffffff33}
   .set-head b{display:block;font-size:13px}
   .set-head span{display:block;color:var(--faint);font-size:11px}
-  .seg{margin-left:auto;display:flex;background:#ffffff0f;border:1px solid #ffffff14;border-radius:7px;padding:1px}
-  .seg button{font:inherit;font-size:11px;background:none;border:0;color:var(--dim);padding:2px 8px;border-radius:6px;cursor:pointer}
+  .seg{margin-left:auto;display:flex;background:#ffffff0f;border:1px solid #ffffff14;border-radius:7px;padding:4px;gap:2px}
+  .seg button{font:inherit;font-size:11.5px;background:none;border:0;color:var(--dim);padding:4px 9px;border-radius:5px;cursor:pointer}
   .seg button[aria-pressed="true"]{background:#484a52;color:#fff}
   .card{background:#ffffff08;border:1px solid var(--line-2);border-radius:10px;padding:12px;margin-bottom:10px}
   .card-h{display:flex;align-items:center;gap:9px;margin-bottom:8px}
@@ -428,37 +428,141 @@
   .set-empty .glyphbig{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:#ffffff0f;border:1px solid #ffffff1a;font-size:17px}
   .set-empty b{font-size:12.5px;margin-top:3px}
   .set-empty span{color:var(--dim);font-size:11.5px;max-width:40ch}
-  .set-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--line);color:var(--faint);font-size:11px}
+  .set-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
   .set-foot .spacer{flex:1}
 
-  .desk-win .body{padding:14px}
-  .desk{
-    position:relative;border-radius:10px;overflow:hidden;padding:18px;
-    background:
-      radial-gradient(80% 120% at 18% 110%, #3b1f4a 0%, transparent 60%),
-      radial-gradient(70% 100% at 86% -10%, #123047 0%, transparent 62%),
-      linear-gradient(160deg,#251b34,#101822 55%,#1d1524);
-    border:1px solid #ffffff17;
-    display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:96px;gap:12px;
+  .desk-win .body{padding:14px;display:flex;flex-direction:column;gap:12px}
+  .depth-toolbar{
+    display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;
+    background:#ffffff08;border:1px solid var(--line);
   }
-  .tilew{
-    border-radius:10px;padding:9px 10px;color:#fff;
-    background:linear-gradient(180deg,#12131a99,#0b0c1199);
-    border:1px solid #ffffff26;
-    box-shadow:0 8px 20px #0006, inset 0 1px 0 #ffffff1a;
-    backdrop-filter:blur(14px) saturate(120%);
-    display:flex;flex-direction:column;overflow:hidden;
+  .depth-toolbar .seg{margin-left:0}
+  .depth-toolbar select,.depth-toolbar input[type="color"]{
+    font:inherit;font-size:11.5px;color:var(--text);background:#ffffff10;border:1px solid #ffffff1f;border-radius:7px;padding:3px 8px;
   }
-  .tilew .wlabel{margin-bottom:4px}
-  .tilew .big{font-size:22px;font-weight:300;letter-spacing:-.01em;line-height:1.1}
-  .tilew .sub{font-size:9.5px;color:#ffffffa6;margin-top:auto}
-  .tilew .bar{height:3px;border-radius:2px;background:#ffffff26;margin:3px 0 5px;overflow:hidden}
-  .tilew .bar i{display:block;height:100%;background:#5e5ce6;border-radius:2px}
-  .tilew.span2{grid-column:span 2}
-  .tilew.span3{grid-column:span 3}
-  .annot{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
-  .annot div{font-size:11px;color:var(--dim);background:#ffffff07;border:1px solid var(--line-2);border-radius:8px;padding:7px 9px}
-  .annot b{color:var(--text);display:block;font-size:11.5px}
+  .depth-toolbar label{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim)}
+  .depth-toolbar input[type="range"]{accent-color:var(--accent);width:96px}
+  .depth-inspector{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:11px 13px;border-radius:10px;
+    background:#ffffff06;border:1px solid var(--line);
+  }
+  .depth-inspector[hidden]{display:none}
+  .di-group{display:flex;flex-direction:column;gap:6px}
+  .di-group h3{margin:0;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+  .di-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--dim)}
+  .di-row select,.di-row input[type="color"]{font:inherit;font-size:11px;color:var(--text);background:#ffffff12;border:1px solid #ffffff1f;border-radius:6px;padding:2px 6px}
+  .di-row input[type="range"]{width:105px;accent-color:var(--accent)}
+
+  .depth-stage{
+    position:relative;aspect-ratio:16/9;width:100%;border-radius:12px;overflow:hidden;
+    border:1px solid #ffffff22;background:#0a0d14;container-type:inline-size;
+    box-shadow:0 24px 56px #000a;
+  }
+  .depth-layer-img{
+    position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+    transition:opacity 1.2s cubic-bezier(.22,.61,.36,1);pointer-events:none;user-select:none;
+  }
+  .depth-l0{z-index:0}
+  .depth-l1{
+    position:absolute;inset:0;z-index:10;pointer-events:none;
+    display:flex;justify-content:center;align-items:flex-start;padding-top:11%;
+  }
+  .depth-clock-digits{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Rounded","SF Pro Display",system-ui,sans-serif;
+    font-size:24cqw;font-weight:600;line-height:.88;letter-spacing:-0.04em;
+    color:#ffffff;opacity:0.52;font-variant-numeric:tabular-nums;
+    text-shadow:0 6px 28px rgba(0,0,0,.18);transition:color .6s ease, opacity .15s ease;
+    user-select:none;white-space:nowrap;
+  }
+  .depth-l2{position:absolute;inset:0;z-index:20;pointer-events:none;transition:opacity .2s ease}
+  .depth-l3{position:absolute;inset:0;z-index:30;pointer-events:none}
+
+  .depth-pill{
+    position:absolute;top:4.2%;left:50%;transform:translateX(-50%);
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:clamp(12px,1.5cqw,18px);font-weight:600;letter-spacing:-0.01em;
+    color:rgba(255,255,255,.94);text-shadow:0 2px 10px rgba(0,0,0,.38);
+    pointer-events:none;white-space:nowrap;
+  }
+  .depth-tl{
+    position:absolute;top:4.4%;left:3.2%;display:flex;flex-direction:column;gap:12px;
+    color:rgba(255,255,255,.94);text-shadow:0 1px 6px rgba(0,0,0,.35);pointer-events:none;
+  }
+  .depth-bat{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600}
+  .depth-bat-bar{width:104px;height:5px;border-radius:999px;background:rgba(255,255,255,.24);overflow:hidden}
+  .depth-bat-bar i{display:block;height:100%;width:45%;background:rgba(255,255,255,.92);border-radius:999px}
+  .depth-cal{display:flex;flex-direction:column;gap:4px}
+  .depth-cal-m{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.9}
+  .depth-cal-grid{display:grid;grid-template-columns:repeat(7,16px);gap:3px;font-size:9.5px;text-align:center;font-variant-numeric:tabular-nums}
+  .depth-cal-grid span.hd{font-size:8.5px;font-weight:700;opacity:.68}
+  .depth-cal-grid span.day{line-height:16px;height:16px;border-radius:50%}
+  .depth-cal-grid span.today{background:#fff;color:#111;font-weight:700;text-shadow:none}
+
+  .music-dock{
+    position:absolute;left:50%;bottom:44px;transform:translateX(-50%);
+    width:min(440px,86%);border-radius:22px;padding:12px 16px;
+    background:rgba(28,32,38,0.42);backdrop-filter:blur(28px) saturate(170%);
+    -webkit-backdrop-filter:blur(28px) saturate(170%);
+    border:1px solid rgba(255,255,255,0.18);box-shadow:0 18px 42px rgba(0,0,0,.34);
+    color:#fff;pointer-events:auto;display:flex;flex-direction:column;gap:9px;
+    user-select:none;transition:background .25s ease, color .25s ease;
+  }
+  .music-dock.unlocked{cursor:grab}
+  .music-dock.unlocked:active{cursor:grabbing}
+  .music-dock.theme-light{
+    background:rgba(246,248,252,0.58);border-color:rgba(0,0,0,0.12);color:#14171d;
+  }
+  .music-dock.theme-vinyl{
+    background:linear-gradient(180deg,#25262b,#15161a);border-color:rgba(255,255,255,0.14);
+    flex-direction:row;align-items:center;gap:14px;padding:13px 16px;
+  }
+  .md-vinyl{
+    width:78px;height:78px;border-radius:50%;flex:none;display:none;position:relative;
+    background:radial-gradient(circle,#262830 0%,#0b0c10 42%,#1d1f26 68%,#0c0d11 100%);
+    border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .music-dock.theme-vinyl .md-vinyl{display:grid;place-items:center}
+  .music-dock.theme-vinyl .md-vinyl::after{content:"";width:7px;height:7px;border-radius:50%;background:#18191e;position:absolute}
+  .music-dock.theme-vinyl.is-playing .md-vinyl{animation:spinVinyl 5s linear infinite}
+  @keyframes spinVinyl{to{transform:rotate(360deg)}}
+  .md-vinyl-core{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#ff9f0a,#ff453a);border:2px solid rgba(255,255,255,.2)}
+  .md-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+  .md-top{display:flex;align-items:center;gap:11px}
+  .md-art{
+    width:48px;height:48px;border-radius:11px;flex:none;overflow:hidden;
+    background:linear-gradient(135deg,#386599,#1b2436);display:grid;place-items:center;
+    border:1px solid rgba(255,255,255,.16);font-size:18px;
+  }
+  .music-dock.theme-vinyl .md-art{display:none}
+  .md-meta{min-width:0;flex:1}
+  .md-meta b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .md-meta span{display:block;font-size:11.5px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .md-eq{display:flex;align-items:center;gap:2.5px;height:16px;flex:none}
+  .md-eq i{display:block;width:2.5px;border-radius:2px;background:currentColor;opacity:.8;height:5px;transition:height .18s ease}
+  .music-dock.is-playing .md-eq i{animation:eqPulse .9s ease-in-out infinite alternate}
+  .music-dock.is-playing .md-eq i:nth-child(2){animation-delay:.18s}
+  .music-dock.is-playing .md-eq i:nth-child(3){animation-delay:.36s}
+  .music-dock.is-playing .md-eq i:nth-child(4){animation-delay:.12s}
+  .music-dock.is-playing .md-eq i:nth-child(5){animation-delay:.28s}
+  @keyframes eqPulse{0%{height:4px;opacity:.45}100%{height:15px;opacity:.95}}
+  .md-scrub{display:flex;align-items:center;gap:8px;font-size:11px;opacity:.85;font-variant-numeric:tabular-nums}
+  .md-bar{position:relative;flex:1;height:12px;display:flex;align-items:center;cursor:pointer}
+  .md-bar-track{width:100%;height:3.5px;border-radius:999px;background:rgba(128,136,150,.36);overflow:hidden}
+  .md-bar-fill{height:100%;width:28%;background:currentColor;border-radius:999px}
+  .md-controls{display:flex;align-items:center;justify-content:center;gap:22px;position:relative}
+  .md-btn{background:none;border:0;color:inherit;cursor:pointer;padding:4px 6px;border-radius:8px;display:grid;place-items:center;opacity:.92}
+  .md-btn:hover{background:rgba(255,255,255,.14);opacity:1}
+  .md-btn.airplay{position:absolute;right:0}
+
+  .snap-guides{position:absolute;inset:0;z-index:35;pointer-events:none}
+  .snap-line{position:absolute;background:#38e8ff}
+  .snap-line.v{width:1px;top:0;bottom:0}
+  .snap-line.h{height:1px;left:0;right:0}
+
+  .annot{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .annot div{font-size:12px;color:var(--dim);background:#ffffff07;border:1px solid var(--line-2);border-radius:8px;padding:9px 11px}
+  .annot b{color:var(--text);display:block;font-size:12px}
+  @media (max-width:960px){ .depth-inspector{grid-template-columns:repeat(2,1fr)} }
 
   #toast{
     position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;
@@ -607,83 +711,193 @@
     <div class="c-sheet" id="cSheet" hidden></div>
   </section>
 
-  <!-- ══ Settings + desktop ════════════════════════════════════ -->
-  <div class="duo">
-    <section class="win settings" aria-label="Wijeti Settings window">
-      <div class="set-head">
-        <div class="appicon" aria-hidden="true">◎</div>
-        <div><b>Wijeti</b><span>Settings</span></div>
-        <div class="seg" role="group" aria-label="Settings tabs">
-          <button aria-pressed="true">Widgets</button>
-          <button aria-pressed="false">General</button>
-          <button aria-pressed="false">Permissions</button>
+  <!-- ══ 4-Layer Depth Wallpaper & Desktop Studio ═══════════════ -->
+  <section class="win desk-win" id="depthStudio" aria-label="4-Layer Depth Desktop Studio">
+    <div class="titlebar">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <span class="tb-title">Desktop · 4-Layer Depth Compositor</span>
+      <span class="tb-spacer"></span>
+      <span class="tb-stat" id="depthStatus">Mount Fuji &amp; Express Train · Day</span>
+      <button class="btn small" id="depthInspBtn" aria-expanded="false">Customize Clock &amp; Dock</button>
+      <button class="btn small primary" id="depthAddWidget">+ Add Community Widget</button>
+    </div>
+    <div class="body">
+      <div class="depth-toolbar" role="toolbar" aria-label="Depth scene controls">
+        <label>Scene
+          <select id="dScene">
+            <option value="fuji-express-depth">Mount Fuji &amp; Express Train</option>
+            <option value="window-horizon-depth">Framed Airplane Window</option>
+          </select>
+        </label>
+        <label class="btn small" style="cursor:pointer">
+          Upload Photo…
+          <input id="dUpload" type="file" accept="image/*" hidden>
+        </label>
+        <div class="seg" id="dPhaseSeg" role="group" aria-label="Time of day">
+          <button data-phase="auto" aria-pressed="false">Auto</button>
+          <button data-phase="sunrise" aria-pressed="false">Sunrise</button>
+          <button data-phase="day" aria-pressed="true">Day</button>
+          <button data-phase="sunset" aria-pressed="false">Sunset</button>
+          <button data-phase="night" aria-pressed="false">Night</button>
+        </div>
+        <label>Time
+          <input id="dScrubber" type="range" min="0" max="1439" step="1" value="559">
+          <span id="dScrubberLabel" style="font-family:var(--mono);font-size:11px;min-width:38px">09:19</span>
+        </label>
+        <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn small" id="dSavePreset">Save Preset</button>
+          <button class="btn small" id="dExportPreset">Export .json</button>
+          <label class="btn small" style="cursor:pointer">Import .json<input id="dImportPreset" type="file" accept="application/json" hidden></label>
         </div>
       </div>
-      <div class="body" id="setBody"></div>
-      <div class="set-foot">
-        <span>Widgets update on their own schedule.</span>
-        <span class="spacer"></span>
-        <button class="link" id="setEmptyToggle">Preview empty desktop</button>
-      </div>
-    </section>
 
-    <section class="win desk-win" aria-label="Desktop layer">
-      <div class="titlebar">
-        <div class="lights"><i></i><i></i><i></i></div>
-        <span class="tb-title">Desktop layer</span>
-        <span class="tb-spacer"></span>
-        <span class="tb-stat">24 pt safe margin · fixed slots</span>
+      <div class="depth-inspector" id="depthInspector" hidden>
+        <div class="di-group">
+          <h3>Depth Clock</h3>
+          <div class="di-row"><span>Font</span>
+            <select id="dClockFont">
+              <option value="rounded">SF Pro Rounded</option>
+              <option value="display">SF Pro Display</option>
+              <option value="serif">New York Serif</option>
+              <option value="mono">JetBrains Mono</option>
+              <option value="condensed">Condensed Tall</option>
+            </select>
+          </div>
+          <div class="di-row"><span>Size</span><input id="dClockSize" type="range" min="12" max="32" step="1" value="24"></div>
+          <div class="di-row"><span>Weight</span><input id="dClockWeight" type="range" min="300" max="800" step="100" value="600"></div>
+        </div>
+        <div class="di-group">
+          <h3>Clock Appearance</h3>
+          <div class="di-row"><span>Opacity</span><input id="dClockOpacity" type="range" min="20" max="100" step="2" value="52"></div>
+          <div class="di-row"><span>Offset Y</span><input id="dClockOffsetY" type="range" min="-25" max="25" step="1" value="-8"></div>
+          <div class="di-row">
+            <label><input id="dClockAutoTint" type="checkbox" checked> Sky tint</label>
+            <input id="dClockColor" type="color" value="#d9eeff" aria-label="Custom clock color">
+            <label><input id="dClock24h" type="checkbox"> 24h</label>
+          </div>
+        </div>
+        <div class="di-group">
+          <h3>Layer 2 Occlusion &amp; HUD</h3>
+          <div class="di-row"><label><input id="dMaskOn" type="checkbox" checked> Depth Occlusion</label><input id="dMaskStrength" type="range" min="0" max="100" step="5" value="100"></div>
+          <div class="di-row"><label><input id="dShowPill" type="checkbox" checked> Top-center pill</label><label><input id="dShowTL" type="checkbox" checked> Battery &amp; Cal</label></div>
+        </div>
+        <div class="di-group">
+          <h3>Bottom-Center Music Dock</h3>
+          <div class="di-row"><span>Theme</span>
+            <select id="dDockTheme">
+              <option value="frosted-dark">Frosted Dark</option>
+              <option value="frosted-light">Frosted Light</option>
+              <option value="vinyl-turntable">Vinyl Turntable</option>
+            </select>
+          </div>
+          <div class="di-row"><span>When idle</span>
+            <select id="dDockIdle">
+              <option value="auto-hide">Auto-hide</option>
+              <option value="minimal-idle">Minimal idle</option>
+              <option value="keep-last-track">Keep last track</option>
+            </select>
+          </div>
+          <div class="di-row">
+            <label><input id="dDockPinned" type="checkbox" checked> Pin Bottom-Center</label>
+            <label><input id="dDockSimIdle" type="checkbox"> Sim idle</label>
+          </div>
+        </div>
       </div>
-      <div class="body">
-        <div class="desk" id="desk">
-          <div class="placed-layer" id="placedLayer" aria-label="Community widgets placed on the desktop"></div>
-          <div class="tilew span2">
-            <div class="wlabel">CLOCK</div>
-            <div class="big" id="deskClock">6:04</div>
-            <div class="sub" id="deskDate">Wednesday 18 November</div>
+
+      <div class="depth-stage" id="desk">
+        <!-- Layer 0: Base Wallpaper (z:0) -->
+        <img class="depth-layer-img depth-l0" id="dBaseA" src="wallpapers/packs/fuji-express/day-base.jpg" alt="Desktop base wallpaper">
+
+        <!-- Layer 1: Depth Clock (z:10) -->
+        <div class="depth-l1" id="dClockWrap" aria-hidden="true">
+          <div class="depth-clock-digits" id="deskClock">9:19</div>
+        </div>
+
+        <!-- Layer 2: Foreground Subject Mask (z:20) -->
+        <div class="depth-l2" id="dMaskWrap" aria-hidden="true">
+          <img class="depth-layer-img" id="dMaskA" src="wallpapers/packs/fuji-express/day-mask.png" alt="">
+        </div>
+
+        <!-- Layer 3: Companion HUD + Pinned Music Dock + Community Placed Widgets (z:30+) -->
+        <div class="depth-l3" id="dLayer3">
+          <div class="depth-pill" id="dTopPill">
+            <span id="deskDate">Sat 28</span>
+            <span aria-hidden="true">☀️</span>
+            <span>24°</span>
           </div>
-          <div class="tilew">
-            <div class="wlabel">SYSTEM</div>
-            <div class="sub" style="margin:0 0 1px;color:#fff">CPU 12%</div>
-            <div class="bar"><i style="width:12%"></i></div>
-            <div class="sub" style="margin:0 0 1px;color:#fff">Memory 61%</div>
-            <div class="bar"><i style="width:61%;background:#32d74b"></i></div>
-            <div class="sub" style="margin-top:auto">Battery 88%</div>
+
+          <div class="depth-tl" id="dTopLeft">
+            <div class="depth-bat">
+              <span>⚡ 45% · MacBook Pro</span>
+              <div class="depth-bat-bar"><i></i></div>
+            </div>
+            <div class="depth-cal" id="dCal"></div>
           </div>
-          <div class="tilew">
-            <div class="wlabel">WEATHER</div>
-            <div class="big">18°</div>
-            <div class="sub">Partly cloudy · set a location</div>
-          </div>
-          <div class="tilew span2">
-            <div class="wlabel">PROGRESS</div>
-            <div class="sub" style="margin:0 0 1px;color:#fff">Workday</div>
-            <div class="bar"><i style="width:72%"></i></div>
-            <div class="sub" style="margin:0 0 1px;color:#fff">Week</div>
-            <div class="bar"><i style="width:46%;background:#32d74b"></i></div>
-            <div class="sub" style="margin-top:auto">Ends at 17:00</div>
-          </div>
-          <div class="tilew span3">
-            <div class="wlabel">NOW PLAYING</div>
-            <div style="font-size:12px;font-weight:600">Nothing playing</div>
-            <div class="sub" style="margin-top:2px">Open Music or Spotify and this fills in</div>
-          </div>
-          <div class="tilew span3">
-            <div class="wlabel">CALENDAR</div>
-            <div style="display:flex;gap:10px;align-items:flex-start">
-              <div class="big" style="font-size:26px">18</div>
-              <div class="sub" style="margin:2px 0 0">Wednesday · week 47<br>No events today</div>
+
+          <div class="music-dock is-playing" id="dMusicDock" role="region" aria-label="Now Playing dock">
+            <div class="md-vinyl" aria-hidden="true"><div class="md-vinyl-core"></div></div>
+            <div class="md-main">
+              <div class="md-top">
+                <div class="md-art" id="dDockArt" aria-hidden="true">🎸</div>
+                <div class="md-meta">
+                  <b id="dDockTitle">Dirty Deeds Done Dirt Cheap</b>
+                  <span id="dDockArtist">AC/DC</span>
+                </div>
+                <div class="md-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+              <div class="md-scrub">
+                <span id="dDockElapsed">1:06</span>
+                <div class="md-bar" id="dDockScrub"><div class="md-bar-track"><div class="md-bar-fill" id="dDockFill"></div></div></div>
+                <span id="dDockRemain">-2:46</span>
+              </div>
+              <div class="md-controls">
+                <button class="md-btn" id="dDockPrev" aria-label="Previous track">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                </button>
+                <button class="md-btn" id="dDockPlay" aria-label="Play or pause">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" id="dDockPlayIcon"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                </button>
+                <button class="md-btn" id="dDockNext" aria-label="Next track">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                </button>
+                <button class="md-btn airplay" id="dDockAirplay" aria-label="Audio output">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15" fill="currentColor" stroke="none"/></svg>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="annot">
-          <div><b>Nothing overlaps</b>Widgets land in slots; a second widget takes the next free one.</div>
-          <div><b>Nothing clips</b>Long names wrap inside the tile and the tile grows, never over the edge.</div>
-          <div><b>Nothing vanishes</b>Every tile keeps a dark scrim so text stays legible on bright wallpaper.</div>
+
+          <div class="placed-layer" id="placedLayer" aria-label="Community widgets placed on the desktop"></div>
+          <div class="snap-guides" id="snapGuides" aria-hidden="true"></div>
         </div>
       </div>
-    </section>
-  </div>
+
+      <div class="annot">
+        <div><b>4-Layer Z-Stack</b>Base wallpaper (z:0) → Depth Clock (z:10) → Subject Cutout Mask (z:20) → Companion HUD &amp; Community Widgets (z:30).</div>
+        <div><b>Pinned Hero Music Dock</b>Locked at bottom-center 44px above the edge; unlock in Customize to drag anywhere on Layer 3.</div>
+        <div><b>Magnetic Snap Guides</b>Drag or 8-handle resize any added community widget (hold Alt on corners for proportional zoom) to snap to margins, siblings, Clock &amp; Dock.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ Settings ═══════════════════════════════════════════════ -->
+  <section class="win settings" aria-label="Wijeti Settings window">
+    <div class="set-head">
+      <div class="appicon" aria-hidden="true">◎</div>
+      <div><b>Wijeti</b><span>Settings</span></div>
+      <div class="seg" role="group" aria-label="Settings tabs">
+        <button aria-pressed="true">Widgets</button>
+        <button aria-pressed="false">General</button>
+        <button aria-pressed="false">Permissions</button>
+      </div>
+    </div>
+    <div class="body" id="setBody"></div>
+    <div class="set-foot">
+      <span>Widgets update on their own schedule.</span>
+      <span class="spacer"></span>
+      <button class="link" id="setEmptyToggle">Preview empty desktop</button>
+    </div>
+  </section>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
@@ -1245,11 +1459,6 @@
     if (t) t.innerHTML = `${c.time}<sup>${c.ampm}</sup><small>${c.sec}</small>`;
     const dt = el.stage.querySelector('.w.clock .date');
     if (dt) dt.textContent = c.date;
-    const dc = $('#deskClock'), dd = $('#deskDate');
-    if (dc && dd){
-      dc.textContent = c.time;
-      dd.textContent = c.date.replace(',', '');
-    }
   }
 
   renderAll();
@@ -1431,6 +1640,56 @@
   }
 
   /* ── install / desktop placement ───────────────────────────── */
+  function rectOfChild(node){
+    const stage = $('#desk');
+    if (!node || !stage || node.hidden || getComputedStyle(node).display === 'none') return null;
+    const sr = stage.getBoundingClientRect();
+    const r = node.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return { left: r.left - sr.left, top: r.top - sr.top, width: r.width, height: r.height };
+  }
+  function reservedRects(){
+    const rects = [
+      rectOfChild($('#dClockWrap .depth-clock-digits')),
+      rectOfChild($('#dMusicDock')),
+      rectOfChild($('#dTopLeft')),
+      rectOfChild($('#dTopPill')),
+    ].filter(Boolean);
+    return rects;
+  }
+  function overlaps(a, b, pad = 10){
+    return !(a.left + a.width + pad <= b.left || b.left + b.width + pad <= a.left ||
+             a.top + a.height + pad <= b.top || b.top + b.height + pad <= a.top);
+  }
+  function smartOpenSlot(width, height){
+    const boundsW = el.layer.clientWidth || 1100;
+    const boundsH = el.layer.clientHeight || 620;
+    const occupied = [
+      ...reservedRects(),
+      ...[...el.layer.querySelectorAll('[data-placed]')].map(n => ({
+        left: n.offsetLeft, top: n.offsetTop, width: n.offsetWidth, height: n.offsetHeight
+      }))
+    ];
+    const candidates = [
+      { left: boundsW - width - 24, top: 24 },
+      { left: boundsW - width - 24, top: 24 + height + 14 },
+      { left: 24, top: boundsH - height - 24 },
+      { left: boundsW - width - 24, top: boundsH - height - 24 },
+      { left: 24, top: Math.round(boundsH * 0.45) },
+      { left: boundsW - width - 24, top: Math.round(boundsH * 0.45) },
+    ];
+    for (const c of candidates){
+      const box = { left: Math.max(16, c.left), top: Math.max(16, c.top), width, height };
+      if (!occupied.some(o => overlaps(box, o))) return box;
+    }
+    const idx = el.layer.children.length;
+    return {
+      left: Math.max(16, boundsW - width - 24 - (idx % 3) * 24),
+      top: Math.max(16, 24 + (idx % 4) * 30),
+      width, height
+    };
+  }
+
   function clampGeometry(g){
     const boundsW = el.layer.clientWidth || 900;
     const boundsH = el.layer.clientHeight || 420;
@@ -1445,14 +1704,8 @@
 
   function place(w){
     if (!el.layer || el.layer.querySelector(`[data-placed="${w.id}"]`)) return;
-    const index = el.layer.children.length;
-    const boundsW = el.layer.clientWidth || 900;
-    const boundsH = el.layer.clientHeight || 420;
-    const geometry = clampGeometry(state.placements[w.id] || {
-      left: Math.max(10, boundsW - 210 - (index % 3) * 26),
-      top: Math.max(10, boundsH - 140 - Math.floor(index / 3) * 32),
-      width: 190, height: 118,
-    });
+    const geometry = clampGeometry(state.placements[w.id] || smartOpenSlot(196, 120));
+    state.placements[w.id] = geometry;
     const node = document.createElement('div');
     node.className = `placed${w.screenshot ? '' : ' no-img'}`;
     node.dataset.placed = w.id;
@@ -1690,18 +1943,31 @@
     if (state.sheet) closeSheet();
   });
 
-  /* desktop drag + resize: 8 handles, edge/centre snapping, persisted geometry */
+  /* desktop drag + resize: 8 handles (Alt+corner proportional), 8px magnetic snap guides */
   let drag = null;
+  const guidesEl = $('#snapGuides');
   const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max));
-  const snap = (value, targets, threshold = 7) => {
-    let best = value;
-    let distance = threshold;
-    for (const target of targets) {
-      const d = Math.abs(value - target);
-      if (d < distance) { best = target; distance = d; }
+  const bestSnap = (edges, targets, threshold = 8) => {
+    let bestDelta = 0, bestLine = null, minD = threshold;
+    for (const edge of edges){
+      for (const target of targets){
+        const d = target - edge;
+        if (Math.abs(d) < minD){
+          minD = Math.abs(d);
+          bestDelta = d;
+          bestLine = target;
+        }
+      }
     }
-    return best;
+    return { delta: bestDelta, line: bestLine };
   };
+  function renderGuides(vLine, hLine){
+    if (!guidesEl) return;
+    let html = '';
+    if (vLine !== null) html += `<div class="snap-line v" style="left:${Math.round(vLine)}px"></div>`;
+    if (hLine !== null) html += `<div class="snap-line h" style="top:${Math.round(hLine)}px"></div>`;
+    guidesEl.innerHTML = html;
+  }
   el.layer.addEventListener('pointerdown', e => {
     const node = e.target.closest('[data-placed]');
     if (!node) return;
@@ -1732,31 +1998,50 @@
     if (drag.mode === 'move'){
       const width = drag.node.offsetWidth;
       const height = drag.node.offsetHeight;
-      const xs = [0, (boundsW - width) / 2, boundsW - width];
-      const ys = [0, (boundsH - height) / 2, boundsH - height];
-      for (const other of el.layer.querySelectorAll('[data-placed]')){
-        if (other === drag.node) continue;
-        xs.push(other.offsetLeft, other.offsetLeft + other.offsetWidth - width, other.offsetLeft + other.offsetWidth + 6);
-        ys.push(other.offsetTop, other.offsetTop + other.offsetHeight - height, other.offsetTop + other.offsetHeight + 6);
+      const xTargets = [16, 24, boundsW / 2, boundsW - 24, boundsW - 16];
+      const yTargets = [16, 24, boundsH / 2, boundsH - 24, boundsH - 16];
+      const boxes = [
+        ...reservedRects(),
+        ...[...el.layer.querySelectorAll('[data-placed]')].filter(o => o !== drag.node).map(o => ({
+          left: o.offsetLeft, top: o.offsetTop, width: o.offsetWidth, height: o.offsetHeight
+        }))
+      ];
+      for (const b of boxes){
+        xTargets.push(b.left, b.left + b.width, b.left + b.width / 2, b.left - 8, b.left + b.width + 8);
+        yTargets.push(b.top, b.top + b.height, b.top + b.height / 2, b.top - 8, b.top + b.height + 8);
       }
-      drag.node.style.left = `${clamp(snap(drag.left + dx, xs), 0, Math.max(0, boundsW - width))}px`;
-      drag.node.style.top = `${clamp(snap(drag.top + dy, ys), 0, Math.max(0, boundsH - height))}px`;
+      const rawL = drag.left + dx, rawT = drag.top + dy;
+      const sx = bestSnap([rawL, rawL + width / 2, rawL + width], xTargets, 8);
+      const sy = bestSnap([rawT, rawT + height / 2, rawT + height], yTargets, 8);
+      drag.node.style.left = `${clamp(rawL + sx.delta, 0, Math.max(0, boundsW - width))}px`;
+      drag.node.style.top = `${clamp(rawT + sy.delta, 0, Math.max(0, boundsH - height))}px`;
+      renderGuides(sx.line, sy.line);
     } else {
       let left = drag.left, top = drag.top, width = drag.width, height = drag.height;
-      if (drag.dir.includes('e')) width = clamp(drag.width + dx, 120, boundsW - drag.left);
-      if (drag.dir.includes('s')) height = clamp(drag.height + dy, 70, boundsH - drag.top);
-      if (drag.dir.includes('w')){
-        const nextLeft = clamp(drag.left + dx, 0, drag.left + drag.width - 120);
-        width = drag.width + (drag.left - nextLeft);
-        left = nextLeft;
+      const isCorner = drag.dir.length === 2;
+      if (isCorner && e.altKey){
+        const propW = drag.dir.includes('w') ? drag.width - dx : drag.width + dx;
+        const propH = drag.dir.includes('n') ? drag.height - dy : drag.height + dy;
+        const scale = Math.max(0.45, Math.abs(propW / drag.width - 1) >= Math.abs(propH / drag.height - 1) ? propW / drag.width : propH / drag.height);
+        width = clamp(drag.width * scale, 120, boundsW);
+        height = clamp(drag.height * scale, 70, boundsH);
+        if (drag.dir.includes('w')) left = clamp(drag.left + (drag.width - width), 0, boundsW - 120);
+        if (drag.dir.includes('n')) top = clamp(drag.top + (drag.height - height), 0, boundsH - 70);
+      } else {
+        if (drag.dir.includes('e')) width = clamp(drag.width + dx, 120, boundsW - drag.left);
+        if (drag.dir.includes('s')) height = clamp(drag.height + dy, 70, boundsH - drag.top);
+        if (drag.dir.includes('w')){
+          const nextLeft = clamp(drag.left + dx, 0, drag.left + drag.width - 120);
+          width = drag.width + (drag.left - nextLeft);
+          left = nextLeft;
+        }
+        if (drag.dir.includes('n')){
+          const nextTop = clamp(drag.top + dy, 0, drag.top + drag.height - 70);
+          height = drag.height + (drag.top - nextTop);
+          top = nextTop;
+        }
       }
-      if (drag.dir.includes('n')){
-        const nextTop = clamp(drag.top + dy, 0, drag.top + drag.height - 70);
-        height = drag.height + (drag.top - nextTop);
-        top = nextTop;
-      }
-      if (drag.dir.includes('e') && Math.abs(left + width - boundsW) <= 7) width = boundsW - left;
-      if (drag.dir.includes('s') && Math.abs(top + height - boundsH) <= 7) height = boundsH - top;
+      renderGuides(null, null);
       drag.node.style.left = `${left}px`;
       drag.node.style.top = `${top}px`;
       drag.node.style.width = `${width}px`;
@@ -1772,6 +2057,7 @@
     };
     saveDesktop();
     node.classList.remove('is-drag');
+    renderGuides(null, null);
     drag = null;
   };
   el.layer.addEventListener('pointerup', endDrag);
@@ -1815,6 +2101,533 @@
     el.count.textContent = 'Catalog unavailable';
     el.stat.textContent = 'Catalog unavailable';
   });
+})();
+</script>
+<script>
+(() => {
+  "use strict";
+  const $ = (s, r = document) => r.querySelector(s);
+  const PRESET_KEY = 'wijeti.depth.preset.v1';
+
+  const FALLBACK_PACKS = [
+    {
+      id: 'fuji-express-depth',
+      name: 'Mount Fuji & Express Train',
+      clockStyle: { fontFamily: 'rounded', fontSizeVw: 24, fontWeight: 600, opacity: 0.52, offsetY: -8 },
+      phases: [
+        { phase: 'sunrise', startTime: '05:30', baseUrl: 'wallpapers/packs/fuji-express/sunrise-base.jpg', foregroundMaskUrl: 'wallpapers/packs/fuji-express/sunrise-mask.png', clockTint: '#FFE6D5' },
+        { phase: 'day', startTime: '08:30', baseUrl: 'wallpapers/packs/fuji-express/day-base.jpg', foregroundMaskUrl: 'wallpapers/packs/fuji-express/day-mask.png', clockTint: '#D9EEFF' },
+        { phase: 'sunset', startTime: '17:00', baseUrl: 'wallpapers/packs/fuji-express/sunset-base.jpg', foregroundMaskUrl: 'wallpapers/packs/fuji-express/sunset-mask.png', clockTint: '#FFD2B8' },
+        { phase: 'night', startTime: '20:00', baseUrl: 'wallpapers/packs/fuji-express/night-base.jpg', foregroundMaskUrl: 'wallpapers/packs/fuji-express/night-mask.png', clockTint: '#B8D0EB' },
+      ]
+    },
+    {
+      id: 'window-horizon-depth',
+      name: 'Framed Airplane Window',
+      clockStyle: { fontFamily: 'rounded', fontSizeVw: 22, fontWeight: 600, opacity: 0.56, offsetY: -10 },
+      phases: [
+        { phase: 'sunrise', startTime: '05:30', baseUrl: 'wallpapers/packs/window-horizon/sunrise-base.jpg', foregroundMaskUrl: 'wallpapers/packs/window-horizon/sunrise-mask.png', clockTint: '#FFE3D0' },
+        { phase: 'day', startTime: '08:30', baseUrl: 'wallpapers/packs/window-horizon/day-base.jpg', foregroundMaskUrl: 'wallpapers/packs/window-horizon/day-mask.png', clockTint: '#D9F0FF' },
+        { phase: 'sunset', startTime: '17:00', baseUrl: 'wallpapers/packs/window-horizon/sunset-base.jpg', foregroundMaskUrl: 'wallpapers/packs/window-horizon/sunset-mask.png', clockTint: '#FFD0AE' },
+        { phase: 'night', startTime: '20:00', baseUrl: 'wallpapers/packs/window-horizon/night-base.jpg', foregroundMaskUrl: 'wallpapers/packs/window-horizon/night-mask.png', clockTint: '#BCD4F0' },
+      ]
+    }
+  ];
+
+  const TRACKS = [
+    { title: 'Dirty Deeds Done Dirt Cheap', artist: 'AC/DC', art: '🎸', duration: 232 },
+    { title: 'Midnight Express (Shinkansen)', artist: 'Haruomi Hosono', art: '🚄', duration: 204 },
+    { title: 'Above 35,000 Feet', artist: 'Nils Frahm', art: '✈️', duration: 268 },
+  ];
+
+  const FONT_STACKS = {
+    rounded: '-apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", system-ui, sans-serif',
+    display: '-apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif',
+    serif: '"New York", Georgia, "Times New Roman", serif',
+    mono: 'ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace',
+    condensed: '"Arial Narrow", "Helvetica Neue", system-ui, sans-serif',
+  };
+
+  const ds = {
+    packs: FALLBACK_PACKS.slice(),
+    packId: 'fuji-express-depth',
+    phaseMode: 'day', // 'auto' | 'sunrise' | 'day' | 'sunset' | 'night'
+    scrubberMinutes: 9 * 60 + 19,
+    clock: { font: 'rounded', size: 24, weight: 600, opacity: 52, offsetY: -8, autoTint: true, color: '#d9eeff', use24h: false },
+    maskOn: true,
+    maskStrength: 100,
+    showPill: true,
+    showTL: true,
+    dock: { theme: 'frosted-dark', idle: 'auto-hide', pinned: true, simIdle: false, x: null, y: null, playing: true, trackIdx: 0, elapsed: 66 },
+    slotBase: 0,
+    slotMask: 0,
+    lastBaseUrl: '',
+    lastMaskUrl: '',
+  };
+
+  const dEl = {
+    scene: $('#dScene'), upload: $('#dUpload'), phaseSeg: $('#dPhaseSeg'),
+    scrubber: $('#dScrubber'), scrubberLabel: $('#dScrubberLabel'), status: $('#depthStatus'),
+    inspBtn: $('#depthInspBtn'), inspector: $('#depthInspector'), addWidget: $('#depthAddWidget'),
+    baseA: $('#dBaseA'), baseB: null, maskA: $('#dMaskA'), maskB: null,
+    maskWrap: $('#dMaskWrap'), clockWrap: $('#dClockWrap'), clockDigits: $('#deskClock'),
+    topPill: $('#dTopPill'), deskDate: $('#deskDate'), topLeft: $('#dTopLeft'), cal: $('#dCal'),
+    dock: $('#dMusicDock'), dockArt: $('#dDockArt'), dockTitle: $('#dDockTitle'), dockArtist: $('#dDockArtist'),
+    dockElapsed: $('#dDockElapsed'), dockRemain: $('#dDockRemain'), dockFill: $('#dDockFill'),
+    dockPlay: $('#dDockPlay'), dockPlayIcon: $('#dDockPlayIcon'), dockPrev: $('#dDockPrev'), dockNext: $('#dDockNext'),
+    dockScrub: $('#dDockScrub'), dockAirplay: $('#dDockAirplay'),
+    clockFont: $('#dClockFont'), clockSize: $('#dClockSize'), clockWeight: $('#dClockWeight'),
+    clockOpacity: $('#dClockOpacity'), clockOffsetY: $('#dClockOffsetY'), clockAutoTint: $('#dClockAutoTint'),
+    clockColor: $('#dClockColor'), clock24h: $('#dClock24h'), maskOn: $('#dMaskOn'), maskStrength: $('#dMaskStrength'),
+    showPill: $('#dShowPill'), showTL: $('#dShowTL'),
+    dockTheme: $('#dDockTheme'), dockIdle: $('#dDockIdle'), dockPinned: $('#dDockPinned'), dockSimIdle: $('#dDockSimIdle'),
+    savePreset: $('#dSavePreset'), exportPreset: $('#dExportPreset'), importPreset: $('#dImportPreset'),
+  };
+
+  function toast(msg){
+    const t = $('#toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+
+  function parseMin(hhmm){
+    const [h, m] = String(hhmm || '08:30').split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  }
+
+  function fmtMin(m){
+    const n = ((m % 1440) + 1440) % 1440;
+    return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  }
+
+  function fmtSec(s){
+    const t = Math.max(0, Math.round(s));
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  }
+
+  function currentPack(){
+    return ds.packs.find(p => p.id === ds.packId) || ds.packs[0];
+  }
+
+  function resolvedPhase(){
+    const pack = currentPack();
+    const phases = [...(pack.phases || [])].sort((a, b) => parseMin(a.startTime) - parseMin(b.startTime));
+    if (!phases.length) return null;
+    if (ds.phaseMode !== 'auto'){
+      const exact = phases.find(p => p.phase === ds.phaseMode);
+      if (exact) return exact;
+    }
+    const mins = ds.phaseMode === 'auto'
+      ? (new Date().getHours() * 60 + new Date().getMinutes())
+      : ds.scrubberMinutes;
+    let chosen = phases[phases.length - 1];
+    for (const p of phases){
+      if (parseMin(p.startTime) <= mins) chosen = p;
+    }
+    return chosen;
+  }
+
+  function ensureCrossfadeSlot(elA, keyB, isMask){
+    if (dEl[keyB]) return dEl[keyB];
+    const clone = document.createElement('img');
+    clone.className = isMask ? 'depth-layer-img' : 'depth-layer-img depth-l0';
+    clone.alt = '';
+    clone.style.opacity = '0';
+    elA.parentElement.appendChild(clone);
+    dEl[keyB] = clone;
+    return clone;
+  }
+
+  function crossfade(keyA, keyB, isMask, activeFlag, url, lastUrlKey){
+    const elA = dEl[keyA];
+    if (!url){
+      elA.hidden = true;
+      if (dEl[keyB]) dEl[keyB].hidden = true;
+      ds[lastUrlKey] = '';
+      return;
+    }
+    if (ds[lastUrlKey] === url) return;
+    ds[lastUrlKey] = url;
+    const elB = ensureCrossfadeSlot(elA, keyB, isMask);
+    const incoming = activeFlag ? elA : elB;
+    const outgoing = activeFlag ? elB : elA;
+    incoming.hidden = false;
+    incoming.style.opacity = '0';
+    incoming.src = url;
+    requestAnimationFrame(() => {
+      incoming.style.opacity = '1';
+      outgoing.style.opacity = '0';
+    });
+  }
+
+  function renderCalendar(){
+    if (!dEl.cal) return;
+    const now = new Date();
+    const month = now.toLocaleDateString(undefined, { month: 'long' });
+    const today = now.getDate();
+    const first = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+    const total = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    let html = `<div class="depth-cal-m">${month}</div><div class="depth-cal-grid">`;
+    ['S','M','T','W','T','F','S'].forEach(d => { html += `<span class="hd">${d}</span>`; });
+    for (let i = 0; i < first; i++) html += '<span></span>';
+    for (let d = 1; d <= total; d++) html += `<span class="day${d === today ? ' today' : ''}">${d}</span>`;
+    html += '</div>';
+    dEl.cal.innerHTML = html;
+  }
+
+  function renderDepthScene(){
+    const pack = currentPack();
+    const phase = resolvedPhase();
+    if (!phase) return;
+
+    ds.slotBase = 1 - ds.slotBase;
+    crossfade('baseA', 'baseB', false, ds.slotBase === 1, phase.baseUrl, 'lastBaseUrl');
+    ds.slotMask = 1 - ds.slotMask;
+    crossfade('maskA', 'maskB', true, ds.slotMask === 1, phase.foregroundMaskUrl || '', 'lastMaskUrl');
+
+    dEl.maskWrap.style.opacity = ds.maskOn ? String(ds.maskStrength / 100) : '0';
+    const titlePhase = phase.phase.charAt(0).toUpperCase() + phase.phase.slice(1);
+    dEl.status.textContent = `${pack.name} · ${titlePhase}${ds.phaseMode === 'auto' ? ' (Auto)' : ''}`;
+
+    // Layer 1 Clock
+    const mins = ds.phaseMode === 'auto'
+      ? (new Date().getHours() * 60 + new Date().getMinutes())
+      : ds.scrubberMinutes;
+    const h24 = Math.floor(mins / 60) % 24;
+    const min = mins % 60;
+    const hDisp = ds.clock.use24h ? String(h24).padStart(2, '0') : String(h24 % 12 || 12);
+    dEl.clockDigits.textContent = `${hDisp}:${String(min).padStart(2, '0')}`;
+    dEl.clockDigits.style.fontFamily = FONT_STACKS[ds.clock.font] || FONT_STACKS.rounded;
+    dEl.clockDigits.style.fontSize = `${ds.clock.size}cqw`;
+    dEl.clockDigits.style.fontWeight = String(ds.clock.weight);
+    dEl.clockDigits.style.opacity = String(ds.clock.opacity / 100);
+    dEl.clockDigits.style.fontStretch = ds.clock.font === 'condensed' ? 'condensed' : 'normal';
+    dEl.clockDigits.style.color = ds.clock.autoTint ? (phase.clockTint || '#ffffff') : ds.clock.color;
+    dEl.clockWrap.style.paddingTop = `${Math.max(4, 15 + ds.clock.offsetY * 0.55)}%`;
+
+    dEl.scrubber.value = String(mins);
+    dEl.scrubberLabel.textContent = fmtMin(mins);
+    [...dEl.phaseSeg.querySelectorAll('button')].forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.phase === ds.phaseMode));
+    });
+
+    // Layer 3 Companions
+    dEl.topPill.hidden = !ds.showPill;
+    dEl.topLeft.hidden = !ds.showTL;
+    if (dEl.deskDate) {
+      dEl.deskDate.textContent = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+    }
+    renderMusicDock();
+  }
+
+  function renderMusicDock(){
+    const track = TRACKS[ds.dock.trackIdx % TRACKS.length];
+    const dock = dEl.dock;
+    const idle = ds.dock.simIdle;
+
+    if (idle && ds.dock.idle === 'auto-hide'){
+      dock.hidden = true;
+      return;
+    }
+    dock.hidden = false;
+    dock.className = 'music-dock';
+    if (ds.dock.theme === 'frosted-light') dock.classList.add('theme-light');
+    if (ds.dock.theme === 'vinyl-turntable') dock.classList.add('theme-vinyl');
+    if (!ds.dock.pinned) dock.classList.add('unlocked');
+
+    const playing = !idle && ds.dock.playing;
+    if (playing) dock.classList.add('is-playing');
+
+    if (idle && ds.dock.idle === 'minimal-idle'){
+      dEl.dockArt.textContent = '♪';
+      dEl.dockTitle.textContent = 'Nothing Playing';
+      dEl.dockArtist.textContent = 'Play Music or Spotify';
+      dEl.dockElapsed.textContent = '0:00';
+      dEl.dockRemain.textContent = '-0:00';
+      dEl.dockFill.style.width = '0%';
+    } else {
+      dEl.dockArt.textContent = track.art;
+      dEl.dockTitle.textContent = track.title;
+      dEl.dockArtist.textContent = track.artist;
+      const elapsed = Math.min(ds.dock.elapsed, track.duration);
+      const remain = Math.max(0, track.duration - elapsed);
+      dEl.dockElapsed.textContent = fmtSec(elapsed);
+      dEl.dockRemain.textContent = `-${fmtSec(remain)}`;
+      dEl.dockFill.style.width = `${(elapsed / track.duration) * 100}%`;
+    }
+
+    dEl.dockPlayIcon.innerHTML = playing
+      ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
+      : '<path d="M8 5v14l11-7z"/>';
+
+    if (ds.dock.pinned || ds.dock.x === null || ds.dock.y === null){
+      dock.style.left = '50%';
+      dock.style.bottom = '44px';
+      dock.style.top = '';
+      dock.style.transform = 'translateX(-50%)';
+    } else {
+      dock.style.left = `${ds.dock.x}px`;
+      dock.style.top = `${ds.dock.y}px`;
+      dock.style.bottom = '';
+      dock.style.transform = 'none';
+    }
+  }
+
+  function syncInputsFromState(){
+    if (!dEl.scene.querySelector(`option[value="${ds.packId}"]`)) {
+      const p = currentPack();
+      const opt = document.createElement('option');
+      opt.value = p.id; opt.textContent = p.name;
+      dEl.scene.appendChild(opt);
+    }
+    dEl.scene.value = ds.packId;
+    dEl.clockFont.value = ds.clock.font;
+    dEl.clockSize.value = String(ds.clock.size);
+    dEl.clockWeight.value = String(ds.clock.weight);
+    dEl.clockOpacity.value = String(ds.clock.opacity);
+    dEl.clockOffsetY.value = String(ds.clock.offsetY);
+    dEl.clockAutoTint.checked = ds.clock.autoTint;
+    dEl.clockColor.value = ds.clock.color;
+    dEl.clock24h.checked = ds.clock.use24h;
+    dEl.maskOn.checked = ds.maskOn;
+    dEl.maskStrength.value = String(ds.maskStrength);
+    dEl.showPill.checked = ds.showPill;
+    dEl.showTL.checked = ds.showTL;
+    dEl.dockTheme.value = ds.dock.theme;
+    dEl.dockIdle.value = ds.dock.idle;
+    dEl.dockPinned.checked = ds.dock.pinned;
+    dEl.dockSimIdle.checked = ds.dock.simIdle;
+  }
+
+  // Client-side sky cutout generator for user-uploaded photos
+  function segmentUploadedPhoto(img){
+    const w = Math.min(img.naturalWidth || 1280, 1280);
+    const h = Math.round(w * (img.naturalHeight / Math.max(img.naturalWidth, 1)));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h);
+    const px = data.data;
+    const visited = new Uint8Array(w * h);
+    const sky = new Uint8Array(w * h);
+    const q = [];
+    for (let x = 0; x < w; x++){ visited[x] = 1; sky[x] = 1; q.push(x, 0); }
+    const maxY = Math.floor(h * 0.62);
+    for (let head = 0; head < q.length; head += 2){
+      const x = q[head], y = q[head + 1];
+      const pOff = (y * w + x) * 4;
+      const pr = px[pOff], pg = px[pOff + 1], pb = px[pOff + 2];
+      const dirs = [x - 1, y, x + 1, y, x, y + 1, x, y - 1];
+      for (let i = 0; i < 8; i += 2){
+        const nx = dirs[i], ny = dirs[i + 1];
+        if (nx < 0 || nx >= w || ny < 0 || ny >= maxY) continue;
+        const nIdx = ny * w + nx;
+        if (visited[nIdx]) continue;
+        visited[nIdx] = 1;
+        const off = nIdx * 4;
+        const r = px[off], g = px[off + 1], b = px[off + 2];
+        const diff = Math.max(Math.abs(r - pr), Math.abs(g - pg), Math.abs(b - pb));
+        const lum = (r + g + b) / 3;
+        if (diff <= 22 && lum >= 36){ sky[nIdx] = 1; q.push(nx, ny); }
+      }
+    }
+    for (let i = 0; i < w * h; i++){
+      if (sky[i]) px[i * 4 + 3] = 0;
+    }
+    ctx.putImageData(data, 0, 0);
+    return c.toDataURL('image/png');
+  }
+
+  // Events
+  dEl.inspBtn.addEventListener('click', () => {
+    const next = dEl.inspector.hidden;
+    dEl.inspector.hidden = !next;
+    dEl.inspBtn.setAttribute('aria-expanded', String(next));
+  });
+  dEl.addWidget.addEventListener('click', () => {
+    $('#community')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => $('#cq')?.focus(), 350);
+  });
+  dEl.scene.addEventListener('change', () => {
+    ds.packId = dEl.scene.value;
+    const p = currentPack();
+    if (p.clockStyle){
+      ds.clock.size = p.clockStyle.fontSizeVw ?? ds.clock.size;
+      ds.clock.offsetY = parseInt(p.clockStyle.offsetY ?? ds.clock.offsetY, 10);
+      syncInputsFromState();
+    }
+    renderDepthScene();
+  });
+  dEl.phaseSeg.addEventListener('click', e => {
+    const b = e.target.closest('[data-phase]');
+    if (!b) return;
+    ds.phaseMode = b.dataset.phase;
+    const jump = { sunrise: 360, day: 559, sunset: 1110, night: 1380 };
+    if (jump[ds.phaseMode] !== undefined) ds.scrubberMinutes = jump[ds.phaseMode];
+    renderDepthScene();
+  });
+  dEl.scrubber.addEventListener('input', () => {
+    ds.scrubberMinutes = Number(dEl.scrubber.value);
+    const h = Math.floor(ds.scrubberMinutes / 60);
+    ds.phaseMode = h >= 20 || h < 5 ? 'night' : h >= 17 ? 'sunset' : h >= 8 ? 'day' : 'sunrise';
+    renderDepthScene();
+  });
+
+  dEl.upload.addEventListener('change', () => {
+    const file = dEl.upload.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const baseUrl = String(reader.result);
+        const maskUrl = segmentUploadedPhoto(img);
+        const id = `custom-${Date.now()}`;
+        const customPack = {
+          id,
+          name: file.name.replace(/\.[^.]+$/, ''),
+          phases: [{ phase: 'day', startTime: '00:00', baseUrl, foregroundMaskUrl: maskUrl, clockTint: '#FFFFFF' }]
+        };
+        ds.packs.push(customPack);
+        ds.packId = id;
+        ds.phaseMode = 'day';
+        syncInputsFromState();
+        renderDepthScene();
+        toast(`Loaded "${customPack.name}" with automatic sky cutout mask`);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+
+  [
+    [dEl.clockFont, 'change', () => { ds.clock.font = dEl.clockFont.value; }],
+    [dEl.clockSize, 'input', () => { ds.clock.size = Number(dEl.clockSize.value); }],
+    [dEl.clockWeight, 'input', () => { ds.clock.weight = Number(dEl.clockWeight.value); }],
+    [dEl.clockOpacity, 'input', () => { ds.clock.opacity = Number(dEl.clockOpacity.value); }],
+    [dEl.clockOffsetY, 'input', () => { ds.clock.offsetY = Number(dEl.clockOffsetY.value); }],
+    [dEl.clockAutoTint, 'change', () => { ds.clock.autoTint = dEl.clockAutoTint.checked; }],
+    [dEl.clockColor, 'input', () => { ds.clock.autoTint = false; dEl.clockAutoTint.checked = false; ds.clock.color = dEl.clockColor.value; }],
+    [dEl.clock24h, 'change', () => { ds.clock.use24h = dEl.clock24h.checked; }],
+    [dEl.maskOn, 'change', () => { ds.maskOn = dEl.maskOn.checked; }],
+    [dEl.maskStrength, 'input', () => { ds.maskStrength = Number(dEl.maskStrength.value); }],
+    [dEl.showPill, 'change', () => { ds.showPill = dEl.showPill.checked; }],
+    [dEl.showTL, 'change', () => { ds.showTL = dEl.showTL.checked; }],
+    [dEl.dockTheme, 'change', () => { ds.dock.theme = dEl.dockTheme.value; }],
+    [dEl.dockIdle, 'change', () => { ds.dock.idle = dEl.dockIdle.value; }],
+    [dEl.dockPinned, 'change', () => { ds.dock.pinned = dEl.dockPinned.checked; if (ds.dock.pinned){ ds.dock.x = null; ds.dock.y = null; } }],
+    [dEl.dockSimIdle, 'change', () => { ds.dock.simIdle = dEl.dockSimIdle.checked; }],
+  ].forEach(([node, evt, fn]) => {
+    node?.addEventListener(evt, () => { fn(); renderDepthScene(); });
+  });
+
+  // Music dock interactive transport + scrub + unlocked drag
+  dEl.dockPlay.addEventListener('click', () => { ds.dock.simIdle = false; dEl.dockSimIdle.checked = false; ds.dock.playing = !ds.dock.playing; renderMusicDock(); });
+  dEl.dockNext.addEventListener('click', () => { ds.dock.trackIdx = (ds.dock.trackIdx + 1) % TRACKS.length; ds.dock.elapsed = 0; ds.dock.playing = true; renderMusicDock(); });
+  dEl.dockPrev.addEventListener('click', () => { ds.dock.trackIdx = (ds.dock.trackIdx - 1 + TRACKS.length) % TRACKS.length; ds.dock.elapsed = 0; ds.dock.playing = true; renderMusicDock(); });
+  dEl.dockAirplay.addEventListener('click', () => toast('Audio output picker opens on macOS (AVRoutePickerView)'));
+  dEl.dockScrub.addEventListener('click', e => {
+    const r = dEl.dockScrub.getBoundingClientRect();
+    const frac = Math.min(Math.max((e.clientX - r.left) / Math.max(r.width, 1), 0), 1);
+    const track = TRACKS[ds.dock.trackIdx % TRACKS.length];
+    ds.dock.elapsed = Math.round(track.duration * frac);
+    renderMusicDock();
+  });
+
+  let dockDrag = null;
+  dEl.dock.addEventListener('pointerdown', e => {
+    if (ds.dock.pinned || e.target.closest('button') || e.target.closest('.md-bar')) return;
+    const stage = $('#desk').getBoundingClientRect();
+    const box = dEl.dock.getBoundingClientRect();
+    dockDrag = { x: e.clientX, y: e.clientY, left: box.left - stage.left, top: box.top - stage.top, w: box.width, h: box.height, sw: stage.width, sh: stage.height };
+    dEl.dock.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  dEl.dock.addEventListener('pointermove', e => {
+    if (!dockDrag) return;
+    ds.dock.x = Math.min(Math.max(dockDrag.left + (e.clientX - dockDrag.x), 12), dockDrag.sw - dockDrag.w - 12);
+    ds.dock.y = Math.min(Math.max(dockDrag.top + (e.clientY - dockDrag.y), 12), dockDrag.sh - dockDrag.h - 12);
+    renderMusicDock();
+  });
+  dEl.dock.addEventListener('pointerup', () => { dockDrag = null; });
+  dEl.dock.addEventListener('pointercancel', () => { dockDrag = null; });
+
+  // Presets (localStorage + JSON export/import)
+  function snapshotPreset(){
+    return {
+      packId: ds.packId, phaseMode: ds.phaseMode, scrubberMinutes: ds.scrubberMinutes,
+      clock: ds.clock, maskOn: ds.maskOn, maskStrength: ds.maskStrength,
+      showPill: ds.showPill, showTL: ds.showTL,
+      dock: { theme: ds.dock.theme, idle: ds.dock.idle, pinned: ds.dock.pinned, x: ds.dock.x, y: ds.dock.y }
+    };
+  }
+  function applyPreset(p){
+    if (!p || typeof p !== 'object') return;
+    if (p.packId && ds.packs.some(x => x.id === p.packId)) ds.packId = p.packId;
+    if (p.phaseMode) ds.phaseMode = p.phaseMode;
+    if (typeof p.scrubberMinutes === 'number') ds.scrubberMinutes = p.scrubberMinutes;
+    if (p.clock) Object.assign(ds.clock, p.clock);
+    if (typeof p.maskOn === 'boolean') ds.maskOn = p.maskOn;
+    if (typeof p.maskStrength === 'number') ds.maskStrength = p.maskStrength;
+    if (typeof p.showPill === 'boolean') ds.showPill = p.showPill;
+    if (typeof p.showTL === 'boolean') ds.showTL = p.showTL;
+    if (p.dock) Object.assign(ds.dock, p.dock);
+    syncInputsFromState();
+    renderDepthScene();
+  }
+  dEl.savePreset.addEventListener('click', () => {
+    try { localStorage.setItem(PRESET_KEY, JSON.stringify(snapshotPreset())); toast('Saved Depth Scene preset'); }
+    catch { toast('Could not write localStorage preset'); }
+  });
+  dEl.exportPreset.addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(snapshotPreset(), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${ds.packId}-preset.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('Exported scene preset JSON');
+  });
+  dEl.importPreset.addEventListener('change', () => {
+    const file = dEl.importPreset.files?.[0];
+    if (!file) return;
+    file.text().then(txt => { applyPreset(JSON.parse(txt)); toast('Imported scene preset JSON'); })
+      .catch(() => toast('Invalid preset JSON file'));
+  });
+
+  // Load catalog/wallpapers.json when served locally, keeping built-in fallback
+  fetch('catalog/wallpapers.json', { cache: 'no-cache' })
+    .then(r => r.ok ? r.json() : null)
+    .then(doc => {
+      if (!doc || !Array.isArray(doc.packs)) return;
+      const depthPacks = doc.packs.filter(p => p.kind === 'depth-scene' || (Array.isArray(p.phases) && p.phases.length));
+      if (!depthPacks.length) return;
+      ds.packs = depthPacks;
+      dEl.scene.innerHTML = depthPacks.map(p => `<option value="${p.id}">${p.name || p.title || p.id}</option>`).join('');
+      renderDepthScene();
+    }).catch(() => {});
+
+  try {
+    const saved = localStorage.getItem(PRESET_KEY);
+    if (saved) applyPreset(JSON.parse(saved));
+  } catch {}
+
+  renderCalendar();
+  syncInputsFromState();
+  renderDepthScene();
+
+  setInterval(() => {
+    if (ds.dock.playing && !ds.dock.simIdle){
+      const track = TRACKS[ds.dock.trackIdx % TRACKS.length];
+      ds.dock.elapsed = (ds.dock.elapsed + 1) % track.duration;
+      renderMusicDock();
+    }
+    if (ds.phaseMode === 'auto') renderDepthScene();
+  }, 1000);
 })();
 </script>
 </body>
