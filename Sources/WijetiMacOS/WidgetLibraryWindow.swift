@@ -445,6 +445,9 @@ public final class WidgetLibraryModel: ObservableObject {
             url: host.settingsDirectoryURL.appendingPathComponent(WholeMacScenePresetStore.fileName)
         )
         scenePresets = scenePresetStore.allPresets()
+        // The popover can change the active scene between launches; both surfaces read the same
+        // remembered id so only one tile wears the active ring.
+        activeScenePresetID = MenuBarPreferences.load().activeScenePresetID
         let loadedCommunity = CommunityWidgetCatalog.locateCatalogURL().map {
             CommunityWidgetCatalog.load(from: $0)
         } ?? CommunityWidgetCatalog()
@@ -637,15 +640,8 @@ public final class WidgetLibraryModel: ObservableObject {
     public func applyScenePreset(_ id: String) {
         guard let scene = scenePresets.first(where: { $0.id == id }) else { return }
         activeScenePresetID = id
-        let phase = DepthPhaseKind(rawValue: scene.phaseMode)
-        desktopPicture.updateDepth({ s in
-            s.activePackID = scene.packId
-            s.phaseOverride = phase
-            s.scrubberMinutes = scene.minutes
-            s.clockStyle = scene.clock
-            s.companions.musicDockTheme = scene.dockTheme
-            if !s.isEnabled { s.isEnabled = true }
-        }, animated: true)
+        // One implementation, shared with the menu-bar popover.
+        host.applyScenePreset(scene)
         status = "Switched to “\(scene.name)”"
     }
 
@@ -669,6 +665,7 @@ public final class WidgetLibraryModel: ObservableObject {
             try scenePresetStore.saveCustom(scene)
             scenePresets = scenePresetStore.allPresets()
             activeScenePresetID = id
+            host.rememberActiveScenePreset(id)
             status = "Saved preset “\(title)”"
         } catch {
             status = "Could not save preset: \(error.localizedDescription)"

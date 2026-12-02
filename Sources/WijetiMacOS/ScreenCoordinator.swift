@@ -233,6 +233,7 @@ public final class ScreenCoordinator {
             entry.window.close()
         }
         nativeCanvases = wanted
+        applyCalmAlpha()
 
         // A natively drawn layer must not keep its web window: two renderers would draw the same
         // widget. Web windows for mixed layers stay exactly as `apply(port:)` left them.
@@ -551,11 +552,33 @@ public final class ScreenCoordinator {
             editors.removeAll()
             NSLog("layout editor: off")
         }
+        applyCalmAlpha()
     }
 
     @MainActor
     public func toggleEditingLayout() {
         setEditingLayout(!editingLayout)
+    }
+
+    // MARK: - Calm Desktop
+
+    /// True while desktop widgets are dimmed so the scene reads while the user works.
+    public private(set) var isCalmDesktop = false
+
+    /// Dims every widget surface, or restores it.
+    ///
+    /// The editor overlay is exempt: sizing a widget you can barely see would be a poor trade,
+    /// and entering Edit Layout temporarily restores full opacity.
+    public func setCalmDesktop(_ enabled: Bool) {
+        guard enabled != isCalmDesktop else { return }
+        isCalmDesktop = enabled
+        applyCalmAlpha()
+    }
+
+    private func applyCalmAlpha() {
+        let alpha: CGFloat = isCalmDesktop && !editingLayout ? 0.55 : 1
+        for entry in windows.values { entry.window.alphaValue = alpha }
+        for entry in nativeCanvases.values { entry.window.alphaValue = alpha }
     }
 
     /// Locks or unlocks every widget currently laid out natively.
@@ -1115,6 +1138,7 @@ public final class ScreenCoordinator {
             entry.window.close()
         }
         windows = wanted
+        applyCalmAlpha()
         NSLog(
             "screens synced: %d window(s) across %d screen(s) work=%dx%d %@",
             wanted.count,

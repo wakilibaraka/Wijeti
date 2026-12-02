@@ -20,6 +20,13 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     private var videoNextItem: NSMenuItem?
     private var videoSpeedItem: NSMenuItem?
     private var videoReasonItem: NSMenuItem?
+    // Menu bar presentation
+    private var statusMenu: NSMenu?
+    private var calmMenuItem: NSMenuItem?
+    private var popoverController: MenuBarPopoverController?
+    private let weather = MenuBarWeatherProvider()
+    private var weatherTimer: Timer?
+    private var lastStatusInput: MenuBarStatusInput?
 
     public var onShowPreferences: (() -> Void)?
     public var onOpenLibrary: (() -> Void)?
@@ -63,11 +70,23 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
     public func install() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = Self.makeIcon()
-        item.button?.toolTip = "Wijeti — open the menu for widgets, preferences, and quit."
+        item.button?.image = MenuBarStatusIcon.mark(template: true)
+        item.button?.toolTip = "Wijeti"
+        // The same button serves both clicks. AppKit is asked for both mouse-up kinds instead of
+        // assigning `item.menu`, which would make every click open the classic menu.
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
 
         let menu = NSMenu()
+        // Power actions first: a right-click should reach the things worth doing in one second.
+        menu.addItem(makeMenuItem("Play / Pause Wallpaper", #selector(toggleActivePlayback)))
+        menu.addItem(makeMenuItem("Next Scene", #selector(nextActiveScene)))
+        let calm = makeMenuItem("Calm Desktop", #selector(toggleCalmDesktop))
+        menu.addItem(calm)
+        calmMenuItem = calm
+        menu.addItem(.separator())
         let library = makeMenuItem("Widget Library…", #selector(openLibrary))
         library.keyEquivalent = "l"
         menu.addItem(library)
@@ -158,7 +177,10 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         menu.addItem(quit)
 
         menu.delegate = self
-        item.menu = menu
+        // Held rather than assigned to `item.menu`: right-click attaches it for the duration of
+        // one click, so a left-click can open the popover instead.
+        statusMenu = menu
+        MainActor.assumeIsolated { wireMenuBarSurface() }
         refreshStatus()
         NSLog(
             "tray installed: %d menu item(s) [%@]",
@@ -208,6 +230,156 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         statusItem?.button?.toolTip = "Wijeti — \(health.label)"
         refreshActiveWidgets()
         refreshVideoMenu()
+        refreshStatusItem()
+    }
+
+    // MARK: - Menu bar status item
+
+    @MainActor
+    private func wireMenuBarSurface() {
+        weather.onUpdate = { [weak self] in self?.refreshStatus() }
+        // Selector-based observers rather than blocks: the callback is already on the main
+        // queue, so no Sendable capture is needed to reach the controller.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(menuBarPreferencesChanged),
+            name: MenuBarPreferences.didChangeNotification,
+            object: nil
+        )
+        // The status glyph is not a template image, so it does not repaint itself when the menu
+        // bar switches between light and dark. This is the system's own signal for that switch.
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(menuBarPreferencesChanged),
+            name: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil
+        )
+    }
+
+    @objc private func menuBarPreferencesChanged() {
+        lastStatusInput = nil
+        refreshStatus()
+    }
+
+    /// Builds the popover the first time it is needed, so a user who only ever right-clicks never
+    /// pays for a SwiftUI hierarchy.
+    @MainActor
+    private func menuBarPopover() -> MenuBarPopoverController {
+        if let popoverController { return popoverController }
+        let controller = MenuBarPopoverController(host: host)
+        controller.model.onRequestClose = { [weak controller] in controller?.close() }
+        controller.model.onOpenStudio = { [weak controller, weak self] in
+            controller?.close()
+            self?.onOpenLibrary?()
+        }
+        controller.model.onOpenPreferences = { [weak controller, weak self] in
+            controller?.close()
+            self?.onShowPreferences?()
+        }
+        controller.model.onQuit = { [weak controller, weak self] in
+            controller?.close()
+            self?.onQuit?()
+        }
+        controller.model.onModeChanged = { [weak self] in self?.refreshStatusItem() }
+        popoverController = controller
+        return controller
+    }
+
+    @objc private func statusItemClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseUp
+            || event?.modifierFlags.contains(.control) == true
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated {
+            if isRightClick {
+                showStatusMenu()
+            } else if let button = statusItem?.button {
+                menuBarPopover().toggle(relativeTo: button)
+            }
+        }
+    }
+
+    /// Shows the classic menu for one click by temporarily attaching it to the status item.
+    @MainActor
+    private func showStatusMenu() {
+        guard let item = statusItem, let menu = statusMenu else { return }
+        popoverController?.close()
+        refreshStatus()
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    private func refreshStatusItem() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { refreshStatusItemOnMain() }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.refreshStatusItem() }
+        }
+    }
+
+    @MainActor
+    private func refreshStatusItemOnMain() {
+        guard let button = statusItem?.button else { return }
+        let preferences = MenuBarPreferences.load()
+        // The status item refreshes on the 1 Hz state poll; a 15 s adapter cache keeps the music
+        // glance live without spawning the MediaRemote helper every few seconds.
+        let track = preferences.mode == .nowPlaying ? host.nowPlayingTrack(maxAge: 15) : nil
+        let input = MenuBarStatusBuilder.input(
+            host: host,
+            mode: preferences.mode,
+            temperature: weather.celsius,
+            fahrenheit: weather.usesFahrenheit,
+            track: track
+        )
+        updateWeatherTimer(mode: preferences.mode)
+        guard input != lastStatusInput else { return }
+        lastStatusInput = input
+
+        let title = MenuBarStatusFormatter.title(for: input)
+        button.image = MenuBarStatusIcon.image(
+            symbolName: MenuBarStatusFormatter.symbolName(for: input),
+            tone: MenuBarStatusFormatter.dotTone(input)
+        )
+        button.attributedTitle = Self.statusTitle(title)
+        statusItem?.length = title == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        let label = MenuBarStatusFormatter.accessibilityLabel(input)
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+    }
+
+    /// ` 24°` in the menu bar's own size, with tabular digits so the item does not jitter.
+    private static func statusTitle(_ text: String?) -> NSAttributedString {
+        guard let text else { return NSAttributedString() }
+        return NSAttributedString(
+            string: " " + text,
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)]
+        )
+    }
+
+    /// Only the weather glance needs its own refresh; the rest ride existing notifications.
+    @MainActor
+    private func updateWeatherTimer(mode: MenuBarDisplayMode) {
+        guard mode == .weatherGlance else {
+            weatherTimer?.invalidate()
+            weatherTimer = nil
+            return
+        }
+        weather.refreshIfNeeded()
+        guard weatherTimer == nil else { return }
+        let timer = Timer.scheduledTimer(
+            timeInterval: MenuBarWeatherProvider.refreshInterval,
+            target: self,
+            selector: #selector(refreshWeatherNow),
+            userInfo: nil,
+            repeats: true
+        )
+        timer.tolerance = 60
+        weatherTimer = timer
+    }
+
+    @objc private func refreshWeatherNow() {
+        MainActor.assumeIsolated { weather.refreshIfNeeded(force: true) }
     }
 
     // MARK: Live wallpaper
@@ -253,6 +425,17 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         }
         videoReasonItem?.title = reason ?? ""
         videoReasonItem?.isHidden = reason == nil
+
+        calmMenuItem?.state = host.isCalmDesktop ? .on : .off
+        calmMenuItem?.title = host.isCalmDesktop ? "Calm Desktop (On)" : "Calm Desktop"
+    }
+
+    @objc private func toggleCalmDesktop() {
+        MainActor.assumeIsolated {
+            host.setCalmDesktop(!host.isCalmDesktop)
+            refreshVideoMenuOnMain()
+            refreshStatusItemOnMain()
+        }
     }
 
     @objc private func toggleVideoPause() {
@@ -266,6 +449,38 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         MainActor.assumeIsolated {
             video.next()
             refreshVideoMenuOnMain()
+        }
+    }
+
+    /// The power menu's transport follows whichever engine is painting: video when it is on,
+    /// otherwise the Depth scene, so the item is never a no-op on a Depth-only desktop.
+    @objc private func toggleActivePlayback() {
+        MainActor.assumeIsolated {
+            if video.settings.isEnabled {
+                video.toggleManualPause()
+            } else {
+                host.depthWallpaper.setEnabled(!host.depthWallpaper.isEnabled)
+            }
+            refreshVideoMenuOnMain()
+            refreshStatusItemOnMain()
+        }
+    }
+
+    @objc private func nextActiveScene() {
+        MainActor.assumeIsolated {
+            if video.settings.isEnabled, video.playlistCount > 1 {
+                video.next()
+            } else {
+                let phases = DepthPhaseKind.allCases
+                let current = host.depthWallpaper.settings.phaseOverride
+                let index = current.flatMap { phases.firstIndex(of: $0) } ?? -1
+                host.depthWallpaper.update({ settings in
+                    settings.phaseOverride = phases[(index + 1) % phases.count]
+                    settings.scrubberMinutes = nil
+                }, animated: true)
+            }
+            refreshVideoMenuOnMain()
+            refreshStatusItemOnMain()
         }
     }
 

@@ -37,6 +37,9 @@ public final class HostApp {
     /// Live video wallpapers. Its own settings file and its own desktop windows; enabling it
     /// turns the still-picture engine off, and vice versa.
     let videoWallpaper: VideoWallpaperController
+    /// One reader for the system's now-playing track, shared by the Depth Music Dock and the
+    /// menu bar. Each extra probe would spawn its own adapter process.
+    private let mediaProbe: NowPlayingProbe
     /// 4-layer depth wallpapers, customizable Depth Clock, Companion HUD, and Music Dock.
     let depthWallpaper: DepthWallpaperController
     /// Dynamic `.heic` packs (Solar, Time, Appearance) played directly by Wijeti's scheduler.
@@ -104,7 +107,12 @@ public final class HostApp {
         )
         videoCache = cache
         videoWallpaper = VideoWallpaperController(store: videoStore, cache: cache)
-        depthWallpaper = DepthWallpaperController(bridge: bridge, settingsDirectory: settingsDirectory)
+        mediaProbe = NowPlayingProbe()
+        depthWallpaper = DepthWallpaperController(
+            bridge: bridge,
+            settingsDirectory: settingsDirectory,
+            nowPlayingProbe: mediaProbe
+        )
         dynamicWallpaper = DynamicWallpaperController(
             bridge: bridge, settingsDirectory: settingsDirectory
         )
@@ -162,6 +170,11 @@ public final class HostApp {
         dynamicWallpaper.start()
         overlay.start()
         lockScreen.start()
+        // Calm Desktop is a desktop-wide dim, so it has to be re-applied before any window is
+        // created; the coordinator also applies it to windows built later.
+        MainActor.assumeIsolated {
+            coordinator.setCalmDesktop(MenuBarPreferences.load().calmDesktop)
+        }
         _ = supervisor.start()
     }
 
@@ -237,6 +250,55 @@ public final class HostApp {
     }
     public func setWallpaperPlaybackRate(_ rate: Double) {
         MainActor.assumeIsolated { videoWallpaper.update { $0.playbackRate = rate } }
+    }
+
+    // MARK: Menu bar
+
+    /// The system's current track, for the menu bar's now-playing glance and strip.
+    public func nowPlayingTrack(maxAge: TimeInterval = 2) -> NowPlayingRichTrack? {
+        mediaProbe.track(maxAge: maxAge)
+    }
+
+    /// Forwards a transport command to whichever player owns the system now-playing session.
+    public func sendMediaCommand(_ command: MediaRemoteCommand) {
+        mediaProbe.sendCommand(command)
+    }
+
+    @MainActor
+    public var isCalmDesktop: Bool { coordinator.isCalmDesktop }
+
+    /// Persists Calm Desktop and applies it to every widget surface.
+    public func setCalmDesktop(_ enabled: Bool) {
+        var preferences = MenuBarPreferences.load()
+        preferences.calmDesktop = enabled
+        preferences.save()
+        NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
+        MainActor.assumeIsolated { coordinator.setCalmDesktop(enabled) }
+    }
+
+    /// Applies a Whole-Mac Scene Preset to the desktop.
+    ///
+    /// Lives here rather than in the library model so the popover and the Studio perform exactly
+    /// the same writes, and so the active preset id is persisted once for both surfaces.
+    @MainActor
+    public func applyScenePreset(_ preset: WholeMacScenePreset) {
+        depthWallpaper.update({ settings in
+            settings.activePackID = preset.packId
+            settings.phaseOverride = DepthPhaseKind(rawValue: preset.phaseMode)
+            settings.scrubberMinutes = preset.minutes
+            settings.clockStyle = preset.clock
+            settings.companions.musicDockTheme = preset.dockTheme
+            if !settings.isEnabled { settings.isEnabled = true }
+        }, animated: true)
+        rememberActiveScenePreset(preset.id)
+    }
+
+    /// Records which preset is active so the Studio tile and the popover agree on the ring.
+    public func rememberActiveScenePreset(_ id: String) {
+        var preferences = MenuBarPreferences.load()
+        preferences.activeScenePresetID = id
+        preferences.save()
+        NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
     }
 
     public func stop() {
