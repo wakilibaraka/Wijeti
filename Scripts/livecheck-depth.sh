@@ -4,11 +4,18 @@
 # Launches the built Wijeti.app against an isolated temp settings folder with the 4-layer
 # Depth Wallpaper engine enabled (`fuji-express-depth` + preview Music Dock + Companion HUD),
 # verifies real desktop-level AppKit windows are created with their foreground mask loaded,
-# and tears down cleanly without touching the user's real settings.
+# optionally captures per-display screenshots (`--shots <dir>`), and tears down cleanly
+# without touching the user's real settings.
 #
-# Usage: Scripts/livecheck-depth.sh [path-to-WijetiApp]
+# Usage: Scripts/livecheck-depth.sh [--shots <dir>] [path-to-WijetiApp]
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+
+SHOTS_DIR=""
+if [ "${1:-}" = "--shots" ] && [ -n "${2:-}" ]; then
+  SHOTS_DIR="$2"
+  shift 2
+fi
 
 APP="${1:-build/arm64/Wijeti.app/Contents/MacOS/WijetiApp}"
 if [ ! -x "$APP" ]; then
@@ -59,12 +66,20 @@ PORT=$((41700 + RANDOM % 300))
 PID=$!
 sleep 9
 
+if [ -n "$SHOTS_DIR" ]; then
+  mkdir -p "$SHOTS_DIR"
+  for d in 1 2; do
+    screencapture -x -D "$d" "$SHOTS_DIR/display-$d.png" 2>/dev/null || rm -f "$SHOTS_DIR/display-$d.png"
+  done
+  ls -la "$SHOTS_DIR" || true
+fi
+
 echo "--- depth wallpaper log ---"
 grep -o "depth wallpaper:.*" "$LOG" | head -20
 
 fail=0
 check() {
-  if grep -q "$1" "$LOG"; then
+  if grep -qE "$1" "$LOG"; then
     echo "ok   $2"
   else
     echo "FAIL $2"
@@ -72,8 +87,8 @@ check() {
   fi
 }
 
-check "depth wallpaper: catalog loaded 2 built-in pack(s)" "built-in depth catalog loaded"
-check "depth wallpaper: ready " "ready for connected display(s)"
+check "depth wallpaper: catalog loaded 2 built-in pack\\(s\\)" "built-in depth catalog loaded"
+check "depth wallpaper: ready [1-9][0-9]* display" "ready for connected display(s)"
 check "depth wallpaper: desktop window .* mask yes" "desktop-level compositor window with foreground mask"
 check "depth wallpaper: companion hud window " "companion HUD window active"
 check "depth wallpaper: music dock window " "bottom-center music dock window active"

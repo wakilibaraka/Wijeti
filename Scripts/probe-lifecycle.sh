@@ -11,7 +11,10 @@ ROOT=$(mktemp -d /tmp/wijeti-life.XXXXXX)
 WID="$ROOT/widgets"; SET="$ROOT/settings"; LOG="$ROOT/app.log"
 mkdir -p "$WID" "$SET"
 cp -R Resources/presets/DigitalClock.widget "$WID/"
-APP=./build/Wijeti.app/Contents/MacOS/WijetiApp
+APP="${1:-./build/arm64/Wijeti.app/Contents/MacOS/WijetiApp}"
+if [ ! -x "$APP" ] && [ -x "./build/Wijeti.app/Contents/MacOS/WijetiApp" ]; then
+  APP="./build/Wijeti.app/Contents/MacOS/WijetiApp"
+fi
 
 state() { curl -s "http://127.0.0.1:$PORT/state/"; }
 ids()   { state | python3 -c "import json,sys;d=json.load(sys.stdin);print(sorted(d['widgets']))"; }

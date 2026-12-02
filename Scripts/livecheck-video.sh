@@ -76,14 +76,14 @@ grep -o "video wallpaper:.*" "$LOG" | head -20
 
 fail=0
 check() {
-  if grep -q "$1" "$LOG"; then
+  if grep -qE "$1" "$LOG"; then
     echo "ok   $2"
   else
     echo "FAIL $2"
     fail=1
   fi
 }
-check "video wallpaper: ready 1 display" "one surface for one display"
+check "video wallpaper: ready [1-9][0-9]* display" "surface(s) ready for connected display(s)"
 check "video wallpaper: desktop window" "a desktop-level window exists"
 check "video wallpaper: playing" "playback started"
 
