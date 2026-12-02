@@ -19,6 +19,7 @@ final class DepthCompanionWindow {
     private let screen: NSScreen
     private let window: NSWindow
     private let hosting: NSHostingView<DepthCompanionView>
+    private var loggedVisible = false
 
     init(screen: NSScreen, displayID: String) {
         self.screen = screen
@@ -59,15 +60,22 @@ final class DepthCompanionWindow {
     func update(settings: DepthCompanionSettings, snapshot: DepthCompanionSnapshot) {
         let shouldShow = settings.showTopCenterPill || settings.showBatteryWidget || settings.showCalendarWidget
         guard shouldShow else {
+            loggedVisible = false
             window.orderOut(nil)
             return
         }
         window.setFrame(screen.visibleFrame, display: true)
         hosting.rootView = DepthCompanionView(settings: settings, snapshot: snapshot)
         window.orderFrontRegardless()
+        if !loggedVisible {
+            loggedVisible = true
+            NSLog("depth wallpaper: companion hud window %d level %d display %@",
+                  window.windowNumber, window.level.rawValue, displayID)
+        }
     }
 
     func teardown() {
+        loggedVisible = false
         window.orderOut(nil)
     }
 }

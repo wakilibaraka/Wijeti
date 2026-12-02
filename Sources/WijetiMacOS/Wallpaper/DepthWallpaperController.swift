@@ -71,6 +71,7 @@ final class DepthWallpaperController {
         workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         workspaceObservers.removeAll()
         teardownWindows()
+        NSLog("depth wallpaper: stopped")
     }
 
     var isEnabled: Bool { settings.isEnabled }
@@ -325,6 +326,7 @@ final class DepthWallpaperController {
 
         refreshCompanions()
         armTransitionTimer(from: now)
+        NSLog("depth wallpaper: ready %d display(s)", surfaces.count)
     }
 
     private func refreshCompanions() {
@@ -484,9 +486,11 @@ final class DepthWallpaperController {
                !packs.isEmpty {
                 builtInPacks = packs
                 catalogRootURL = root
+                NSLog("depth wallpaper: catalog loaded %d built-in pack(s)", packs.count)
                 return
             }
         }
+        NSLog("depth wallpaper: catalog loaded 0 built-in pack(s)")
     }
 
     private func catalogCandidateRoots() -> [URL] {

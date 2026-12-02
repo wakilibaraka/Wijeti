@@ -29,6 +29,7 @@ final class DepthWallpaperSurface {
     private var currentClockTint: String?
     private var clockStyle: DepthClockStyle = .default
     private var scrubberMinutes: Int?
+    private var lastLoggedSignature = ""
 
     private final class ImageLayerView: NSView {
         override init(frame frameRect: NSRect) {
@@ -109,6 +110,15 @@ final class DepthWallpaperSurface {
     func show() {
         window.setFrame(screen.frame, display: true)
         window.orderFrontRegardless()
+        let sig = "\(window.windowNumber)|\(currentBasePath ?? "")|\(currentMaskPath ?? "")"
+        if sig != lastLoggedSignature {
+            lastLoggedSignature = sig
+            NSLog("depth wallpaper: desktop window %d level %d frame %@ mask %@ display %@",
+                  window.windowNumber, window.level.rawValue,
+                  NSStringFromRect(window.frame),
+                  currentMaskPath == nil ? "no" : "yes",
+                  displayID)
+        }
     }
 
     func present(

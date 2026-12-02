@@ -16,6 +16,7 @@ final class MusicDockWindow {
     private var currentTrack: NowPlayingRichTrack?
     private var lastNonNilTrack: NowPlayingRichTrack?
     private var dragStartFrame: CGRect?
+    private var lastLoggedSignature = ""
 
     var onCommand: ((MediaRemoteCommand) -> Void)?
     var onSeek: ((Double) -> Void)?
@@ -67,6 +68,7 @@ final class MusicDockWindow {
         if let liveTrack { lastNonNilTrack = liveTrack }
 
         guard settings.showMusicDock else {
+            lastLoggedSignature = ""
             window.orderOut(nil)
             return
         }
@@ -83,6 +85,7 @@ final class MusicDockWindow {
         } else {
             switch settings.musicDockIdleBehavior {
             case .autoHide:
+                lastLoggedSignature = ""
                 window.orderOut(nil)
                 return
             case .minimalIdle:
@@ -116,6 +119,15 @@ final class MusicDockWindow {
             onDragEnd: { [weak self] in self?.finishDrag() }
         )
         window.orderFrontRegardless()
+        let sig = "\(window.windowNumber)|\(settings.musicDockTheme.rawValue)|\(settings.musicDockPinnedToReference)"
+        if sig != lastLoggedSignature {
+            lastLoggedSignature = sig
+            NSLog("depth wallpaper: music dock window %d level %d theme %@ pinned %@ display %@",
+                  window.windowNumber, window.level.rawValue,
+                  settings.musicDockTheme.rawValue,
+                  settings.musicDockPinnedToReference ? "yes" : "no",
+                  displayID)
+        }
     }
 
     var isVisible: Bool { window.isVisible }
@@ -134,6 +146,7 @@ final class MusicDockWindow {
     }
 
     func teardown() {
+        lastLoggedSignature = ""
         window.orderOut(nil)
     }
 
