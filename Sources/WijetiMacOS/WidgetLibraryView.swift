@@ -335,17 +335,13 @@ struct WidgetLibraryView: View {
                 .padding(.leading, isCompact ? 68 : 0)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    topSubtab("Overview", target: .home)
-                    topSubtab("Wallpapers", target: .wallpapers)
-                    topSubtab("Lock", target: .lockScreen)
-                    topSubtab("Widgets", target: .allWidgets)
-                    topSubtab("KatiKati", target: .katikatiBridge)
-                    topSubtab("Settings", target: .settings)
-                }
-            }
-            .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+            // The rail is the only navigation. The identical tab strip that used to sit here
+            // was a second way to reach the same sections.
+            Text(sectionLabel)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
 
             // Global ⌘K Search Pill
             HStack(spacing: 6) {
@@ -410,31 +406,19 @@ struct WidgetLibraryView: View {
         .background(AppColor.bentoRail(isDark: isDark).opacity(0.9))
     }
 
-    private func topSubtab(_ label: String, target: WidgetLibraryModel.StudioSection) -> some View {
-        let active: Bool = {
-            if target == .allWidgets {
-                if case .category = model.selectedSection { return true }
-                return model.selectedSection == .allWidgets || model.selectedSection == .katikatiOriginals || model.selectedSection == .installedWidgets
-            }
-            return model.selectedSection == target
-        }()
-        return Button {
-            applySection(target)
-        } label: {
-            VStack(spacing: 12) {
-                Spacer(minLength: 0)
-                Text(label)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(active ? Color.primary : Color.secondary)
-                Rectangle()
-                    .fill(active ? AppColor.skyAccent : Color.clear)
-                    .frame(height: 2)
-            }
-            .frame(height: 48)
+    /// The current section, named once in the toolbar. The rail carries the navigation.
+    private var sectionLabel: String {
+        switch model.selectedSection {
+        case .home: return "Overview"
+        case .wallpapers: return "Wallpapers"
+        case .lockScreen: return "Lock Screen"
+        case .dynamicCreator: return "Dynamic Studio"
+        case .allWidgets, .category: return "Widgets"
+        case .katikatiOriginals: return "KatiKati Originals"
+        case .installedWidgets: return "Installed"
+        case .katikatiBridge: return "KatiKati Bridge"
+        case .settings: return "Settings"
         }
-        .buttonStyle(.plain)
     }
 
     private var globalSearchPopover: some View {
@@ -534,7 +518,8 @@ struct WidgetLibraryView: View {
                 sources: model.dataSourceSettings,
                 onOpenLibrary: { applySection(.allWidgets) },
                 onShowOnboarding: {},
-                showLibraryToolbarButton: false
+                showLibraryToolbarButton: false,
+                showsSidebar: false
             )
             .frame(width: width, height: height)
             .onAppear {

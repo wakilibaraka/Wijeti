@@ -193,19 +193,9 @@ struct AppCardSurface: ViewModifier {
         let isDark = colorScheme == .dark
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(AppColor.cardWash(isDark: isDark))
-                    shape.fill(
-                        LinearGradient(
-                            colors: [AppColor.cardSheen(isDark: isDark), .clear],
-                            startPoint: .top,
-                            endPoint: .center
-                        )
-                    )
-                }
-            }
+            // One surface everywhere. The old material pane read as a grey legacy form next to
+            // the Bento inspector and library cards, because the desktop showed through it.
+            .background(shape.fill(AppColor.bentoCard(isDark: isDark)))
             .overlay {
                 shape.strokeBorder(
                     selected

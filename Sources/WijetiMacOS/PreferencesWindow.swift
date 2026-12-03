@@ -171,7 +171,7 @@ public final class PreferencesModel: ObservableObject {
                 "Widgets can now stack on top of each other. Turn \u{201c}Spread out\u{201d} back on to separate them."
             )
         } else {
-            status = "Widgets never overlap; the layout shrinks to fit the work area."
+            status = "Widgets are placed in the free space; cards that do not fit are reported, never shrunk."
         }
     }
 
@@ -218,20 +218,17 @@ struct WidgetSettingsView: View {
     var onOpenLibrary: () -> Void
     var onShowOnboarding: () -> Void
     var showLibraryToolbarButton: Bool = true
+    /// False when Settings is shown inside the library, whose navigation rail already sits on
+    /// the left. A second sidebar there read as a nested Settings window.
+    var showsSidebar: Bool = true
 
     var body: some View {
-        // `HSplitView`, not `NavigationSplitView`, for a window that has to work at any size:
-        // SwiftUI's navigation-split view takes its *content's* ideal height (a pane's scroll
-        // view reports its whole content height), so a pane taller than the window made the
-        // split view taller than the window too, and the surplus was centred — pushing the pane
-        // heading and the sidebar search field out of sight above the window. A split view fills
-        // whichever box it is given.
-        HSplitView {
-            sidebar
-                .frame(minWidth: 190, idealWidth: 210, maxWidth: 260)
-            paneColumn
-                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-                .layoutPriority(1)
+        Group {
+            if showsSidebar {
+                splitLayout
+            } else {
+                embeddedLayout
+            }
         }
         .toolbar {
             if showLibraryToolbarButton {
@@ -243,6 +240,40 @@ struct WidgetSettingsView: View {
                 }
             }
         }
+    }
+
+    // `HSplitView`, not `NavigationSplitView`, for a window that has to work at any size:
+    // SwiftUI's navigation-split view takes its *content's* ideal height (a pane's scroll view
+    // reports its whole content height), so a pane taller than the window made the split view
+    // taller than the window too, and the surplus was centred — pushing the pane heading and the
+    // sidebar search field out of sight above the window. A split view fills whichever box it is
+    // given.
+    private var splitLayout: some View {
+        HSplitView {
+            sidebar
+                .frame(minWidth: 190, idealWidth: 210, maxWidth: 260)
+            paneColumn
+                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                .layoutPriority(1)
+        }
+    }
+
+    /// Settings inside the library: one pane switcher, no second sidebar.
+    private var embeddedLayout: some View {
+        VStack(spacing: 0) {
+            Picker("Settings pane", selection: $model.selectedTab) {
+                ForEach(PreferencesModel.Tab.allCases) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, AppMetrics.windowGutter)
+            .padding(.top, AppMetrics.sectionSpacing)
+
+            paneColumn
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// The selected pane: heading, then the pane's own content, then any status line.
@@ -374,18 +405,18 @@ struct WidgetSettingsView: View {
         }
     }
 
-    /// Desktop placement. Widgets keep the whole desktop and are never moved for the dock or for
-    /// each other; the footer says so, because the previous version did move them.
+    /// Desktop placement. Matches what the solver actually does: reserve the Dock band, keep the
+    /// 20 pt margin, and move only cards that are in the way.
     private var placementSection: some View {
         return insetGroupedSection(
             badge: "dock.rectangle",
             tone: .accent,
             title: "Desktop placement",
-            subtitle: "Widgets stay where you put them. Wijeti warns when one may be covered by the "
-                + "Dock or by another widget.",
-            footer: "The Dock and KatiKati\u{2019}s dock are not reserved: nothing is nudged, shrunk or "
-                + "scaled out of their way. Hold ⌘ and drag a widget to move it without opening the "
-                + "layout editor; add ⌥ for an 8 pt grid."
+            subtitle: "Cards keep a 20 pt margin and stay clear of the Dock, KatiKati\u{2019}s dock "
+                + "and the menu bar.",
+            footer: "The Dock band is reserved (up to 160 pt per edge). Cards keep their size — "
+                + "they are never scaled — and move to the nearest free slot on their own rail with "
+                + "16 pt gaps. Hold ⌘ and drag a widget to move it by hand; add ⌥ for an 8 pt grid."
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Widget overlap", selection: Binding(
@@ -403,7 +434,7 @@ struct WidgetSettingsView: View {
                 ))
                 .toggleStyle(.checkbox)
                 .help("Warns when a widget sits under the Dock or over another widget. "
-                      + "Widgets are never moved to prevent it.")
+                      + "Auto-Arrange moves it to the nearest free slot.")
 
                 if model.overlapPolicy == .stack {
                     Label(
