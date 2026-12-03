@@ -123,6 +123,18 @@ public final class HostApp {
         coordinator.externalSnapFramesProvider = { [weak depthWallpaper] uuid in
             MainActor.assumeIsolated { depthWallpaper?.snapFrames(forDisplayUUID: uuid) ?? [] }
         }
+        // The protected zones and the now-playing dedup only exist while a Depth scene and its
+        // Music Dock are actually on screen. Reading them through the controller keeps the
+        // coordinator from owning a second copy of the settings.
+        coordinator.isDepthSceneActive = { [weak depthWallpaper] in
+            MainActor.assumeIsolated { depthWallpaper?.settings.isEnabled ?? false }
+        }
+        coordinator.isMusicDockVisible = { [weak depthWallpaper] in
+            MainActor.assumeIsolated {
+                guard let settings = depthWallpaper?.settings else { return false }
+                return settings.isEnabled && settings.companions.showMusicDock
+            }
+        }
 
         let serverResources = platform
         let launchFlags = flags

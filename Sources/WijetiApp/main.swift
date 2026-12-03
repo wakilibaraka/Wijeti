@@ -1,4 +1,5 @@
 import AppKit
+import CoreLocation
 import Foundation
 import WijetiCore
 import WijetiMacOS
@@ -307,6 +308,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             options.captureUIDirectory?.path ?? "-"
         )
         host.start()
+
+        // The weather card says "Set your location" when Open-Meteo has no coordinates, even
+        // when Location is already granted. Fill them once on launch; without this the card
+        // looks like a stale permission prompt until Settings is opened.
+        Task { @MainActor in
+            let sources = DataSourceSettings()
+            guard !sources.hasOpenMeteoLocation else { return }
+            let status = CLLocationManager().authorizationStatus
+            guard status == .authorized || status == .authorizedAlways else { return }
+            if await sources.useCurrentLocation() {
+                NSLog("weather: filled Open-Meteo coordinates from the granted location")
+            }
+        }
 
         if options.editLayout {
             // The overlay needs the widgets planned, which happens on the first state poll.

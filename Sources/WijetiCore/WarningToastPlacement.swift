@@ -9,6 +9,23 @@ public enum WarningToastPlacement {
     /// Clearance kept between the toast and whatever is below it.
     public static let gap: CGFloat = 22
 
+    /// Clearance kept between the top-center pill and the menu bar / notch.
+    public static let topGap: CGFloat = 12
+
+    /// The top-center pill's bottom-left corner, in Cocoa screen points.
+    ///
+    /// `visibleFrame.maxY` is already below the menu bar and the notch, so 12 pt under it is
+    /// clear on every display shape. The pill never approaches the Dock.
+    public static func topOrigin(
+        toastSize: CGSize,
+        visibleFrame: CGRect,
+        gap: CGFloat = WarningToastPlacement.topGap
+    ) -> CGPoint {
+        let x = visibleFrame.midX - toastSize.width / 2
+        let y = visibleFrame.maxY - toastSize.height - gap
+        return CGPoint(x: x, y: max(y, visibleFrame.minY + 4))
+    }
+
     /// The toast's bottom-left corner, in Cocoa screen points.
     ///
     /// `dockTop` is the upper edge of a visible dock band (Cocoa, bottom-left origin). A dock that

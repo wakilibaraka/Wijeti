@@ -273,3 +273,13 @@
 "studioLockScreenSidebar" = "Écran verrouillé";
 "studioSystemSection" = "Système";
 "studioKatiKatiBridgeSidebar" = "Pont KatiKati";
+
+// Safe area, desktop warning and permission repair
+"desktopWarningAutoArrange" = "Ranger automatiquement";
+"desktopWarningDismiss" = "Fermer";
+"desktopWarningMute" = "Masquer pour cette session";
+"permissionsFixStaleTitle" = "Corriger l’autorisation obsolète";
+"permissionsFixStaleDescription" = "Une compilation locale signée ad hoc obtient une nouvelle identité de code, donc macOS peut garder active une ancienne autorisation qui ne s’applique plus. Signez avec une identité locale stable, ou réinitialisez l’entrée obsolète et accordez à nouveau l’autorisation.";
+"permissionsFixStaleOpen" = "Ouvrir Confidentialité et sécurité";
+"permissionsFixStaleReset" = "Réinitialiser les autorisations obsolètes…";
+"permissionsStaleResetDone" = "Réinitialisé — accordez à nouveau l’autorisation lorsque macOS le demande.";

@@ -74,6 +74,16 @@ public final class ScreenCoordinator {
     private var lastWebGeometrySignature = ""
     /// Called when the editor's Hide button is used; HostApp owns the settings message.
     public var onHideWidget: ((String) -> Void)?
+
+    /// Whether a Depth Scene is on, so the clock band and the Music Dock band are protected.
+    public var isDepthSceneActive: () -> Bool = { false }
+    /// Whether the frosted Music Dock is visible; it owns the `nowPlaying` role when it is.
+    public var isMusicDockVisible: () -> Bool = { false }
+
+    /// Widgets the role policy already hid this session, so a re-shown widget is not fought.
+    private var autoHiddenWidgets: Set<String> = []
+    private var hasAutoSolved = false
+    private static let onboardingRetiredKey = "com.wijeti.widgets.autoRetiredOnboarding"
     /// Additional non-editable desktop elements (such as the Depth Clock and pinned Music Dock)
     /// that layout-editor drags snap magnetically against, keyed by display UUID.
     public var externalSnapFramesProvider: ((String) -> [CGRect])?
@@ -114,7 +124,10 @@ public final class ScreenCoordinator {
         lastPort = port
         lastState = state
         apply(port: port)
-        MainActor.assumeIsolated { applyNative(state: state) }
+        MainActor.assumeIsolated {
+            applyNative(state: state)
+            enforceRolePolicy(state: state)
+        }
     }
 
     // MARK: - Work area
@@ -125,11 +138,13 @@ public final class ScreenCoordinator {
         dockBands = bridge.katiKatiState?.dockBands ?? []
     }
 
-    /// The part of the display widgets may use: the whole `visibleFrame` (the system Dock is
-    /// already removed from it). KatiKati's dock band is reported, never subtracted: reserving it
-    /// shrank the desktop and the layout then scaled cards to fit, which moved them out of sight.
+    /// The part of the display widgets may use.
+    ///
+    /// `visibleFrame` already excludes the menu bar and the system Dock. KatiKati's dock band is
+    /// subtracted per edge (capped by `DesktopSafeArea`), and a 20 pt margin remains on every
+    /// side. Cards keep their size inside this rectangle; nothing is scaled to fit it.
     private func workArea(for screen: NSScreen) -> CGRect {
-        WidgetWorkArea.area(screen: screen.frame, visible: screen.visibleFrame)
+        DesktopSafeArea.area(visible: screen.visibleFrame, dockBands: dockBands)
     }
 
     /// The height of the tallest visible dock band on this display, for the log line.
@@ -149,7 +164,7 @@ public final class ScreenCoordinator {
 
     /// Per screen: each display can sit next to a different dock, or none at all.
     private func geometrySummary(for screen: NSScreen) -> String {
-        return "dock=\(Int(dockHeight(for: screen)))pt not-reserved "
+        return "dock=\(Int(dockHeight(for: screen)))pt reserved "
             + "overlap=\(placement.overlap.rawValue) "
             + "bands=\(dockBands.count)"
     }
@@ -317,6 +332,176 @@ public final class ScreenCoordinator {
         return result
     }
 
+    /// Resolves the two duplicate surfaces the desktop can show at once.
+    @MainActor
+    private func enforceRolePolicy(state: WidgetStateResponse) {
+        let screens = state.screens.isEmpty ? [1] : state.screens
+        let visible = state.widgets.compactMap { id, descriptor -> RolePolicyWidget? in
+            let settings = state.settings(for: id)
+            guard screens.contains(where: { settings.isVisible(onScreen: $0) }) else { return nil }
+            return RolePolicyWidget(
+                id: id,
+                role: WidgetRoleResolver.role(widgetID: id, filePath: descriptor.filePath)
+            )
+        }
+        let decisions = WidgetRolePolicy.decisions(
+            visible: visible,
+            depthActive: isDepthSceneActive(),
+            musicDockVisible: isMusicDockVisible(),
+            onboardingRetired: defaults.bool(forKey: Self.onboardingRetiredKey)
+        )
+        for decision in decisions where !autoHiddenWidgets.contains(decision.id) {
+            autoHiddenWidgets.insert(decision.id)
+            if decision.role == .onboarding {
+                defaults.set(true, forKey: Self.onboardingRetiredKey)
+            }
+            NSLog("role policy: hiding %@ — %@", decision.id, decision.reason)
+            onHideWidget?(decision.id)
+        }
+    }
+
+    /// Solves once after the web pages have actually painted.
+    ///
+    /// The first frame report can arrive while a page is still laying out and report a 73×35
+    /// stub; persisting that as geometry made the card tiny and the collision look solved. Wait
+    /// for plausible sizes, and give up after a bounded number of polls rather than retrying
+    /// forever on a page that never reports.
+    @MainActor
+    private func autoSolveIfNeeded() {
+        guard !hasAutoSolved else { return }
+        // Each display reports separately, so solve a display as soon as its own frames are
+        // ready. A page mid-layout can report a 73×35 stub; skip those cards rather than let
+        // one unfinished page hold the whole desktop, and retry on the next poll.
+        var readyScreens: [Int] = []
+        for index in NSScreen.screens.indices where !autoSolvedScreens.contains(index) {
+            let keyPrefix = "\(index + 1)-"
+            let frames = webFrameCache
+                .filter { $0.key.hasPrefix(keyPrefix) }
+                .flatMap(\.value.values)
+            if frames.contains(where: { $0.width >= 80 && $0.height >= 36 }) {
+                readyScreens.append(index)
+            }
+        }
+        guard !readyScreens.isEmpty else {
+            autoSolveAttempts += 1
+            if autoSolveAttempts == 1 { NSLog("layout: waiting for web pages to paint") }
+            if autoSolveAttempts > 30 { hasAutoSolved = true }
+            return
+        }
+        for index in readyScreens { autoSolvedScreens.insert(index) }
+        if autoSolvedScreens.count >= NSScreen.screens.count { hasAutoSolved = true }
+        NSLog("layout: arranging screen(s) %@", readyScreens.map { String($0 + 1) }.joined(separator: ","))
+        solveLayouts()
+    }
+
+    private var autoSolveAttempts = 0
+    private var autoSolvedScreens: Set<Int> = []
+
+    /// The Auto-Arrange action: captures current frames, then moves every conflict clear.
+    @MainActor
+    public func autoArrange() {
+        captureWebFrames { [weak self] in
+            MainActor.assumeIsolated {
+                self?.solveLayouts()
+                self?.warnAboutOverlaps()
+            }
+        }
+    }
+
+    /// Runs the rail solver per display and persists the result.
+    ///
+    /// Native cards pick the geometry up through `setGeometries`; web cards through the same
+    /// stored-geometry path the layout editor uses. Locked widgets and widgets that already fit
+    /// keep their frames.
+    @MainActor
+    private func solveLayouts() {
+        guard let state = lastState else { return }
+        let depthActive = isDepthSceneActive()
+        for (index, screen) in NSScreen.screens.enumerated() {
+            let area = workArea(for: screen)
+            let local = CGRect(origin: .zero, size: area.size)
+            let uuid = ScreenIdentity.uuid(for: screen)
+            var candidates: [LayoutCandidate] = []
+
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard let canvas = nativeCanvases[key] else { continue }
+                for placement in canvas.controller.placements {
+                    let id = placement.kind.rawValue
+                    let frame = canvas.controller.frames[id]
+                        ?? CGRect(x: placement.x, y: placement.y,
+                                  width: placement.width, height: placement.height)
+                    candidates.append(LayoutCandidate(
+                        id: id, size: frame.size, preferred: frame,
+                        role: WidgetRoleResolver.role(for: placement.kind),
+                        isLocked: canvas.controller.geometries[id]?.isLocked ?? false
+                    ))
+                }
+            }
+
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard windows[key] != nil else { continue }
+                let frames = webFrameCache[key] ?? [:]
+                for id in webWidgetIDs(state: state, screen: index + 1, layer: layer) {
+                    let stored = layoutStore.geometry(for: id, display: uuid)
+                    let live = frames[id]
+                    // Heal a frame written while the page was still a stub: if the live element
+                    // is much larger than the stored geometry, the stored one was not an edit.
+                    var preferred = stored?.frame ?? live
+                    if let stored, let live,
+                       stored.width * 1.5 < live.width || stored.height * 1.5 < live.height {
+                        preferred = live
+                    }
+                    guard let preferred else { continue }
+                    // Never persist a stub measured while the page was still laying out.
+                    guard preferred.width >= 80, preferred.height >= 36 else { continue }
+                    candidates.append(LayoutCandidate(
+                        id: id, size: preferred.size, preferred: preferred,
+                        role: WidgetRoleResolver.role(
+                            widgetID: id, filePath: state.widgets[id]?.filePath
+                        ),
+                        isLocked: stored?.isLocked ?? false
+                    ))
+                }
+            }
+            guard !candidates.isEmpty else { continue }
+            let zones = DesktopSafeArea.protectedZones(in: local, depthActive: depthActive)
+            let solution = WidgetLayoutSolver.solve(
+                candidates: candidates, in: local, avoiding: zones
+            )
+            for (id, frame) in solution.frames {
+                let stored = layoutStore.geometry(for: id, display: uuid)
+                if let stored,
+                   abs(stored.x - frame.minX) < 0.5, abs(stored.y - frame.minY) < 0.5,
+                   abs(stored.width - frame.width) < 0.5,
+                   abs(stored.height - frame.height) < 0.5 {
+                    continue
+                }
+                var geometry = stored ?? WidgetGeometry(frame: frame)
+                geometry.x = frame.minX
+                geometry.y = frame.minY
+                geometry.width = frame.width
+                geometry.height = frame.height
+                layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
+            }
+            if !solution.unresolved.isEmpty {
+                NSLog("layout: %d widget(s) could not fit cleanly on screen %d (%@)",
+                      solution.unresolved.count, index + 1,
+                      solution.unresolved.joined(separator: ", "))
+            }
+            for layer in WidgetLayer.allCases {
+                let key = "\(index + 1)-\(layer.rawValue)"
+                guard let canvas = nativeCanvases[key] else { continue }
+                canvas.controller.setGeometries(
+                    geometries(for: canvas.controller.kinds, display: uuid)
+                )
+            }
+        }
+        lastWebGeometrySignature = ""
+        applyStoredWebGeometries()
+    }
+
     /// Points out overlapping widgets, once per shape of overlap.
     ///
     /// They are allowed to overlap — this is a note, not a correction, and it says where to turn
@@ -348,13 +533,31 @@ public final class ScreenCoordinator {
         lastOverlapSignature = signature
         NSLog("overlap: %d pair(s), %d under the dock", pairs, underDock.count)
         reportWarningDecision(pairs: pairs, underDock: underDock)
-        guard WidgetPlacementPreferences.load(defaults: defaults).warnOnOverlap else { return }
+        guard WidgetPlacementPreferences.load(defaults: defaults).warnOnOverlap,
+              !sessionMutedWarning else { return }
+        // One pill at a time. The frames move while the solver works, so the overlap signature
+        // naturally changes for a second or two; re-showing on every change made the pill flicker.
+        guard !WarningToastPresenter.isVisible else { return }
         WarningToastPresenter.show(
             Self.overlapWarning(pairs: pairs, example: example, underDock: underDock),
             symbol: "rectangle.on.rectangle",
-            dockTop: dockTopForWarning()
+            autoArrangeTitle: WijetiL10n.localized(.desktopWarningAutoArrange),
+            dismissTitle: WijetiL10n.localized(.desktopWarningDismiss),
+            muteTitle: WijetiL10n.localized(.desktopWarningMute),
+            onAutoArrange: { [weak self] in self?.autoArrange() },
+            onMute: { [weak self] in self?.muteWarningsForSession() }
         )
     }
+
+    /// Turns the warning off until the app quits, without changing the saved preference.
+    @MainActor
+    private func muteWarningsForSession() {
+        sessionMutedWarning = true
+        NSLog("overlap: warnings muted for this session")
+    }
+
+    /// Session-only mute; a relaunch asks again.
+    private var sessionMutedWarning = false
 
     /// The upper edge of the dock band on the screen showing the warning, in Cocoa points.
     ///
@@ -415,22 +618,20 @@ public final class ScreenCoordinator {
     @MainActor
     private func reportWarningDecision(pairs: Int = 0, underDock: [String] = []) {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let size = CGSize(width: 420, height: 69)
-        let dockTop = dockTopForWarning()
-        let origin = WarningToastPlacement.origin(
-            toastSize: size, screen: screen.frame,
-            visibleFrame: screen.visibleFrame, dockTop: dockTop
+        let size = CGSize(width: 520, height: 44)
+        let origin = WarningToastPlacement.topOrigin(
+            toastSize: size, visibleFrame: screen.visibleFrame
         )
         WarningToastDecision.record(
-            "pairs=\(pairs) underDock=\(underDock.count) "
-            + "dockTop=\(dockTop.map { String(format: "%.0f", $0) } ?? "none") "
-            + "workArea=(\(Int(screen.visibleFrame.minY))) origin=(\(Int(origin.x)),\(Int(origin.y))) "
-            + "size=\(Int(size.width))x\(Int(size.height)) gap=\(Int(origin.y - max(screen.visibleFrame.minY, dockTop ?? -.infinity)))"
+            "pairs=\(pairs) underDock=\(underDock.count) placement=top-center "
+            + "visibleTop=(\(Int(screen.visibleFrame.maxY))) "
+            + "origin=(\(Int(origin.x)),\(Int(origin.y))) "
+            + "size=\(Int(size.width))x\(Int(size.height)) "
+            + "gap=\(Int(screen.visibleFrame.maxY - (origin.y + size.height)))"
         )
     }
 
-    /// The copy for the desktop warning: what may be covered, and that nothing was moved to
-    /// prevent it. Widgets stay where the user put them; this is information only.
+    /// The copy for the desktop warning: what overlaps, and the one action that fixes it.
     static func overlapWarning(pairs: Int, example: String, underDock: [String]) -> String {
         var parts: [String] = []
         if pairs > 0 {
@@ -442,8 +643,7 @@ public final class ScreenCoordinator {
             parts.append("\(count) widget\(count == 1 ? "" : "s") may sit under the dock (\(names))")
         }
         return parts.joined(separator: "; ")
-            + ". Wijeti does not move widgets for you — drag them clear, or turn this warning off "
-            + "in Desktop Widgets."
+            + ". Auto-Arrange moves them clear, or turn this warning off in Desktop Widgets."
     }
 
     /// Every widget's frame in Cocoa screen points, per screen: native placements converted from
@@ -519,7 +719,12 @@ public final class ScreenCoordinator {
                                           y: screen.frame.maxY - rect.minY - rect.height,
                                           width: rect.width, height: rect.height))
                         }
+                        // The solver needs the same page-local rectangles the warning just
+                        // measured. Caching them here is what lets the first automatic pass
+                        // include web widgets instead of only the native cards.
+                        self.webFrameCache["\(index + 1)-\(layer.rawValue)"] = frames
                         self.warnAboutOverlaps()
+                        self.autoSolveIfNeeded()
                     }
                 }
             }
@@ -1034,8 +1239,8 @@ public final class ScreenCoordinator {
     @MainActor
     private func publishWidgets() {
         let layout = WidgetLayoutPublication(
-            // Wijeti no longer moves widgets for the dock, so this says what it does.
-            dockClearance: DockClearance.allowUnderDock.rawValue,
+            // Widgets are placed inside a safe area that reserves KatiKati's published band.
+            dockClearance: DockClearance.keepClear.rawValue,
             overlap: placement.overlap.rawValue
         )
         let screens = NSScreen.screens

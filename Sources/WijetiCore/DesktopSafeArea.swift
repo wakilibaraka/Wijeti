@@ -1,0 +1,99 @@
+import CoreGraphics
+import Foundation
+
+/// The part of a display widgets may use.
+///
+/// The system already removes the menu bar, the notch and the native Dock from
+/// `NSScreen.visibleFrame`. On top of that this subtracts the dock band KatiKati publishes over
+/// the bridge (so Wijeti's cards never sit behind Dock II) and then a breathing margin.
+///
+/// The result is a **placement** rectangle, not a scale factor: cards keep their own size and are
+/// packed into it. The old dock-clearance experiment trimmed the work area and then uniformly
+/// scaled the whole layout, which moved cards out of sight; nothing here scales anything.
+public enum DesktopSafeArea {
+    /// Breathing room kept between a widget and the safe area's edge.
+    public static let margin: CGFloat = 20
+
+    /// A published band may be wrong (a stale file, a dock mid-animation). Cap what it can take
+    /// so one bad value cannot shrink the usable desktop to nothing.
+    public static let maximumDockInset: CGFloat = 160
+
+    /// Builds the safe area for one display.
+    ///
+    /// - Parameters:
+    ///   - visible: `NSScreen.visibleFrame`, in Cocoa screen points.
+    ///   - dockBands: the bands KatiKati published for this or any display; ones that do not
+    ///     intersect `visible` are ignored.
+    public static func area(visible: CGRect, dockBands: [DockBand]) -> CGRect {
+        var minX = visible.minX
+        var minY = visible.minY
+        var maxX = visible.maxX
+        var maxY = visible.maxY
+
+        for band in dockBands where !band.autoHide {
+            let rect = CGRect(band.rect)
+            let overlap = rect.intersection(visible)
+            guard !overlap.isNull, overlap.width > 0, overlap.height > 0 else { continue }
+            switch WidgetPlacementRules.edge(for: band.rect, on: BridgeRect(visible)) {
+            case "bottom":
+                minY += min(overlap.height, maximumDockInset)
+            case "top":
+                maxY -= min(overlap.height, maximumDockInset)
+            case "left":
+                minX += min(overlap.width, maximumDockInset)
+            case "right":
+                maxX -= min(overlap.width, maximumDockInset)
+            default:
+                break
+            }
+        }
+
+        minX += margin
+        minY += margin
+        maxX -= margin
+        maxY -= margin
+
+        return CGRect(
+            x: minX,
+            y: minY,
+            width: max(0, maxX - minX),
+            height: max(0, maxY - minY)
+        )
+    }
+
+    /// The upper-center band the Depth Clock owns while a scene is active, in a canvas with a
+    /// top-left origin.
+    public static func depthClockZone(in area: CGRect) -> CGRect {
+        let width = min(area.width * 0.5, 620)
+        let height = min(area.height * 0.34, 240)
+        return CGRect(x: area.midX - width / 2, y: area.minY, width: width, height: height)
+    }
+
+    /// The bottom-center band the frosted Music Dock owns while a scene is active.
+    public static func musicDockZone(in area: CGRect) -> CGRect {
+        let width = min(area.width * 0.45, 560)
+        let height = min(area.height * 0.22, 150)
+        return CGRect(
+            x: area.midX - width / 2,
+            y: area.maxY - height,
+            width: width,
+            height: height
+        )
+    }
+
+    /// Zones no regular widget may auto-place into. Empty when no Depth scene is active.
+    public static func protectedZones(in area: CGRect, depthActive: Bool) -> [CGRect] {
+        guard depthActive else { return [] }
+        return [depthClockZone(in: area), musicDockZone(in: area)]
+    }
+
+    /// Clamps a rectangle inside `area`, preserving its size unless it is larger than the area.
+    public static func clamp(_ rect: CGRect, to area: CGRect) -> CGRect {
+        var result = rect
+        result.size.width = min(result.width, area.width)
+        result.size.height = min(result.height, area.height)
+        result.origin.x = min(max(result.minX, area.minX), area.maxX - result.width)
+        result.origin.y = min(max(result.minY, area.minY), area.maxY - result.height)
+        return result
+    }
+}

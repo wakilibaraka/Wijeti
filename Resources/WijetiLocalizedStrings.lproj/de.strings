@@ -273,3 +273,13 @@
 "studioLockScreenSidebar" = "Sperrbildschirm";
 "studioSystemSection" = "System";
 "studioKatiKatiBridgeSidebar" = "KatiKati-Brücke";
+
+// Safe area, desktop warning and permission repair
+"desktopWarningAutoArrange" = "Automatisch anordnen";
+"desktopWarningDismiss" = "Schließen";
+"desktopWarningMute" = "Für diese Sitzung stummschalten";
+"permissionsFixStaleTitle" = "Veraltete Berechtigung beheben";
+"permissionsFixStaleDescription" = "Ein lokaler Neubau mit Ad-hoc-Signatur erhält eine neue Code-Identität, sodass macOS eine alte Freigabe weiterhin als aktiv zeigt. Signiere mit einer stabilen lokalen Identität oder setze den veralteten Eintrag zurück und erteile die Freigabe erneut.";
+"permissionsFixStaleOpen" = "Datenschutz & Sicherheit öffnen";
+"permissionsFixStaleReset" = "Veraltete Freigaben zurücksetzen…";
+"permissionsStaleResetDone" = "Zurückgesetzt — erteile die Berechtigung erneut, wenn macOS fragt.";

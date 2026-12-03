@@ -273,3 +273,13 @@
 "studioLockScreenSidebar" = "잠금 화면";
 "studioSystemSection" = "시스템";
 "studioKatiKatiBridgeSidebar" = "KatiKati 브리지";
+
+// Safe area, desktop warning and permission repair
+"desktopWarningAutoArrange" = "자동 정렬";
+"desktopWarningDismiss" = "닫기";
+"desktopWarningMute" = "이 세션에서 숨기기";
+"permissionsFixStaleTitle" = "오래된 권한 수정";
+"permissionsFixStaleDescription" = "애드혹 서명으로 로컬 빌드하면 코드 ID가 새로 생성되어, macOS가 더 이상 적용되지 않는 이전 권한을 켜진 상태로 표시할 수 있습니다. 안정적인 로컬 ID로 서명하거나 오래된 항목을 재설정한 뒤 다시 허용하세요.";
+"permissionsFixStaleOpen" = "개인 정보 보호 및 보안 열기";
+"permissionsFixStaleReset" = "오래된 권한 재설정…";
+"permissionsStaleResetDone" = "재설정했습니다. macOS가 요청하면 권한을 다시 허용하세요.";

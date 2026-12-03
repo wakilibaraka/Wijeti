@@ -124,8 +124,29 @@ PLIST="$APP/Contents/Info.plist"
 # Each architecture follows its own appcast, so an Intel Mac is never offered an arm64 build.
 /usr/libexec/PlistBuddy -c "Set :SUFeedURL $REPO_RAW/updates/appcast-$ARCH.xml" "$PLIST"
 
-# Signing identity: "-" is ad-hoc; pass SIGN_IDENTITY="Developer ID Application: …" to release.
-IDENTITY="${SIGN_IDENTITY:--}"
+# Signing identity.
+#
+# TCC keys a grant to the app's code identity. Ad-hoc signing ("-") produces a new identity on
+# every rebuild, so macOS keeps showing an old "on" switch that no longer applies. Local builds
+# therefore prefer a stable self-signed Keychain identity when one exists; release builds still
+# pass SIGN_IDENTITY="Developer ID Application: …". CI deliberately stays ad-hoc.
+resolve_signing_identity() {
+  for candidate in "${WIJETI_SIGN_IDENTITY:-}" "${SIGN_IDENTITY:-}" \
+                   "Wijeti Local Dev" "KatiKati Local Code Signing"; do
+    [ -n "$candidate" ] || continue
+    if [ "$candidate" = "-" ]; then printf '%s\n' "-"; return; fi
+    if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"$candidate\""; then
+      printf '%s\n' "$candidate"; return
+    fi
+  done
+  printf '%s\n' "-"
+}
+IDENTITY="$(resolve_signing_identity)"
+if [ "$IDENTITY" = "-" ] && [ -z "${CI:-}" ]; then
+  echo "warning: no stable signing identity found; signing ad-hoc." >&2
+  echo "         Permissions will be invalidated on every rebuild. Set WIJETI_SIGN_IDENTITY" >&2
+  echo "         or create a \"Wijeti Local Dev\" self-signed certificate." >&2
+fi
 ENTITLEMENTS="$ROOT/Resources/Wijeti.entitlements"
 echo "==> signing (identity: $IDENTITY)"
 # Nested code is signed one piece at a time, innermost first: --deep skips or mis-signs the

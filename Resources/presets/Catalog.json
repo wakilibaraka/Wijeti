@@ -5,7 +5,8 @@
     "category": "Other",
     "description": "The welcome card — a taste of what widgets look like, ready to edit or delete.",
     "entry": "GettingStarted.jsx",
-    "source": "Wijeti"
+    "source": "Wijeti",
+    "role": "onboarding"
   },
   {
     "id": "liquid-glass-calendar.widget",
@@ -13,7 +14,8 @@
     "category": "Calendar",
     "description": "A translucent glass month calendar with week numbers and today's date.",
     "entry": "index.jsx",
-    "source": "wakilibaraka"
+    "source": "wakilibaraka",
+    "role": "calendar"
   },
   {
     "id": "DigitalClock.widget",
@@ -21,7 +23,8 @@
     "category": "Clock",
     "description": "Large time with ticking seconds and the full date underneath.",
     "entry": "index.jsx",
-    "source": "Wijeti"
+    "source": "Wijeti",
+    "role": "depthClock"
   },
   {
     "id": "WeatherNow.widget",
@@ -29,7 +32,8 @@
     "category": "Weather",
     "description": "Current conditions and a 3-day outlook from Open-Meteo, in your units.",
     "entry": "index.jsx",
-    "source": "Wijeti"
+    "source": "Wijeti",
+    "role": "weather"
   },
   {
     "id": "BatteryAndCpuRam.widget",
@@ -53,7 +57,8 @@
     "category": "Music",
     "description": "The current track from Music or Spotify, with play state.",
     "entry": "index.jsx",
-    "source": "Wijeti"
+    "source": "Wijeti",
+    "role": "nowPlaying"
   },
   {
     "id": "SongLyrics.widget",

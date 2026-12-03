@@ -1,12 +1,12 @@
 import AppKit
 import WijetiCore
 
-/// A short warning that floats over the desktop without taking focus.
+/// A small, interactive pill that floats below the menu bar.
 ///
-/// Settings can force a placement that the app would not choose for you — widgets behind the
-/// dock, or widgets stacking on each other. Saying so only in the pane is easy to miss, so the
-/// forcing change also raises this. The panel never becomes key, joins every Space, and stays
-/// clear of the menu bar and the dock it is warning about.
+/// It is not a passive label any more: the desktop warning carries the two actions that make it
+/// unnecessary to repeat — Auto-Arrange (run the solver) and Mute for the session — plus an
+/// explicit close. It still never activates the app; a non-activating panel takes the click and
+/// leaves the frontmost app alone.
 @MainActor
 public final class WarningToastPresenter {
     public static let shared = WarningToastPresenter()
@@ -14,41 +14,82 @@ public final class WarningToastPresenter {
     private var panel: NSPanel?
     private var dismiss: DispatchWorkItem?
 
+    /// Whether a pill is on screen; the overlap check uses this to avoid re-showing on every
+    /// frame tick while the solver is still moving cards.
+    public static var isVisible: Bool { shared.panel != nil }
+    private var clickMonitor: Any?
+    private var keyMonitor: Any?
+    private var targets: [ToastActionTarget] = []
+
     /// Callable from any context: the presenter itself is main-actor bound.
-    /// - Parameter dockTop: the upper edge of the dock band this warning is about (Cocoa points),
-    ///   so the toast floats clear of the Dock instead of resting on its edge.
     public nonisolated static func show(
         _ message: String,
-        symbol: String = "exclamationmark.triangle.fill",
-        seconds: TimeInterval = 4,
-        dockTop: CGFloat? = nil
+        symbol: String = "rectangle.on.rectangle",
+        seconds: TimeInterval = 6,
+        autoArrangeTitle: String? = nil,
+        dismissTitle: String = "×",
+        muteTitle: String? = nil,
+        onAutoArrange: (@MainActor () -> Void)? = nil,
+        onMute: (@MainActor () -> Void)? = nil
     ) {
         Task { @MainActor in
-            shared.present(message, symbol: symbol, seconds: seconds, dockTop: dockTop)
+            shared.present(
+                message,
+                symbol: symbol,
+                seconds: seconds,
+                autoArrangeTitle: autoArrangeTitle,
+                dismissTitle: dismissTitle,
+                muteTitle: muteTitle,
+                onAutoArrange: onAutoArrange,
+                onMute: onMute
+            )
         }
     }
 
-    private func present(_ message: String, symbol: String, seconds: TimeInterval,
-                         dockTop: CGFloat? = nil) {
-        dismiss?.cancel()
-        panel?.orderOut(nil)
-        panel = nil
+    private func present(
+        _ message: String,
+        symbol: String,
+        seconds: TimeInterval,
+        autoArrangeTitle: String?,
+        dismissTitle: String,
+        muteTitle: String?,
+        onAutoArrange: (@MainActor () -> Void)?,
+        onMute: (@MainActor () -> Void)?
+    ) {
+        closePanel()
 
         let text = NSTextField(wrappingLabelWithString: message)
         text.font = .systemFont(ofSize: 12, weight: .medium)
         text.textColor = .labelColor
-        text.preferredMaxLayoutWidth = 320
+        text.preferredMaxLayoutWidth = 340
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         icon.contentTintColor = .systemOrange
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
 
-        let stack = NSStackView(views: [icon, text])
+        var views: [NSView] = [icon, text]
+
+        if let autoArrangeTitle, let onAutoArrange {
+            let button = makeButton(autoArrangeTitle, emphasized: true, handler: onAutoArrange)
+            views.append(button)
+        }
+        if let muteTitle, let onMute {
+            let button = makeButton(muteTitle, emphasized: false, handler: onMute)
+            views.append(button)
+        }
+        let close = makeButton(dismissTitle, emphasized: false) { [weak self] in
+            MainActor.assumeIsolated { self?.closePanel() }
+        }
+        close.setAccessibilityLabel(dismissTitle)
+        views.append(close)
+
+        let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 16)
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 9, left: 14, bottom: 9, right: 10)
 
         let size = stack.fittingSize
         let frame = NSRect(origin: .zero, size: size)
@@ -62,8 +103,9 @@ public final class WarningToastPresenter {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.level = .popUpMenu
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = false
         panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let backdrop = NSVisualEffectView(frame: frame)
@@ -79,27 +121,85 @@ public final class WarningToastPresenter {
         backdrop.addSubview(stack)
         panel.contentView = backdrop
 
-        var screenMaxY: CGFloat = 0
-        if let screen = NSScreen.main {
-            screenMaxY = screen.frame.maxY
-            panel.setFrameOrigin(WarningToastPlacement.origin(
-                toastSize: size, screen: screen.frame,
-                visibleFrame: screen.visibleFrame, dockTop: dockTop
+        if let screen = NSScreen.main ?? NSScreen.screens.first {
+            panel.setFrameOrigin(WarningToastPlacement.topOrigin(
+                toastSize: size, visibleFrame: screen.visibleFrame
             ))
         }
         panel.orderFrontRegardless()
         self.panel = panel
+
         WarningToastDecision.record(
-            "shown frame=\(Int(panel.frame.minX)),\(Int(panel.frame.minY)) "
-            + "\(Int(panel.frame.width))x\(Int(panel.frame.height)) level=\(panel.level.rawValue) "
-            + "visible=\(panel.isVisible) screen=\(Int(screenMaxY))"
+            "shown top frame=\(Int(panel.frame.minX)),\(Int(panel.frame.minY)) "
+            + "\(Int(panel.frame.width))x\(Int(panel.frame.height)) "
+            + "level=\(panel.level.rawValue) visible=\(panel.isVisible)"
         )
 
         let work = DispatchWorkItem { [weak self] in
-            self?.panel?.orderOut(nil)
-            self?.panel = nil
+            MainActor.assumeIsolated { self?.closePanel() }
         }
         dismiss = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+
+        // Esc and a click outside dismiss it; both are removed when the panel closes.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return event }
+            MainActor.assumeIsolated { self?.closePanel() }
+            return nil
+        }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.panel else { return }
+                if !panel.frame.contains(NSEvent.mouseLocation) { self.closePanel() }
+            }
+            return event
+        }
+    }
+
+    private func makeButton(
+        _ title: String,
+        emphasized: Bool,
+        handler: @escaping @MainActor () -> Void
+    ) -> NSButton {
+        let target = ToastActionTarget()
+        target.handler = handler
+        targets.append(target)
+
+        let button: NSButton
+        if emphasized {
+            button = NSButton(title: title, target: target, action: #selector(ToastActionTarget.fire))
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+        } else {
+            button = NSButton(title: title, target: target, action: #selector(ToastActionTarget.fire))
+            button.bezelStyle = .inline
+            button.isBordered = false
+            button.controlSize = .small
+            button.contentTintColor = .secondaryLabelColor
+        }
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        return button
+    }
+
+    private func closePanel() {
+        dismiss?.cancel()
+        dismiss = nil
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        clickMonitor = nil
+        keyMonitor = nil
+        panel?.orderOut(nil)
+        panel = nil
+        targets.removeAll()
+        WarningToastDecision.record("dismissed")
+    }
+}
+
+/// Retains the closure behind a real target/action, because NSButton does not take a closure.
+private final class ToastActionTarget: NSObject {
+    var handler: (@MainActor () -> Void)?
+
+    @objc func fire() {
+        MainActor.assumeIsolated { handler?() }
     }
 }

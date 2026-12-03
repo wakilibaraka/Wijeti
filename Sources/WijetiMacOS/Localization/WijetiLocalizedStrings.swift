@@ -222,6 +222,16 @@ enum WijetiLocalizedStrings {
         case permissionsLocationSetTo = "Location set to latitude, longitude."
         case permissionsLocationUnavailable = "Location unavailable — allow Location access, or type coordinates."
         case permissionsUnknownCaption = "Check early settings"
+        case permissionsFixStaleTitle = "Fix Stale Permission"
+        case permissionsFixStaleDescription = "A local rebuild signed ad-hoc gets a new code identity, so macOS can keep an old grant switched on that no longer applies. Sign with a stable local identity, or reset the stale entry and grant it again."
+        case permissionsFixStaleOpen = "Open Privacy & Security"
+        case permissionsFixStaleReset = "Reset Stale Grants…"
+        case permissionsStaleResetDone = "Reset done — grant the permission again when macOS asks."
+
+        // MARK: Desktop warning pill
+        case desktopWarningAutoArrange = "Auto-Arrange"
+        case desktopWarningDismiss = "Dismiss"
+        case desktopWarningMute = "Mute for this session"
         case dataSourceOpenMeteo = "Open-Meteo"
         case dataSourceNoKeyNeededCap = "No key needed cap"
         case dataSourceNoKeyNeededCaption = "No key needed caption"

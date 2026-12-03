@@ -273,3 +273,13 @@
 "studioLockScreenSidebar" = "ロック画面";
 "studioSystemSection" = "システム";
 "studioKatiKatiBridgeSidebar" = "KatiKati ブリッジ";
+
+// Safe area, desktop warning and permission repair
+"desktopWarningAutoArrange" = "自動整列";
+"desktopWarningDismiss" = "閉じる";
+"desktopWarningMute" = "このセッションでは表示しない";
+"permissionsFixStaleTitle" = "古い権限を修正";
+"permissionsFixStaleDescription" = "アドホック署名のローカルビルドはコード ID が変わるため、macOS は適用されない古い許可をオンのまま表示することがあります。安定したローカル ID で署名するか、古い項目をリセットして再度許可してください。";
+"permissionsFixStaleOpen" = "プライバシーとセキュリティを開く";
+"permissionsFixStaleReset" = "古い許可をリセット…";
+"permissionsStaleResetDone" = "リセットしました。macOS の確認に応じて再度許可してください。";

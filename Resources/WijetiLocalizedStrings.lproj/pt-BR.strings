@@ -273,3 +273,13 @@
 "studioLockScreenSidebar" = "Tela Bloqueada";
 "studioSystemSection" = "Sistema";
 "studioKatiKatiBridgeSidebar" = "Ponte KatiKati";
+
+// Safe area, desktop warning and permission repair
+"desktopWarningAutoArrange" = "Organizar automaticamente";
+"desktopWarningDismiss" = "Fechar";
+"desktopWarningMute" = "Silenciar nesta sessão";
+"permissionsFixStaleTitle" = "Corrigir permissão obsoleta";
+"permissionsFixStaleDescription" = "Uma compilação local assinada de forma ad-hoc recebe uma nova identidade de código, então o macOS pode manter ativa uma permissão antiga que não se aplica mais. Assine com uma identidade local estável ou redefina o item obsoleto e conceda a permissão novamente.";
+"permissionsFixStaleOpen" = "Abrir Privacidade e Segurança";
+"permissionsFixStaleReset" = "Redefinir permissões obsoletas…";
+"permissionsStaleResetDone" = "Redefinido — conceda a permissão novamente quando o macOS pedir.";

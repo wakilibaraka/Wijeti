@@ -8,9 +8,9 @@ import XCTest
 /// user-visible promise depends on: the choice is persisted, the warning is said exactly once, and
 /// the very next layout pass lays out in the same, whole work area.
 ///
-/// A dock band is published here too, to prove the other half of that promise: it is reported, never
-/// reserved. Reserving it used to shrink the work area, and the layout then scaled cards to fit,
-/// which moved them out of sight.
+/// A dock band is published here too: it is reported for the warning *and* reserved by the safe
+/// area. The earlier attempt failed because reserving it also scaled the whole layout; the solver
+/// now keeps card sizes and packs them into the remaining rectangle.
 ///
 /// Everything runs against a scratch `UserDefaults` suite and a captured toast sink, so no real
 /// preference, widget directory or desktop is touched.
@@ -90,9 +90,10 @@ final class PlacementSettingsActionTests: XCTestCase {
 
     // MARK: - Recomputed layout
 
-    /// The work area the app now uses: the whole visible frame, dock band and all.
+    /// The work area the app now uses: the safe area, which reserves the KatiKati band and a
+    /// 20 pt margin. Cards are packed inside it and never scaled to fit.
     private func workArea() -> CGRect {
-        WidgetWorkArea.area(screen: screen, visible: visible)
+        DesktopSafeArea.area(visible: visible, dockBands: [band])
     }
 
     private func laidOut(_ overlap: WidgetOverlap, in area: CGRect) -> [NativeWidgetPlacement] {
@@ -154,23 +155,25 @@ final class PlacementSettingsActionTests: XCTestCase {
             + "toasts=\(toasts.lines.count) work=\(describe(area)) overlaps=\(overlaps) "
             + "inside=\(inside)/\(cards.count) dockCovered=\(dockCoveredCount(cards, in: area))")
 
-        XCTAssertEqual(area, screen, "the published dock band must not shrink the work area")
+        XCTAssertEqual(area.minY, visible.minY + dockHeight + 20,
+                       "the published band is reserved, plus the 20 pt margin")
+        XCTAssertEqual(area.minX, visible.minX + 20)
         XCTAssertEqual(overlaps, 0, "the default layout does not stack cards")
         XCTAssertEqual(inside, cards.count)
     }
 
-    /// The band is still published and still counted — as a warning, not as a reservation.
-    func testPublishedDockBandIsReportedNotReserved() {
+    /// The band is still counted for the warning, and is now also reserved for placement.
+    func testPublishedDockBandIsReportedAndReserved() {
         let area = workArea()
-        XCTAssertEqual(area, screen)
-
-        let inBand = CGRect(x: 400, y: 10, width: 200, height: 120)
         XCTAssertGreaterThan(
-            WidgetWorkArea.coveredHeight(of: inBand, bands: [band], screen: screen),
+            WidgetWorkArea.coveredHeight(
+                of: CGRect(x: 400, y: 10, width: 200, height: 120),
+                bands: [band], screen: screen
+            ),
             0,
-            "a card in the band is what the ToastWarning quotes"
+            "a card in the band is what the toast quotes"
         )
-        XCTAssertEqual(area.minY, screen.minY, "nothing is pushed up to make room for the dock")
+        XCTAssertGreaterThan(area.minY, visible.minY, "the safe area clears the dock")
     }
 
     // MARK: - Stacking through the real switch
@@ -258,14 +261,14 @@ final class PlacementSettingsActionTests: XCTestCase {
             + "inside=\(inside)/\(cards.count) dockCovered=\(dockCoveredCount(cards, in: area))")
 
         XCTAssertEqual(persisted.overlap, .stack)
-        XCTAssertEqual(area, screen)
+        XCTAssertEqual(area.minY, visible.minY + dockHeight + 20)
         XCTAssertGreaterThan(overlaps, 0)
         XCTAssertEqual(inside, cards.count)
     }
 
     // MARK: - The warning copy
 
-    func testWarningNamesTheDockAndSaysNothingWasMoved() {
+    func testWarningNamesTheDockAndOffersAutoArrange() {
         let copy = ScreenCoordinator.overlapWarning(
             pairs: 0,
             example: "",
@@ -274,6 +277,6 @@ final class PlacementSettingsActionTests: XCTestCase {
         print("wijeti action: warning copy=\"\(copy)\"")
         XCTAssertTrue(copy.contains("may sit under the dock"))
         XCTAssertTrue(copy.contains("2 widgets"))
-        XCTAssertTrue(copy.contains("does not move widgets"), "the copy must not promise a correction")
+        XCTAssertTrue(copy.contains("Auto-Arrange"), "the copy names the action that corrects it")
     }
 }

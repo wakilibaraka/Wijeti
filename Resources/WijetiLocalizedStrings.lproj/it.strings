@@ -273,3 +273,13 @@
 "studioLockScreenSidebar" = "Schermata di blocco";
 "studioSystemSection" = "Sistema";
 "studioKatiKatiBridgeSidebar" = "Bridge KatiKati";
+
+// Safe area, desktop warning and permission repair
+"desktopWarningAutoArrange" = "Disponi automaticamente";
+"desktopWarningDismiss" = "Chiudi";
+"desktopWarningMute" = "Silenzia per questa sessione";
+"permissionsFixStaleTitle" = "Correggi autorizzazione obsoleta";
+"permissionsFixStaleDescription" = "Una build locale firmata ad-hoc ottiene una nuova identità del codice, quindi macOS può mantenere attiva un’autorizzazione precedente che non vale più. Firma con un’identità locale stabile oppure reimposta la voce obsoleta e concedi di nuovo l’autorizzazione.";
+"permissionsFixStaleOpen" = "Apri Privacy e sicurezza";
+"permissionsFixStaleReset" = "Reimposta autorizzazioni obsolete…";
+"permissionsStaleResetDone" = "Reimpostato: concedi di nuovo l’autorizzazione quando macOS lo chiede.";

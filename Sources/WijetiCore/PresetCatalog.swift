@@ -8,6 +8,9 @@ public struct Preset: Identifiable, Codable, Equatable, Sendable {
     public let description: String
     public let entry: String
     public let source: String
+    /// Optional manifest declaration of what the preset is for. `nil` falls back to
+    /// `WidgetRoleResolver`, so older catalogs keep working.
+    public let role: WidgetRole?
 
     public init(
         id: String,
@@ -15,7 +18,8 @@ public struct Preset: Identifiable, Codable, Equatable, Sendable {
         category: String,
         description: String,
         entry: String,
-        source: String
+        source: String,
+        role: WidgetRole? = nil
     ) {
         self.id = id
         self.title = title
@@ -23,6 +27,7 @@ public struct Preset: Identifiable, Codable, Equatable, Sendable {
         self.description = description
         self.entry = entry
         self.source = source
+        self.role = role
     }
 
     /// A folder with no entry file is not a widget; the catalog hides it rather than

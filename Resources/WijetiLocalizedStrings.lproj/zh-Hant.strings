@@ -273,3 +273,13 @@
 "studioLockScreenSidebar" = "鎖定畫面";
 "studioSystemSection" = "系統";
 "studioKatiKatiBridgeSidebar" = "KatiKati 橋接";
+
+// Safe area, desktop warning and permission repair
+"desktopWarningAutoArrange" = "自動排列";
+"desktopWarningDismiss" = "關閉";
+"desktopWarningMute" = "本次工作階段中靜音";
+"permissionsFixStaleTitle" = "修正過期權限";
+"permissionsFixStaleDescription" = "使用臨時簽名的本地建置會取得新的程式碼識別，macOS 可能仍顯示已開啟但實際不再生效的舊授權。請使用穩定的本地識別簽名，或重置過期項目後重新授權。";
+"permissionsFixStaleOpen" = "開啟隱私權與安全性";
+"permissionsFixStaleReset" = "重置過期授權…";
+"permissionsStaleResetDone" = "已重置——macOS 詢問時請重新授權。";

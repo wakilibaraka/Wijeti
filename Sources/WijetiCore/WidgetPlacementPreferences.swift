@@ -6,10 +6,11 @@ import Foundation
 /// These are app preferences, not per-widget settings: the widget server owns
 /// `WidgetSettings.json`, and this is about how the desktop as a whole is laid out.
 ///
-/// There is deliberately no "keep clear of the dock" switch any more. Reserving a dock band
-/// shrank the work area, and the layout then scaled and shifted to fit it, which moved cards
-/// around and pushed some of them out of sight — worse than the overlap it was meant to prevent.
-/// Widgets now keep the whole desktop and Wijeti warns when one lands under the dock.
+/// Widgets are placed inside `DesktopSafeArea`: the visible frame, every edge inset by a 20 pt
+/// margin and by any dock band KatiKati publishes. Cards keep their size and are packed into
+/// that rectangle — they are never uniformly scaled to fit it, which is what made the earlier
+/// dock-clearance attempt move cards out of sight. `WidgetWorkArea` below stays as the untrimmed
+/// query the coverage warning uses, so the warning and the placement measure different things.
 public struct WidgetPlacementPreferences: Equatable, Sendable {
     public var overlap: WidgetOverlap
     /// Widgets are allowed to overlap; this only decides whether Wijeti says so. On by default —
@@ -58,12 +59,12 @@ public extension CGRect {
     }
 }
 
-/// The work area for one display: `NSScreen.visibleFrame`, whole.
+/// The untrimmed work area for one display: `NSScreen.visibleFrame`, whole.
 ///
-/// KatiKati's dock band is *not* subtracted. Trimming it shrank the work area, and the layout
-/// scaled cards into whatever was left; a card that had been placed near the bottom moved north
-/// or shrank until it was barely there. Overlap is what actually matters to the user, so the
-/// desktop stays whole and `coveredHeight` below is the number the warning quotes.
+/// This is kept for the coverage warning, which must measure what a card actually covers rather
+/// than the rectangle placement used. Auto-layout goes through `DesktopSafeArea`, which does
+/// subtract KatiKati's band — per edge and capped — and then packs fixed-size cards into the
+/// result instead of scaling them.
 public enum WidgetWorkArea {
     public static func area(screen: CGRect, visible: CGRect) -> CGRect {
         visible

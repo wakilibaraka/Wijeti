@@ -186,6 +186,29 @@ struct PermissionsView: View {
 
                 Divider()
 
+                // The TCC entry is keyed to a code identity. An ad-hoc rebuild changes that
+                // identity, so macOS keeps an old switch on that no longer applies. Explaining
+                // the cause and offering a reset is the only honest fix; the app cannot silently
+                // re-grant its own permissions.
+                Text(WijetiL10n.localized(.permissionsFixStaleTitle)).font(.headline)
+
+                Text(WijetiL10n.localized(.permissionsFixStaleDescription))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    Button(WijetiL10n.localized(.permissionsFixStaleOpen)) {
+                        openPrivacySettings()
+                    }
+                    Button(WijetiL10n.localized(.permissionsFixStaleReset)) {
+                        confirmResetStalePermissions()
+                    }
+                    .controlSize(.small)
+                }
+
+                Divider()
+
                 Text(WijetiL10n.localized(.permissionsDataSources)).font(.headline)
 
                 Text(WijetiL10n.localized(.permissionsDataSourcesDescription))
@@ -206,6 +229,54 @@ struct PermissionsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { probe.refresh() }
+        .task {
+            // The weather card's "Set your location" is not a TCC prompt: it means Open-Meteo
+            // has no coordinates. Once Location is granted, fill them once so the card clears.
+            guard !sources.hasOpenMeteoLocation else { return }
+            let locationSpec = PermissionCatalog.specs(in: .essentials)
+                .first { $0.id == "location" }
+            guard let locationSpec, probe.status(for: locationSpec) == .granted else { return }
+            if await sources.useCurrentLocation() {
+                sources.lastAction = WijetiL10n.localized(.permissionsLocationSetTo)
+            }
+        }
+    }
+
+    private func openPrivacySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy") else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    private func confirmResetStalePermissions() {
+        let alert = NSAlert()
+        alert.messageText = WijetiL10n.localized(.permissionsFixStaleTitle)
+        alert.informativeText = WijetiL10n.localized(.permissionsFixStaleDescription)
+        alert.addButton(withTitle: WijetiL10n.localized(.permissionsFixStaleReset))
+        alert.addButton(withTitle: WijetiL10n.localized(.genericCancel))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        resetStalePermissions()
+    }
+
+    /// Resets only this app's Accessibility and Screen Recording grants. Location is left
+    /// alone: it is the permission the weather card is waiting on, and resetting it would
+    /// deliberately break the card this build is trying to fix.
+    private func resetStalePermissions() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.wijeti.Wijeti"
+        for service in ["Accessibility", "ScreenCapture"] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            process.arguments = ["reset", service, bundleID]
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {
+                NSLog("permissions: tccutil reset %@ failed: %@", service, error.localizedDescription)
+            }
+        }
+        sources.lastAction = WijetiL10n.localized(.permissionsStaleResetDone)
+        probe.refresh()
     }
 
     private func permissionRow(_ spec: PermissionSpec) -> some View {
