@@ -1265,12 +1265,35 @@ public final class ScreenCoordinator {
                 ))
             }
         }
+        // Semantic ownership, independent of how a widget is drawn: this is the half KatiKati
+        // needs to suppress a duplicate media card on its side.
+        var roles: [String: String] = [:]
+        if let state = lastState {
+            for (id, descriptor) in state.widgets {
+                let settings = state.settings(for: id)
+                guard screens.indices.contains(where: { settings.isVisible(onScreen: $0 + 1) })
+                else { continue }
+                roles[id] = WidgetRoleResolver.role(
+                    widgetID: id, filePath: descriptor.filePath
+                ).rawValue
+            }
+        }
+        let safeAreas = screens.enumerated().map { index, screen in
+            SafeAreaPublication(
+                displayUUID: ScreenIdentity.uuid(for: screen),
+                rect: BridgeRect(workArea(for: screen))
+            )
+        }
         let signature = layout.dockClearance + "|" + layout.overlap + "|"
             + publications.map { "\($0.id)@\($0.frame?.x ?? 0),\($0.frame?.y ?? 0),\($0.frame?.width ?? 0)x\($0.frame?.height ?? 0)" }
                 .joined(separator: ";")
+            + "|roles=" + roles.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }
+                .joined(separator: ",")
+            + "|areas=" + safeAreas.map { "\($0.displayUUID):\($0.rect.x),\($0.rect.y),\($0.rect.width)x\($0.rect.height)" }
+                .joined(separator: ";")
         guard signature != lastPublishedWidgets else { return }
         lastPublishedWidgets = signature
-        bridge.publishWidgets(publications, layout: layout)
+        bridge.publishWidgets(publications, layout: layout, roles: roles, safeAreas: safeAreas)
     }
 
     /// Reconciles the desktop windows with the current screens and layers.

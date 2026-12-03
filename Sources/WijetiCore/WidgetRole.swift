@@ -61,6 +61,13 @@ public enum WidgetRoleResolver {
                 return exact
             }
         }
+        // KatiKati's bundled boxes are system readouts (todo, progress, storage, capture,
+        // keep-awake). They have no native renderer here, so name the role by family.
+        for candidate in [widgetID, filePath].compactMap({ $0 }) {
+            if (candidate as NSString).lastPathComponent.hasPrefix("KatiKati") {
+                return .system
+            }
+        }
         if let kind = NativeWidgetRouting.kind(for: widgetID, filePath: filePath) {
             return role(for: kind)
         }

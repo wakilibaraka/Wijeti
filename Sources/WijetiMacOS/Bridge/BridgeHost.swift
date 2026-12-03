@@ -55,12 +55,19 @@ public final class BridgeHost {
 
     /// Publishes where the native cards actually are, plus the policy that put them there, in one
     /// write that keeps the rest of the file (claims, wallpaper) intact.
-    public func publishWidgets(_ widgets: [WidgetPublication], layout: WidgetLayoutPublication) {
+    public func publishWidgets(
+        _ widgets: [WidgetPublication],
+        layout: WidgetLayoutPublication,
+        roles: [String: String] = [:],
+        safeAreas: [SafeAreaPublication] = []
+    ) {
         var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)
             ?? WijetiBridgeState(peer: Self.ownPeer)
         state.peer = Self.ownPeer
         state.widgets = widgets
         state.widgetLayout = layout
+        state.widgetRoles = roles
+        state.safeAreas = safeAreas
         publish(state)
     }
 

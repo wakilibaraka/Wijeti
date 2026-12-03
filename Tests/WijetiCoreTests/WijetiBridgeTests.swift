@@ -56,6 +56,26 @@ final class WijetiBridgeTests: XCTestCase {
         XCTAssertEqual(file.read(WijetiBridgeState.self), state)
     }
 
+    func testWidgetRolesAndSafeAreasRoundTripAndOlderFilesLoad() throws {
+        var state = WijetiBridgeState(peer: peer(42, BridgeContract.wijetiBundleID))
+        state.widgetRoles = ["NowPlaying.widget": WidgetRole.nowPlaying.rawValue]
+        state.safeAreas = [
+            SafeAreaPublication(
+                displayUUID: "display",
+                rect: BridgeRect(x: 20, y: 94, width: 1400, height: 700)
+            )
+        ]
+        let file = BridgeFile(url: paths.wijetiState)
+        try file.write(state)
+        XCTAssertEqual(file.read(WijetiBridgeState.self), state)
+
+        // A file written before the fields existed must decode to empty, not fail.
+        try Data(#"{"schemaVersion":1}"#.utf8).write(to: file.url)
+        let older = try XCTUnwrap(file.read(WijetiBridgeState.self))
+        XCTAssertTrue(older.widgetRoles.isEmpty)
+        XCTAssertTrue(older.safeAreas.isEmpty)
+    }
+
     // MARK: Single-writer isolation
 
     func testWritesPreserveUnknownKeys() throws {

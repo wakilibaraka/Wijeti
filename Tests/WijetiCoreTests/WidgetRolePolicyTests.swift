@@ -73,6 +73,7 @@ final class WidgetRolePolicyTests: XCTestCase {
         XCTAssertEqual(WidgetRoleResolver.role(widgetID: "DigitalClock.widget"), .depthClock)
         XCTAssertEqual(WidgetRoleResolver.role(widgetID: "WeatherNow.widget"), .weather)
         XCTAssertEqual(WidgetRoleResolver.role(widgetID: "UserThing.jsx"), .other)
+        XCTAssertEqual(WidgetRoleResolver.role(widgetID: "KatiKatiTodo-widget-index-jsx"), .system)
         XCTAssertEqual(WidgetRoleResolver.role(for: .lyrics), .system)
     }
 }
