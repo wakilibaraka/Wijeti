@@ -718,6 +718,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 captures.append(("onboarding-\(appearance.suffix).png", self.onboarding.snapshotWindowImage()))
 
+                // Every library section, including Settings embedded in the library. This is
+                // where the single rail, the pane picker (no nested sidebar) and the card
+                // surface are visible together.
+                let sections: [(name: String, section: WidgetLibraryModel.StudioSection)] = [
+                    ("wallpapers", .wallpapers),
+                    ("lock", .lockScreen),
+                    ("dynamic", .dynamicCreator),
+                    ("widgets", .allWidgets),
+                    ("originals", .katikatiOriginals),
+                    ("installed", .installedWidgets),
+                    ("katikati", .katikatiBridge),
+                    ("settings-embedded", .settings),
+                    ("home", .home),
+                ]
+                for entry in sections {
+                    self.library.model.selectedSection = entry.section
+                    settle(0.7)
+                    captures.append((
+                        "library-\(entry.name)-\(appearance.suffix).png",
+                        self.library.snapshotWindowImage()
+                    ))
+                }
+
+                // Every pane inside the embedded Settings, not just the one the picker opens
+                // on. This is what proves the pane picker never leaves an empty detail column.
+                self.library.model.selectedSection = .settings
+                for tab in PreferencesModel.Tab.allCases {
+                    self.library.model.preferencesModel.selectedTab = tab
+                    settle(0.6)
+                    captures.append((
+                        "library-settings-\(tab.rawValue)-\(appearance.suffix).png",
+                        self.library.snapshotWindowImage()
+                    ))
+                }
+
                 // A half-screen tile: test compact Widget Gallery and Preview panes.
                 self.library.model.selectedSection = .allWidgets
                 self.library.window?.setContentSize(AppMetrics.libraryMinimum)

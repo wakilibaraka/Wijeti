@@ -395,8 +395,9 @@ public final class WidgetLibraryModel: ObservableObject {
     let dynamicStudio: DynamicStudioModel
     /// Lock Screen Studio state shared with the embedded Lock Screen tab & Home hero.
     let lockScreenStudio: LockScreenStudioModel
-    /// Embedded Settings model, permission probe, and data source settings.
-    let preferencesModel: PreferencesModel
+    /// Embedded Settings model, permission probe, and data source settings. Public so
+    /// `--capture-ui` can walk every pane inside the library's Settings section.
+    public let preferencesModel: PreferencesModel
     let permissionProbe: PermissionProbe
     let dataSourceSettings: DataSourceSettings
     /// KatiKati bridge handle used by Home & KatiKati Bridge pane.
