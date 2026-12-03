@@ -9,6 +9,9 @@ public enum ServerEvent: Equatable, Sendable {
 }
 
 public struct ServerEventParser: Sendable {
+    private static let maxPendingBytes = 64 * 1024
+    private static let retainedTailBytes = 4 * 1024
+
     private var pending: String = ""
 
     public init() {}
@@ -20,12 +23,19 @@ public struct ServerEventParser: Sendable {
     public mutating func consume(_ chunk: String) -> [ServerEvent] {
         pending += chunk
         var events: [ServerEvent] = []
-        while let newline = pending.firstIndex(of: "\n") {
-            let line = String(pending[pending.startIndex..<newline])
-            pending = String(pending[pending.index(after: newline)...])
+        var cursor = pending.startIndex
+        while let newline = pending[cursor...].firstIndex(of: "\n") {
+            let line = pending[cursor..<newline]
             if let event = ServerEventParser.event(for: line) {
                 events.append(event)
             }
+            cursor = pending.index(after: newline)
+        }
+        if cursor != pending.startIndex {
+            pending = String(pending[cursor...])
+        }
+        if pending.utf8.count > Self.maxPendingBytes {
+            pending = String(pending.suffix(Self.retainedTailBytes))
         }
         return events
     }
@@ -38,7 +48,7 @@ public struct ServerEventParser: Sendable {
         return [event]
     }
 
-    private static func event(for line: String) -> ServerEvent? {
+    private static func event<S: StringProtocol>(for line: S) -> ServerEvent? {
         if line.contains("server started") { return .started }
         if line.contains("EADDRINUSE") { return .addressInUse }
         return nil

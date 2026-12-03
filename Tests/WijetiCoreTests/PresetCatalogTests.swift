@@ -306,7 +306,7 @@ final class WidgetImporterTests: XCTestCase {
 
         XCTAssertTrue(importer.canImport(source))
         let result = try importer.importWidgets(at: [source])
-        XCTAssertEqual(result.installed, ["Clock-widget"])
+        XCTAssertEqual(result.installed, ["Clock-widget-index-coffee"])
         XCTAssertTrue(
             FileManager.default.fileExists(atPath: widgets.appendingPathComponent("Clock.widget/index.coffee").path)
         )
@@ -317,7 +317,7 @@ final class WidgetImporterTests: XCTestCase {
         try "x".write(to: source, atomically: true, encoding: .utf8)
 
         let result = try importer.importWidgets(at: [source])
-        XCTAssertEqual(result.installed, ["clock-jsx"])
+        XCTAssertEqual(result.installed, ["clock-jsx-clock-jsx"])
         XCTAssertTrue(
             FileManager.default.fileExists(
                 atPath: widgets.appendingPathComponent("clock.jsx/clock.jsx").path
@@ -364,7 +364,16 @@ final class WidgetImporterTests: XCTestCase {
         try "x".write(to: source.appendingPathComponent("index.coffee"), atomically: true, encoding: .utf8)
         _ = try importer.importWidgets(at: [source])
 
-        XCTAssertEqual(importer.removeWidget(named: "Top.widget"), "Top-widget")
+        XCTAssertEqual(importer.removeWidget(named: "Top.widget"), "Top-widget-index-coffee")
         XCTAssertNil(importer.removeWidget(named: "Top.widget"))
+    }
+
+    func testRemoveHandlesLooseEntryFileLikeGettingStarted() throws {
+        let starter = widgets.appendingPathComponent("GettingStarted.jsx")
+        try "export const refreshFrequency = false;".write(to: starter, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(importer.removeWidget(named: "GettingStarted.jsx"), "GettingStarted-jsx")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: starter.path))
+        XCTAssertNil(importer.removeWidget(named: "GettingStarted.jsx"))
     }
 }

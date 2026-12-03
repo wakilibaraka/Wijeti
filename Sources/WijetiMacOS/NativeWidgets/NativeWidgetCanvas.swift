@@ -616,18 +616,7 @@ public final class NativeWidgetCanvasController {
     }
 
     private static func batteryLevel() -> Double? {
-        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef]
-        else { return nil }
-        for source in sources {
-            guard let description = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue(),
-                  let dict = description as? [String: Any],
-                  let current = dict[kIOPSCurrentCapacityKey] as? Int,
-                  let max = dict[kIOPSMaxCapacityKey] as? Int, max > 0
-            else { continue }
-            return Double(current) / Double(max)
-        }
-        return nil
+        BatteryReader.levelFraction()
     }
 
     private static func cpuLoad() -> Double? {
@@ -664,20 +653,5 @@ public struct NativeWidgetPreviewView: View {
         )
         .frame(width: NativeWidgetLayout.size(for: kind).width,
                height: NativeWidgetLayout.size(for: kind).height)
-    }
-}
-
-private extension Color {
-    init(wijetiHex hex: String) {
-        let cleaned = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        var value: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&value)
-        self.init(
-            .sRGB,
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255,
-            opacity: 1
-        )
     }
 }

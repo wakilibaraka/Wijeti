@@ -52,4 +52,15 @@ final class UserWidgetTests: XCTestCase {
         let result = try WidgetImporter(widgetDirectory: root.appendingPathComponent("w")).importWidgets(at: [file])
         XCTAssertEqual(result.installedFolders, ["clock.jsx"])
     }
+
+    func testSetQuarantinesCorruptMetadataFileToBak() throws {
+        let url = root.appendingPathComponent("UserWidgets.json")
+        let corrupt = Data("{not-valid-json".utf8)
+        try corrupt.write(to: url)
+        let store = UserWidgetStore(url: url)
+
+        try store.set(UserWidgetMeta(title: "Clock", category: "Time"), for: "clock.widget")
+        XCTAssertEqual(try Data(contentsOf: url.appendingPathExtension("bak")), corrupt)
+        XCTAssertEqual(store.load()["clock.widget"]?.title, "Clock")
+    }
 }

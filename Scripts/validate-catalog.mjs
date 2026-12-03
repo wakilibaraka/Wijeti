@@ -10,6 +10,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { CATEGORY_ORDER } from './lib/categorize.mjs';
 
 const SCRIPT_DIR = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(SCRIPT_DIR, '..');
@@ -24,11 +25,6 @@ const readJSON = async (p) => {
 };
 const httpsUrl = value => typeof value === 'string' && /^https:\/\//.test(value);
 
-const CATEGORY_ORDER = [
-  'Clock & Calendar', 'System & Telemetry', 'Weather', 'Now Playing & Media',
-  'Network & IP', 'Productivity & Tasks', 'Finance & Crypto', 'Developer & Git',
-  'Minimal & Quotes', 'Other',
-];
 const REQUIRED = ['id', 'name', 'author', 'category', 'entry', 'license', 'commandRisk'];
 
 async function main() {
@@ -78,7 +74,7 @@ async function main() {
     if (!CATEGORY_ORDER.includes(w.category)) errors.push(`${where}: unknown category ${JSON.stringify(w.category)}`);
     else categoryCounts[w.category] += 1;
 
-    if (w.command && !['shell', 'template', 'function', 'expression', 'none'].includes(w.commandKind)) {
+    if (w.command && !['shell', 'template', 'function', 'expression'].includes(w.commandKind)) {
       errors.push(`${where}: command has kind ${JSON.stringify(w.commandKind)}`);
     }
     if (w.command && !['none', 'read-only', 'network', 'destructive', 'unclassified'].includes(w.commandRisk)) {

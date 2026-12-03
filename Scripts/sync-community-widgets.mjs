@@ -55,11 +55,10 @@ const NETWORK = /\b(curl|wget|ping|nc|netcat|ssh|scp|rsync|ftp|https?:\/\/|api\.
 const READ_ONLY_COMMANDS = new Set([
   'date', 'cal', 'echo', 'printf', 'uptime', 'whoami', 'hostname', 'uname', 'sw_vers',
   'df', 'du', 'ps', 'top', 'vm_stat', 'sysctl', 'ioreg', 'pmset', 'system_profiler',
-  'ifconfig', 'netstat', 'route', 'scutil', 'networksetup', 'defaults',
+  'ifconfig', 'netstat', 'route', 'scutil', 'networksetup',
   'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'awk', 'sed', 'tr', 'cut', 'sort', 'uniq',
-  'find', 'stat', 'mdls', 'mdfind', 'plutil', 'jq', 'python', 'python3', 'node', 'perl',
-  'ruby', 'php', 'swift', 'git', 'brew', 'lsappinfo', 'lsof', 'diskutil', 'nvram',
-  'battery', 'acpi', 'say', 'open', 'which', 'type', 'env', 'id',
+  'find', 'stat', 'mdls', 'mdfind', 'plutil', 'jq', 'lsappinfo', 'lsof', 'diskutil', 'nvram',
+  'battery', 'acpi', 'say', 'which', 'type', 'env', 'id',
 ]);
 
 /* ── helpers ────────────────────────────────────────────────────────── */
@@ -529,18 +528,33 @@ function riskOf(command) {
   if (!command) return 'none';
   if (DESTRUCTIVE.test(command)) return 'destructive';
   if (NETWORK.test(command)) return 'network';
-  const tokens = command
-    .replace(/[|;&()<>]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(t => t.replace(/^["']|["']$/g, ''));
-  if (!tokens.length) return 'none';
-  const head = tokens[0];
-  if (READ_ONLY_COMMANDS.has(head)) {
-    const suspicious = tokens.some(t => /^(sudo|rm|mv|chmod|launchctl)$/.test(t));
-    if (!suspicious) return 'read-only';
+  const cleaned = String(command)
+    .replace(/(?:^|\s)[12]?>\s*\/dev\/null\b/g, ' ')
+    .replace(/(?:^|\s)2>&1\b/g, ' ');
+  if (/[>]|\$\(|`/.test(cleaned)) return 'unclassified';
+  const segments = cleaned.split(/\s*(?:\|\||&&|\||;|\n)\s*/).filter(Boolean);
+  if (!segments.length) return 'none';
+  for (const segment of segments) {
+    const tokens = segment
+      .replace(/[<()]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(t => t.replace(/^["']|["']$/g, ''));
+    const nonEnvTokens = [];
+    let skippingEnv = true;
+    for (const token of tokens) {
+      if (skippingEnv && /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) continue;
+      skippingEnv = false;
+      nonEnvTokens.push(token);
+    }
+    if (!nonEnvTokens.length) return 'unclassified';
+    const head = path.posix.basename(nonEnvTokens[0]);
+    if (!READ_ONLY_COMMANDS.has(head)) return 'unclassified';
+    if (nonEnvTokens.some(t => /^(sudo|rm|mv|chmod|launchctl|osascript|dd)$/.test(t))) {
+      return 'unclassified';
+    }
   }
-  return 'unclassified';
+  return 'read-only';
 }
 
 function licenseOf(text) {
@@ -1014,10 +1028,7 @@ async function sync() {
     if (!meta.name) meta.name = titleCase(path.basename(entry.officialPath || entry.path));
     if (!meta.author) meta.author = entry.user || 'Unknown author';
 
-    let id = slugId(entry.feed?.id || entry.path);
-    let suffix = 2;
-    while (usedIds.has(id)) id = `${slugId(entry.feed?.id || entry.path)}-${suffix++}`;
-    usedIds.add(id);
+    const baseId = slugId(entry.feed?.id || entry.path);
 
     let modifiedAt = Number(feed.modifiedAt) || null;
     if (entry.kind === 'submodule' && entry.officialPath) {
@@ -1031,7 +1042,13 @@ async function sync() {
       .filter(Boolean)
       .map(x => String(x).toLowerCase());
     prepared[index] = {
-      id,
+      _baseId: baseId,
+      _pendingAudit: !meta.command ? {
+        verdict: meta.audit?.verdict || 'unreadable-source',
+        files: meta.audit?.files || 0,
+        evidence: meta.audit?.evidence || [],
+      } : null,
+      id: baseId,
       name: meta.name,
       author: meta.author,
       description: meta.description,
@@ -1063,15 +1080,22 @@ async function sync() {
       user: entry.user,
       repo: entry.repo,
     };
-
-    if (!meta.command) {
-      auditById.set(id, {
-        verdict: meta.audit?.verdict || 'unreadable-source',
-        files: meta.audit?.files || 0,
-        evidence: meta.audit?.evidence || [],
-      });
-    }
   });
+
+  for (let i = 0; i < prepared.length; i++) {
+    const item = prepared[i];
+    if (!item) continue;
+    const base = item._baseId;
+    const pendingAudit = item._pendingAudit;
+    delete item._baseId;
+    delete item._pendingAudit;
+    let id = base;
+    let suffix = 2;
+    while (usedIds.has(id)) id = `${base}-${suffix++}`;
+    usedIds.add(id);
+    item.id = id;
+    if (pendingAudit) auditById.set(id, pendingAudit);
+  }
 
   const widgets = prepared.filter(Boolean);
   widgets.push(...await loadHostedWidgets(failures));
@@ -1099,7 +1123,10 @@ async function sync() {
           w.refresh = w.refresh || parsed.refresh;
           w.anchor = w.anchor || parsed.anchor;
           if (w.anchor) w.anchorLabel = anchorLabel(w.anchor);
-          if (w.command) w.commandRisk = riskOf(w.command);
+          if (w.command) {
+            w.commandKind = parsed.commandKind || w.commandKind || 'shell';
+            w.commandRisk = riskOf(w.command);
+          }
           w.category = classify(w.name, w.description, w.command);
         }
       }
@@ -1116,6 +1143,14 @@ async function sync() {
   // Thumbnails: feed screenshot first, then raw probes on the upstream repo.
   const thumbStats = {};
   await pool(widgets, THUMB_CONCURRENCY, async w => {
+    if (w.hosted && w.screenshot) {
+      try {
+        if ((await fs.stat(path.join(ROOT, w.screenshot))).size > 0) {
+          thumbStats.cached = (thumbStats.cached || 0) + 1;
+          return;
+        }
+      } catch { /* fall through to fetch if local thumb is missing */ }
+    }
     const attempts = [];
     if (w.screenshotSource) attempts.push(w.screenshotSource);
     if (w.user && w.repo) {

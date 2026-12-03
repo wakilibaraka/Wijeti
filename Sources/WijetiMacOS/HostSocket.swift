@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// The host's own connection to the widget server's message bus.
 ///
@@ -15,15 +16,32 @@ public final class HostSocket {
     private var task: URLSessionWebSocketTask?
     private var session: URLSession?
     private var url: URL?
+    private var authToken: String?
     private var reconnectAttempts = 0
     private var generation = 0
 
     public init() {}
 
-    public func open(url: URL) {
+    deinit {
+        task?.cancel(with: .goingAway, reason: nil)
+        session?.invalidateAndCancel()
+    }
+
+    static func generateAuthToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status == errSecSuccess {
+            return bytes.map { String(format: "%02x", $0) }.joined()
+        }
+        return UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    }
+
+    public func open(url: URL, authToken: String? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
         teardown()
         self.url = url
+        self.authToken = authToken
         reconnectAttempts = 0
         connect()
     }
@@ -32,6 +50,7 @@ public final class HostSocket {
         dispatchPrecondition(condition: .onQueue(.main))
         teardown()
         url = nil
+        authToken = nil
     }
 
     private func teardown() {
@@ -45,6 +64,7 @@ public final class HostSocket {
     public func send(_ message: [String: Any]) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard let task,
+              JSONSerialization.isValidJSONObject(message),
               let data = try? JSONSerialization.data(withJSONObject: message),
               let text = String(data: data, encoding: .utf8)
         else { return }
@@ -62,6 +82,9 @@ public final class HostSocket {
         guard let url else { return }
         var request = URLRequest(url: url)
         request.setValue("Übersicht", forHTTPHeaderField: "Origin")
+        if let authToken, !authToken.isEmpty {
+            request.setValue(authToken, forHTTPHeaderField: "X-Wijeti-Token")
+        }
 
         let session = URLSession(configuration: .default)
         let task = session.webSocketTask(with: request)

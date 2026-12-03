@@ -23,7 +23,7 @@ public enum VideoCachePolicy {
     /// An entry larger than the quota is left alone: deleting the cache cannot make room for
     /// something that does not fit anyway.
     public static func evictions(entries: [VideoCacheEntry], quota: Int64, incoming: Int64 = 0) -> [VideoCacheEntry] {
-        guard quota > 0, !entries.isEmpty else { return [] }
+        guard quota > 0, incoming <= quota, !entries.isEmpty else { return [] }
         var total = entries.reduce(Int64(0)) { $0 + $1.bytes }
         guard total + incoming > quota else { return [] }
         var removed: [VideoCacheEntry] = []
@@ -47,16 +47,27 @@ public struct URLSessionVideoDownloader: VideoCacheDownloading {
 
     public func download(from url: URL, to destination: URL,
                          progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
+            throw VideoCacheError.unsupportedURL
+        }
         let (temporary, response) = try await URLSession.shared.download(from: url)
+        var moved = false
+        defer {
+            if !moved {
+                try? FileManager.default.removeItem(at: temporary)
+            }
+        }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw VideoCacheError.httpStatus(http.statusCode)
         }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: destination.path) {
-            try FileManager.default.removeItem(at: destination)
+            _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
+        } else {
+            try FileManager.default.moveItem(at: temporary, to: destination)
         }
-        try FileManager.default.moveItem(at: temporary, to: destination)
+        moved = true
         progress(1)
     }
 }
@@ -64,11 +75,13 @@ public struct URLSessionVideoDownloader: VideoCacheDownloading {
 public enum VideoCacheError: LocalizedError {
     case httpStatus(Int)
     case unreadableFile
+    case unsupportedURL
 
     public var errorDescription: String? {
         switch self {
         case .httpStatus(let code): return "The download failed with HTTP \(code)."
         case .unreadableFile: return "The downloaded file could not be read."
+        case .unsupportedURL: return "Only HTTP and HTTPS video URLs can be downloaded."
         }
     }
 }
@@ -80,7 +93,11 @@ public enum VideoCacheError: LocalizedError {
 public final class VideoCacheManager {
     public let directory: URL
     /// The quota applied to the next eviction. Changing it evicts immediately.
-    public private(set) var quotaBytes: Int64
+    private var _quotaBytes: Int64
+    public var quotaBytes: Int64 {
+        lock.lock(); defer { lock.unlock() }
+        return _quotaBytes
+    }
     private let downloader: VideoCacheDownloading
     private let fileManager: FileManager
     private let lock = NSRecursiveLock()
@@ -91,7 +108,7 @@ public final class VideoCacheManager {
                 downloader: VideoCacheDownloading = URLSessionVideoDownloader(),
                 fileManager: FileManager = .default) {
         self.directory = directory
-        self.quotaBytes = quotaBytes
+        self._quotaBytes = max(quotaBytes, 0)
         self.downloader = downloader
         self.fileManager = fileManager
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -151,6 +168,7 @@ public final class VideoCacheManager {
         evictIfNeeded(incoming: 0)
         try await downloader.download(from: url, to: destination, progress: progress)
         touch(url)
+        evictIfNeeded(incoming: 0)
         return destination
     }
 
@@ -158,7 +176,7 @@ public final class VideoCacheManager {
     @discardableResult
     public func evictIfNeeded(incoming: Int64 = 0) -> [VideoCacheEntry] {
         lock.lock(); defer { lock.unlock() }
-        let doomed = VideoCachePolicy.evictions(entries: entries(), quota: quotaBytes, incoming: incoming)
+        let doomed = VideoCachePolicy.evictions(entries: entries(), quota: _quotaBytes, incoming: incoming)
         for entry in doomed {
             try? fileManager.removeItem(at: directory.appendingPathComponent(entry.fileName))
         }
@@ -167,7 +185,8 @@ public final class VideoCacheManager {
 
     @discardableResult
     public func setQuota(_ bytes: Int64) -> [VideoCacheEntry] {
-        quotaBytes = max(bytes, 0)
+        lock.lock(); defer { lock.unlock() }
+        _quotaBytes = max(bytes, 0)
         return evictIfNeeded()
     }
 

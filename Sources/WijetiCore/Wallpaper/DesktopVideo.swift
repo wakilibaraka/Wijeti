@@ -104,16 +104,19 @@ public struct DesktopVideoSettings: Codable, Equatable, Sendable {
         videosFolder = try container.decodeIfPresent(String.self, forKey: .videosFolder)
         cataloguePath = try container.decodeIfPresent(String.self, forKey: .cataloguePath)
         playlist = try container.decodeIfPresent([WallpaperVideo].self, forKey: .playlist) ?? []
-        arrangement = try container.decodeIfPresent(DisplayArrangement.self, forKey: .arrangement) ?? fallback.arrangement
+        arrangement = (try container.decodeIfPresent(String.self, forKey: .arrangement))
+            .flatMap(DisplayArrangement.init(rawValue:)) ?? fallback.arrangement
         playbackRate = try container.decodeIfPresent(Double.self, forKey: .playbackRate) ?? fallback.playbackRate
         rotation = try container.decodeIfPresent(Int.self, forKey: .rotation) ?? 0
-        transition = try container.decodeIfPresent(Transition.self, forKey: .transition) ?? fallback.transition
+        transition = (try container.decodeIfPresent(String.self, forKey: .transition))
+            .flatMap(Transition.init(rawValue:)) ?? fallback.transition
         transitionDuration = try container.decodeIfPresent(Double.self, forKey: .transitionDuration) ?? fallback.transitionDuration
         autoAdvance = try container.decodeIfPresent(Bool.self, forKey: .autoAdvance) ?? false
         autoAdvanceInterval = try container.decodeIfPresent(Double.self, forKey: .autoAdvanceInterval) ?? fallback.autoAdvanceInterval
         advanceWhilePaused = try container.decodeIfPresent(Bool.self, forKey: .advanceWhilePaused) ?? true
         guards = try container.decodeIfPresent(PlaybackGuards.self, forKey: .guards) ?? PlaybackGuards()
-        playbackSource = try container.decodeIfPresent(PlaybackSource.self, forKey: .playbackSource) ?? .stream
+        playbackSource = (try container.decodeIfPresent(String.self, forKey: .playbackSource))
+            .flatMap(PlaybackSource.init(rawValue:)) ?? .stream
         cacheQuotaBytes = try container.decodeIfPresent(Int64.self, forKey: .cacheQuotaBytes)
             ?? VideoCacheManager.defaultQuotaBytes
         feeds = try container.decodeIfPresent([LiveFeed].self, forKey: .feeds) ?? []
@@ -218,8 +221,9 @@ public enum DisplayTopology {
         arrangement: DisplayArrangement
     ) -> DisplaySlice? {
         let canvas = canvas(for: displays)
-        guard !canvas.isNull, canvas.width > 0, canvas.height > 0 else { return nil }
-        let index = displays.firstIndex(of: display) ?? 0
+        guard !canvas.isNull, canvas.width > 0, canvas.height > 0,
+              let index = displays.firstIndex(of: display)
+        else { return nil }
         switch arrangement {
         case .independent, .cloned, .mirrored:
             // Each display fills its own window with one complete picture; the shared desktop

@@ -8,7 +8,10 @@ import WijetiCore
 @MainActor
 final class VideoWallpaperSurface {
     let displayID: String
-    private let screen: NSScreen
+    private let fallbackScreen: NSScreen
+    private var currentScreen: NSScreen {
+        NSScreen.screens.first { ScreenIdentity.uuid(for: $0) == displayID } ?? fallbackScreen
+    }
     private let window: NSWindow
     private let container: NSView
     private var slots: [Slot] = []
@@ -40,7 +43,7 @@ final class VideoWallpaperSurface {
     }
 
     init(screen: NSScreen, displayID: String) {
-        self.screen = screen
+        self.fallbackScreen = screen
         self.displayID = displayID
         window = NSWindow(
             contentRect: screen.frame,
@@ -72,7 +75,7 @@ final class VideoWallpaperSurface {
     }
 
     func show() {
-        window.setFrame(screen.frame, display: true)
+        window.setFrame(currentScreen.frame, display: true)
         window.orderFrontRegardless()
         // Livecheck greps this: the surface must be a real window at the desktop level.
         NSLog("video wallpaper: desktop window %d level %d frame %@ display %@",
@@ -91,9 +94,11 @@ final class VideoWallpaperSurface {
         transitionDuration: TimeInterval,
         paused: Bool
     ) {
+        guard !slots.isEmpty else { return }
         self.rate = rate
         layout(slice: slice)
-        guard currentVideo?.id != video.id || isPaused else {
+        if currentVideo?.id == video.id {
+            setPaused(paused)
             applyRate()
             return
         }
@@ -122,8 +127,14 @@ final class VideoWallpaperSurface {
                 outgoing.view.animator().alphaValue = 0
             } completionHandler: { [weak self] in
                 // The outgoing slot is torn down once it is invisible, so a stream does not
-                // keep downloading behind the picture the user is watching.
-                Task { @MainActor in self?.retire(outgoing) }
+                // keep downloading behind the picture the user is watching. Skip retirement
+                // if a rapid transition made `outgoing` the active slot again.
+                Task { @MainActor in
+                    guard let self,
+                          self.slots.indices.contains(self.activeSlot),
+                          outgoing !== self.slots[self.activeSlot] else { return }
+                    self.retire(outgoing)
+                }
             }
         } else {
             outgoing.view.alphaValue = 0
@@ -147,6 +158,7 @@ final class VideoWallpaperSurface {
     func setPaused(_ paused: Bool) {
         guard isPaused != paused else { return }
         isPaused = paused
+        guard slots.indices.contains(activeSlot) else { return }
         for slot in slots {
             if paused {
                 slot.player.pause()
@@ -158,7 +170,7 @@ final class VideoWallpaperSurface {
 
     func setRate(_ rate: Double) {
         self.rate = rate
-        guard !isPaused else { return }
+        guard !isPaused, slots.indices.contains(activeSlot) else { return }
         slots[activeSlot].player.rate = Float(rate)
     }
 
@@ -193,9 +205,12 @@ final class VideoWallpaperSurface {
         for slot in slots {
             slot.view.frame = frame
             slot.layer.frame = CGRect(origin: .zero, size: frame.size)
-            slot.view.layer?.transform = slice.isFlipped
-                ? CATransform3DMakeScale(-1, 1, 1)
-                : CATransform3DIdentity
+            if slice.isFlipped {
+                let translate = CATransform3DMakeTranslation(frame.width, 0, 0)
+                slot.view.layer?.transform = CATransform3DScale(translate, -1, 1, 1)
+            } else {
+                slot.view.layer?.transform = CATransform3DIdentity
+            }
         }
     }
 
@@ -214,7 +229,7 @@ final class VideoWallpaperSurface {
     }
 
     private func applyRate() {
-        guard !isPaused else { return }
+        guard !isPaused, slots.indices.contains(activeSlot) else { return }
         slots[activeSlot].player.rate = Float(rate)
     }
 

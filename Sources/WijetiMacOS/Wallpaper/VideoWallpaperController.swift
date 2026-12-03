@@ -23,6 +23,7 @@ final class VideoWallpaperController {
     private var advanceTimer: Timer?
     private var guardTimer: Timer?
     private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
     /// The popover's "play anyway" override; lasts until the app quits.
     private var overrideActive = false
     static let overrideKey = "wallpaper.video.override"
@@ -39,7 +40,7 @@ final class VideoWallpaperController {
     /// Called whenever the visible state changes, so the pane can redraw its status line.
     var onStateChange: (() -> Void)?
     /// The same change, broadcast so a pane that is not the controller's owner can follow it.
-    static let didChangeNotification = Notification.Name("com.wijeti.videoWallpaperDidChange")
+    nonisolated static let didChangeNotification = Notification.Name("com.wijeti.videoWallpaperDidChange")
 
     private func notifyChange() {
         onStateChange?()
@@ -72,6 +73,9 @@ final class VideoWallpaperController {
         guardTimer = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspaceObservers.forEach { workspace.removeObserver($0) }
+        workspaceObservers.removeAll()
         NSLog("video wallpaper: stopping %d surface(s)", surfaces.count)
         surfaces.values.forEach { $0.teardown() }
         surfaces.removeAll()
@@ -308,25 +312,30 @@ final class VideoWallpaperController {
             cameraInUse: CameraActivity.isCameraInUse,
             coverage: sampleCoverage()
         )
-        lastReasons = PlaybackGuard.reasons(guards: settings.guards, conditions: conditions)
+        let newReasons = PlaybackGuard.reasons(guards: settings.guards, conditions: conditions)
         let shouldPlay = PlaybackGuard.shouldPlay(
             guards: settings.guards,
             conditions: conditions,
             manuallyPaused: isPaused,
             overrideActive: overrideActive
         )
-        playbackPaused = !shouldPlay
-        for surface in surfaces.values { surface.setPaused(!shouldPlay) }
-        if lastLoggedPaused != !shouldPlay {
-            lastLoggedPaused = !shouldPlay
+        let newPlaybackPaused = !shouldPlay
+        let changed = newReasons != lastReasons || newPlaybackPaused != playbackPaused
+        lastReasons = newReasons
+        playbackPaused = newPlaybackPaused
+        for surface in surfaces.values { surface.setPaused(newPlaybackPaused) }
+        if lastLoggedPaused != newPlaybackPaused {
+            lastLoggedPaused = newPlaybackPaused
             if shouldPlay {
                 NSLog("video wallpaper: playing")
             } else {
-                let reasons = lastReasons.map(\.title).joined(separator: ", ")
+                let reasons = newReasons.map(\.title).joined(separator: ", ")
                 NSLog("video wallpaper: paused (%@)", reasons.isEmpty ? "manual" : reasons)
             }
         }
-        notifyChange()
+        if changed {
+            notifyChange()
+        }
     }
 
     /// Samples how much of the busiest display sits under normal windows.
@@ -361,24 +370,13 @@ final class VideoWallpaperController {
     }
 
     static func onBatteryPower() -> Bool {
-        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef]
-        else { return false }
-        for source in sources {
-            guard let description = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue()
-                as? [String: Any]
-            else { continue }
-            if description[kIOPSPowerSourceStateKey] as? String == kIOPSBatteryPowerValue as String {
-                return true
-            }
-        }
-        return false
+        BatteryReader.isOnBatteryPower()
     }
 
     // MARK: - Observers
 
     private func installObservers() {
-        guard observers.isEmpty else { return }
+        guard observers.isEmpty, workspaceObservers.isEmpty else { return }
         let center = NotificationCenter.default
         let workspace = NSWorkspace.shared.notificationCenter
         let reevaluate: @Sendable (Notification) -> Void = { [weak self] _ in
@@ -388,10 +386,12 @@ final class VideoWallpaperController {
                 self.notifyChange()
             }
         }
-        observers = [
+        workspaceObservers = [
             workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main, using: reevaluate),
             workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: reevaluate),
             workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main, using: reevaluate),
+        ]
+        observers = [
             center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main, using: reevaluate),
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.evaluateGuards() }

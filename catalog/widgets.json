@@ -7,7 +7,7 @@
     ],
     "repo": "https://github.com/felixhageloh/uebersicht-widgets",
     "commit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b",
-    "generatedAt": "2026-12-02T00:59:03.792Z",
+    "generatedAt": "2026-12-03T13:02:27.569Z",
     "totalCount": 555,
     "feedCount": 322,
     "officialSubmoduleCount": 197,
@@ -486,7 +486,7 @@
       "commandKind": "shell",
       "commandSource": "AirPods.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 2,
         "left": 9,
@@ -665,7 +665,7 @@
       "commandKind": "template",
       "commandSource": "index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 30,
         "left": 60,
@@ -1047,7 +1047,7 @@
       "commandKind": "shell",
       "commandSource": "battery.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "left": 10
@@ -1082,7 +1082,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 25
       },
@@ -1116,7 +1116,7 @@
       "commandKind": "shell",
       "commandSource": "battery_pro.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": -14,
         "left": 0,
@@ -1152,7 +1152,7 @@
       "commandKind": "shell",
       "commandSource": "BatteryCharge.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "left": 20,
         "bottom": 80
@@ -1187,7 +1187,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 330,
         "left": 600
@@ -1775,7 +1775,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 10,
         "right": 10
@@ -2550,7 +2550,7 @@
       "commandKind": "shell",
       "commandSource": "circular-liquid-battery.widget/circulat-battery.js",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 300,
         "left": 200
@@ -2730,7 +2730,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 30,
         "left": 0,
@@ -2801,7 +2801,7 @@
       "commandKind": "shell",
       "commandSource": "codex-usage.widget/index.jsx",
       "commandExpression": null,
-      "commandRisk": "unclassified",
+      "commandRisk": "read-only",
       "anchor": {
         "top": 7,
         "left": 20,
@@ -2939,7 +2939,7 @@
       "commandKind": "shell",
       "commandSource": "ghostkwebb-cool-clock/ghostkwebb-cool-clock.jsx",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "left": 50,
@@ -3320,7 +3320,7 @@
       "commandKind": "shell",
       "commandSource": "cpu-usage-bar.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 110,
         "left": 10
@@ -3422,7 +3422,7 @@
       "commandKind": "template",
       "commandSource": "craigslist.widget/craigslist.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "left": 20,
@@ -3596,7 +3596,7 @@
       "commandKind": "shell",
       "commandSource": "put_into_widgets_folder/crystal-top-cpu.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 478,
         "left": 10,
@@ -3632,7 +3632,7 @@
       "commandKind": "shell",
       "commandSource": "crystal-widgets-v2.widget/crystal-theme.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": null,
       "anchorLabel": "Centered",
       "license": "No license specified",
@@ -3805,7 +3805,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "left": 25,
@@ -3913,7 +3913,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 5,
         "left": 8
@@ -4091,7 +4091,7 @@
       "commandKind": "shell",
       "commandSource": "Daily-Random-Kanji.widget/main.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 0,
         "right": 1,
@@ -4328,7 +4328,7 @@
       "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/desktop-to-do",
       "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/desktop-to-do/index.jsx",
       "screenshot": "media/thumbs/katikati-desktop-to-do.jpg",
-      "screenshotSource": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/master/screenshot.png",
+      "screenshotSource": null,
       "category": "Productivity & Tasks",
       "entry": "index.jsx",
       "entryType": "jsx",
@@ -4506,7 +4506,7 @@
       "commandKind": "template",
       "commandSource": "disk-usage.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 16,
         "left": 1,
@@ -4577,7 +4577,7 @@
       "commandKind": "template",
       "commandSource": "diskMeter.widget/diskMeter.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 86,
         "left": 92
@@ -4612,7 +4612,7 @@
       "commandKind": "template",
       "commandSource": "diskusage.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "bottom": 5
@@ -5067,7 +5067,7 @@
       "commandKind": "shell",
       "commandSource": "every-color.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 0,
         "left": 0
@@ -7563,7 +7563,7 @@
       "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/keep-awake",
       "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/keep-awake/index.jsx",
       "screenshot": "media/thumbs/katikati-keep-awake.jpg",
-      "screenshotSource": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/master/screenshot.png",
+      "screenshotSource": null,
       "category": "System & Telemetry",
       "entry": "index.jsx",
       "entryType": "jsx",
@@ -7606,7 +7606,7 @@
       "commandKind": "shell",
       "commandSource": "kelvin.widget/index.jsx",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 0,
         "left": 0,
@@ -8493,7 +8493,7 @@
       "commandKind": "shell",
       "commandSource": "mac-power-monitor.widget/index.jsx",
       "commandExpression": null,
-      "commandRisk": "unclassified",
+      "commandRisk": "read-only",
       "anchor": {
         "top": 0,
         "left": 25,
@@ -8600,7 +8600,7 @@
       "commandKind": "template",
       "commandSource": "macports.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 16,
         "left": 380,
@@ -8874,7 +8874,7 @@
       "commandKind": "shell",
       "commandSource": "Cheatsheet/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 5,
         "left": 5,
@@ -9607,7 +9607,7 @@
       "commandKind": "shell",
       "commandSource": "monitor.widget/index.jsx",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "left": 0,
@@ -9859,7 +9859,7 @@
       "commandKind": "template",
       "commandSource": "prayer.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 120,
         "left": 20
@@ -9929,7 +9929,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 30,
         "left": -170,
@@ -10181,7 +10181,7 @@
       "commandKind": "shell",
       "commandSource": "network-throughput.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 0,
         "left": 0,
@@ -10998,7 +10998,7 @@
       "commandKind": "shell",
       "commandSource": "os_version_pro.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": -14,
         "left": 0,
@@ -11240,7 +11240,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": null,
       "anchorLabel": "Centered",
       "license": "MIT",
@@ -11575,7 +11575,7 @@
       "commandKind": "shell",
       "commandSource": "Pogono-Clock.widget/widget.jsx",
       "commandExpression": null,
-      "commandRisk": "unclassified",
+      "commandRisk": "read-only",
       "anchor": null,
       "anchorLabel": "Centered",
       "license": "No license specified",
@@ -12019,7 +12019,7 @@
       "commandKind": "shell",
       "commandSource": "putio.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 16,
         "right": 20,
@@ -12156,7 +12156,7 @@
       "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/quick-capture",
       "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/quick-capture/index.jsx",
       "screenshot": "media/thumbs/katikati-quick-capture.jpg",
-      "screenshotSource": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/master/screenshot.png",
+      "screenshotSource": null,
       "category": "Productivity & Tasks",
       "entry": "index.jsx",
       "entryType": "jsx",
@@ -12631,7 +12631,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "left": -3,
         "right": 20,
@@ -12667,7 +12667,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "left": 15,
         "bottom": 90
@@ -12769,7 +12769,7 @@
       "commandKind": "shell",
       "commandSource": "rescuetime-bar.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": null,
       "anchorLabel": "Centered",
       "license": "No license specified",
@@ -12942,7 +12942,7 @@
       "commandKind": "shell",
       "commandSource": "ScoreTicker/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 0,
         "left": 40
@@ -13225,7 +13225,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 6,
         "left": 10,
@@ -13261,7 +13261,7 @@
       "commandKind": "shell",
       "commandSource": "Shades-of-K.widget/widget.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 0,
         "left": 0
@@ -13466,7 +13466,7 @@
       "commandKind": "shell",
       "commandSource": "devicebatt.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": null,
       "anchorLabel": "Centered",
       "license": "No license specified",
@@ -13568,7 +13568,7 @@
       "commandKind": "shell",
       "commandSource": "systembatt.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": null,
       "anchorLabel": "Centered",
       "license": "No license specified",
@@ -13703,7 +13703,7 @@
       "commandKind": "shell",
       "commandSource": "simple-calenda.widget/simple-calendar.jsx",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 10,
         "left": 40,
@@ -14668,7 +14668,7 @@
       "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/storage-glance",
       "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/storage-glance/index.jsx",
       "screenshot": "media/thumbs/katikati-storage-glance.jpg",
-      "screenshotSource": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/master/screenshot.png",
+      "screenshotSource": null,
       "category": "System & Telemetry",
       "entry": "index.jsx",
       "entryType": "jsx",
@@ -14711,7 +14711,7 @@
       "commandKind": "shell",
       "commandSource": "storage-usage.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "unclassified",
+      "commandRisk": "read-only",
       "anchor": {
         "top": 0,
         "left": 0,
@@ -14747,7 +14747,7 @@
       "commandKind": "template",
       "commandSource": "sps.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 200,
         "left": 40
@@ -14917,7 +14917,7 @@
       "commandKind": "template",
       "commandSource": "sunradar.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 40,
         "left": 50
@@ -15023,7 +15023,7 @@
       "commandKind": "shell",
       "commandSource": "swap-usage.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 280,
         "left": 50
@@ -15094,7 +15094,7 @@
       "commandKind": "shell",
       "commandSource": "sys-monitor.widget/app.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "left": 20
@@ -15343,7 +15343,7 @@
       "commandKind": "template",
       "commandSource": "taskpaper.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 10,
         "left": 22
@@ -16028,7 +16028,7 @@
       "commandKind": "template",
       "commandSource": "to-do-list/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 10,
         "left": 10
@@ -16100,7 +16100,7 @@
       "commandKind": "template",
       "commandSource": "ToDo.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 10,
         "left": 10,
@@ -16280,7 +16280,7 @@
       "commandKind": "shell",
       "commandSource": "top-battery.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 1,
         "bottom": 1
@@ -16315,7 +16315,7 @@
       "commandKind": "shell",
       "commandSource": "top-cpu.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": -14,
         "left": 10,
@@ -16352,7 +16352,7 @@
       "commandKind": "shell",
       "commandSource": "top-mem.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": -14,
         "right": 10,
@@ -16388,7 +16388,7 @@
       "commandKind": "shell",
       "commandSource": "top-memory.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 1,
         "bottom": 1
@@ -16423,7 +16423,7 @@
       "commandKind": "shell",
       "commandSource": "top-processes.widget/index.coffee",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 1,
         "bottom": 1
@@ -16774,7 +16774,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": 20,
         "left": 20,
@@ -17303,7 +17303,7 @@
       "commandKind": "template",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": null,
       "anchorLabel": "Centered",
       "license": "No license specified",
@@ -17615,7 +17615,7 @@
       "commandKind": "shell",
       "commandSource": "entry",
       "commandExpression": null,
-      "commandRisk": "read-only",
+      "commandRisk": "unclassified",
       "anchor": {
         "top": -14,
         "left": 0,
@@ -18588,7 +18588,7 @@
       "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/word-of-the-day",
       "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/word-of-the-day/index.jsx",
       "screenshot": "media/thumbs/katikati-word-of-the-day.jpg",
-      "screenshotSource": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/master/screenshot.png",
+      "screenshotSource": null,
       "category": "Minimal & Quotes",
       "entry": "index.jsx",
       "entryType": "jsx",
@@ -19297,7 +19297,7 @@
       "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/year-progress",
       "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/year-progress/index.jsx",
       "screenshot": "media/thumbs/katikati-year-progress.jpg",
-      "screenshotSource": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/master/screenshot.png",
+      "screenshotSource": null,
       "category": "Productivity & Tasks",
       "entry": "index.jsx",
       "entryType": "jsx",

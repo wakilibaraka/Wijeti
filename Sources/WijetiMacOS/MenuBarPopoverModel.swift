@@ -232,6 +232,7 @@ final class MenuBarPopoverModel: ObservableObject {
         } else if host.depthWallpaper.isEnabled {
             host.depthWallpaper.setEnabled(false)
         } else {
+            host.deactivateOtherWallpaperEngines(except: .depth)
             host.depthWallpaper.setEnabled(true)
         }
         refresh()

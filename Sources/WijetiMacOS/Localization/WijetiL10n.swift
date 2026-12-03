@@ -37,22 +37,72 @@ enum WijetiL10n {
     }
 
     /// The explicit-locale variant used by the acceptance diagnostic.
-    static func localizedFor(locale: Locale, key: WijetiLocalizedStrings.Key) -> String {
-        if let onDisk = loadOnDisk(locale: locale, key: key) {
+    static func localizedFor(
+        locale: Locale,
+        key: WijetiLocalizedStrings.Key,
+        stringsDirectory: URL? = nil
+    ) -> String {
+        if let onDisk = loadOnDisk(locale: locale, key: key, stringsDirectory: stringsDirectory) {
             return onDisk
         }
         return key.defaultEnglish
     }
 
-    /// On-disk .strings table lookup for the given locale.
-    private static func loadOnDisk(locale: Locale, key: WijetiLocalizedStrings.Key) -> String? {
-        // Construct the bundle path resources/WijetiLocalizedStrings.lproj/<locale>.strings
-        let identifier = locale.identifier
-        let path = Bundle.main.resourcePath?
-            .appending("/WijetiLocalizedStrings.lproj/\(identifier).strings")
-        guard let path else { return nil }
-        let file = NSDictionary(contentsOfFile: path)
-        return file?[key.rawValue] as? String
+    static func candidateTableNames(for locale: Locale) -> [String] {
+        let normalized = locale.identifier.replacingOccurrences(of: "_", with: "-")
+        var candidates: [String] = []
+        func appendUnique(_ name: String?) {
+            guard let name, !name.isEmpty, !candidates.contains(name) else { return }
+            candidates.append(name)
+        }
+        appendUnique(normalized)
+        let language = locale.language.languageCode?.identifier
+        let script = locale.language.script?.identifier
+        let region = locale.region?.identifier
+        if let language, let script {
+            appendUnique("\(language)-\(script)")
+        }
+        if let language, let region {
+            appendUnique("\(language)-\(region)")
+        }
+        appendUnique(language)
+        return candidates
+    }
+
+    private static let tableLock = NSLock()
+    private static var tableCache: [String: [String: String]] = [:]
+
+    /// On-disk .strings table lookup for the given locale, normalized and cached per locale.
+    private static func loadOnDisk(
+        locale: Locale,
+        key: WijetiLocalizedStrings.Key,
+        stringsDirectory: URL? = nil
+    ) -> String? {
+        guard let directory = stringsDirectory
+            ?? Bundle.main.resourceURL?.appendingPathComponent("WijetiLocalizedStrings.lproj")
+        else { return nil }
+        let cacheKey = "\(directory.path)|\(locale.identifier)"
+
+        tableLock.lock()
+        let cached = tableCache[cacheKey]
+        tableLock.unlock()
+        if let cached {
+            return cached["\(key)"] ?? cached[key.rawValue]
+        }
+
+        var loadedTable: [String: String] = [:]
+        for name in candidateTableNames(for: locale) {
+            let fileURL = directory.appendingPathComponent("\(name).strings")
+            if let dict = NSDictionary(contentsOf: fileURL) as? [String: String] {
+                loadedTable = dict
+                break
+            }
+        }
+
+        tableLock.lock()
+        tableCache[cacheKey] = loadedTable
+        tableLock.unlock()
+        return loadedTable["\(key)"] ?? loadedTable[key.rawValue]
     }
 
     /// Build a SwiftUI LocalizedStringKey when a view prefers the SwiftUI path.

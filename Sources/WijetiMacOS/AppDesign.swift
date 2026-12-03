@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import WijetiCore
 
@@ -422,5 +423,135 @@ struct AppPaneHeading: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Thumbnail cache
+
+final class ThumbnailCache {
+    static let shared = ThumbnailCache()
+
+    private let cache = NSCache<NSString, NSImage>()
+    private let lock = NSLock()
+    private var inFlight: [String: [@Sendable (NSImage?) -> Void]] = [:]
+
+    private init() {
+        cache.countLimit = 256
+    }
+
+    func cachedImage(for url: URL, maxPixelSize: CGFloat = 480) -> NSImage? {
+        cache.object(forKey: Self.key(url: url, maxPixelSize: maxPixelSize) as NSString)
+    }
+
+    func cachedOrSyncDownscaled(url: URL, maxPixelSize: CGFloat = 640) -> NSImage? {
+        let key = Self.key(url: url, maxPixelSize: maxPixelSize)
+        if let hit = cache.object(forKey: key as NSString) {
+            return hit
+        }
+        guard let image = Self.decodeThumbnail(at: url, maxPixelSize: maxPixelSize) else { return nil }
+        cache.setObject(image, forKey: key as NSString)
+        return image
+    }
+
+    func load(url: URL, maxPixelSize: CGFloat = 480, completion: @escaping @MainActor (NSImage?) -> Void) {
+        let key = Self.key(url: url, maxPixelSize: maxPixelSize)
+        if let hit = cache.object(forKey: key as NSString) {
+            Task { @MainActor in completion(hit) }
+            return
+        }
+        lock.lock()
+        let alreadyRunning = inFlight[key] != nil
+        inFlight[key, default: []].append { decoded in
+            Task { @MainActor in completion(decoded) }
+        }
+        lock.unlock()
+        guard !alreadyRunning else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let decoded = Self.decodeThumbnail(at: url, maxPixelSize: maxPixelSize)
+            if let decoded {
+                self.cache.setObject(decoded, forKey: key as NSString)
+            }
+            self.lock.lock()
+            let callbacks = self.inFlight.removeValue(forKey: key) ?? []
+            self.lock.unlock()
+            for callback in callbacks {
+                callback(decoded)
+            }
+        }
+    }
+
+    private static func key(url: URL, maxPixelSize: CGFloat) -> String {
+        "\(url.path)#\(Int(maxPixelSize))"
+    }
+
+    private static func decodeThumbnail(at url: URL, maxPixelSize: CGFloat) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(64, Int(maxPixelSize)),
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+}
+
+struct CachedThumbnailView<Placeholder: View>: View {
+    let url: URL?
+    var maxPixelSize: CGFloat = 480
+    @ViewBuilder var placeholder: () -> Placeholder
+    @State private var image: NSImage?
+
+    var body: some View {
+        let resolved = image ?? url.flatMap { ThumbnailCache.shared.cachedImage(for: $0, maxPixelSize: maxPixelSize) }
+        Group {
+            if let resolved {
+                Image(nsImage: resolved)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: url) {
+            guard let url, url.isFileURL else {
+                image = nil
+                return
+            }
+            if let hit = ThumbnailCache.shared.cachedImage(for: url, maxPixelSize: maxPixelSize) {
+                image = hit
+                return
+            }
+            image = nil
+            await withCheckedContinuation { continuation in
+                ThumbnailCache.shared.load(url: url, maxPixelSize: maxPixelSize) { loaded in
+                    image = loaded
+                    continuation.resume()
+                }
+            }
+        }
+    }
+}
+
+extension Color {
+    /// Parses `#RRGGBB` or `RRGGBB` into `.sRGB`, returning `fallback` for malformed values.
+    init(wijetiHex hex: String, fallback: Color = .clear) {
+        var text = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else {
+            self = fallback
+            return
+        }
+        self.init(
+            .sRGB,
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255,
+            opacity: 1
+        )
     }
 }

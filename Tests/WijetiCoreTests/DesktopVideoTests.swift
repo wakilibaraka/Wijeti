@@ -60,9 +60,27 @@ final class AerialCatalogTests: XCTestCase {
         for name in ["b.mp4", "a.MOV", "notes.txt", ".hidden.mp4"] {
             FileManager.default.createFile(atPath: folder.appendingPathComponent(name).path, contents: Data())
         }
+        try FileManager.default.createDirectory(
+            at: folder.appendingPathComponent("subfolder.mov"),
+            withIntermediateDirectories: true
+        )
         let videos = LocalVideoLibrary.videos(in: folder)
         XCTAssertEqual(videos.map(\.title), ["a", "b"])
         XCTAssertTrue(videos.allSatisfy { $0.source == .local })
+    }
+
+    func testNormalisedRejectsNonHttpSchemesAndAllowsHttpHttps() {
+        XCTAssertNil(AerialCatalog.normalised("file:///etc/passwd"))
+        XCTAssertNil(AerialCatalog.normalised("javascript:alert(1)"))
+        XCTAssertNil(AerialCatalog.normalised("ftp://example.com/a.mov"))
+        XCTAssertEqual(
+            AerialCatalog.normalised("https://example.com/a.mov")?.absoluteString,
+            "https://example.com/a.mov"
+        )
+        XCTAssertEqual(
+            AerialCatalog.normalised("github.com/a/b.mov")?.absoluteString,
+            "https://github.com/a/b.mov"
+        )
     }
 }
 
@@ -102,6 +120,7 @@ final class DisplayTopologyTests: XCTestCase {
 
     func testSliceIsNilForAnEmptyLayout() {
         XCTAssertNil(DisplayTopology.slice(for: primary, among: [], arrangement: .spanned))
+        XCTAssertNil(DisplayTopology.slice(for: primary, among: [right], arrangement: .independent))
     }
 }
 
@@ -197,6 +216,15 @@ final class DesktopVideoSettingsTests: XCTestCase {
         XCTAssertEqual(settings.guards, PlaybackGuards())
     }
 
+    func testUnknownEnumValuesFallBackWithoutFailingDecode() throws {
+        let json = #"{"isEnabled":true,"arrangement":"future","transition":"wipe","playbackSource":"mars"}"#
+        let settings = try JSONDecoder().decode(DesktopVideoSettings.self, from: Data(json.utf8))
+        XCTAssertTrue(settings.isEnabled)
+        XCTAssertEqual(settings.arrangement, .independent)
+        XCTAssertEqual(settings.transition, .crossfade)
+        XCTAssertEqual(settings.playbackSource, .stream)
+    }
+
     func testValuesAreClamped() {
         var settings = DesktopVideoSettings.default
         settings.playbackRate = 9
@@ -221,5 +249,18 @@ final class DesktopVideoSettingsTests: XCTestCase {
                                             source: .aerial)]
         try store.save(settings)
         XCTAssertEqual(store.load(), settings)
+    }
+
+    func testCachePolicySkipsEvictionWhenIncomingExceedsQuota() {
+        let existing = VideoCacheEntry(
+            url: "https://example.com/a.mov",
+            fileName: "a.mov",
+            bytes: 100,
+            lastAccessed: Date(timeIntervalSince1970: 10)
+        )
+        XCTAssertEqual(
+            VideoCachePolicy.evictions(entries: [existing], quota: 200, incoming: 250),
+            []
+        )
     }
 }

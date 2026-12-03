@@ -473,7 +473,11 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
             if video.settings.isEnabled {
                 video.toggleManualPause()
             } else {
-                host.depthWallpaper.setEnabled(!host.depthWallpaper.isEnabled)
+                let enable = !host.depthWallpaper.isEnabled
+                if enable {
+                    host.deactivateOtherWallpaperEngines(except: .depth)
+                }
+                host.depthWallpaper.setEnabled(enable)
             }
             refreshVideoMenuOnMain()
             refreshStatusItemOnMain()
@@ -520,8 +524,8 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     }
 
     public func menuWillOpen(_ menu: NSMenu) {
-        isMenuOpen = true
         refreshStatus()
+        isMenuOpen = true
     }
 
     public func menuDidClose(_ menu: NSMenu) {

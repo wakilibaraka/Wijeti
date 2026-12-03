@@ -21,7 +21,9 @@ public final class WallpaperEngine {
     private var capture: WallpaperCapture
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
+    private var publishGeneration = 0
     private var isRunning = false
     private var lastPaintedFile: String?
 
@@ -215,42 +217,80 @@ public final class WallpaperEngine {
     /// The CGDisplay UUID, not `localizedName`: names repeat across identical monitors, and the
     /// hand-off is keyed by UUID on KatiKati's side.
     static func displayUUID(for screen: NSScreen) -> String? {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        guard let number = screen.deviceDescription[key] as? NSNumber else { return nil }
-        let displayID = CGDirectDisplayID(number.uint32Value)
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
-            return nil
-        }
-        return CFUUIDCreateString(nil, uuid) as String
+        screen.wijetiDisplayUUID
     }
 
     // MARK: - Bridge
 
     private func publishClaim(claimed: Bool, paintedFile: String? = nil) {
-        let accents = paintedFile.map(Self.accentHexes(forFile:)) ?? []
-        let publication = WallpaperPublication(
-            mode: settings.mode.rawValue,
-            owner: claimed ? "wijeti" : nil,
-            accentHexes: accents,
-            paintedAt: paintedFile == nil ? nil : Date().timeIntervalSince1970,
-            paintedFile: paintedFile
-        )
-        var state = BridgeFile(url: bridge.paths.wijetiState).read(WijetiBridgeState.self)
-            ?? WijetiBridgeState(peer: BridgeHost.ownPeer)
-        state.updateWallpaper(publication, claimed: claimed, peer: BridgeHost.ownPeer)
-        bridge.publish(state)
-        onPublish?()
+        publishGeneration += 1
+        let generation = publishGeneration
+
+        func writeState(accents: [String]) {
+            let publication = WallpaperPublication(
+                mode: settings.mode.rawValue,
+                owner: claimed ? "wijeti" : nil,
+                accentHexes: accents,
+                paintedAt: paintedFile == nil ? nil : Date().timeIntervalSince1970,
+                paintedFile: paintedFile
+            )
+            var state = BridgeFile(url: bridge.paths.wijetiState).read(WijetiBridgeState.self)
+                ?? WijetiBridgeState(peer: BridgeHost.ownPeer)
+            state.updateWallpaper(publication, claimed: claimed, peer: BridgeHost.ownPeer)
+            bridge.publish(state)
+            onPublish?()
+        }
+
+        guard let paintedFile else {
+            writeState(accents: [])
+            return
+        }
+        if let cached = Self.cachedAccentHexes(forFile: paintedFile) {
+            writeState(accents: cached)
+            return
+        }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let accents = Self.accentHexes(forFile: paintedFile)
+            DispatchQueue.main.async {
+                guard let self, self.publishGeneration == generation else { return }
+                writeState(accents: accents)
+            }
+        }
     }
 
     // MARK: - Accents
 
+    private static let accentCIContext = CIContext(options: [.workingColorSpace: NSNull()])
+    private static let accentCacheLock = NSLock()
+    private static var accentCache: [String: [String]] = [:]
+
+    private static func accentCacheKey(forFile path: String) -> String {
+        let mtime = ((try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date)?
+            .timeIntervalSince1970) ?? 0
+        return "\(path)|\(mtime)"
+    }
+
+    static func cachedAccentHexes(forFile path: String) -> [String]? {
+        let key = accentCacheKey(forFile: path)
+        accentCacheLock.lock()
+        defer { accentCacheLock.unlock() }
+        return accentCache[key]
+    }
+
     /// Three horizontal thirds of the picture, averaged, as hex. KatiKati's dock can tint itself
     /// from these instead of sampling the desktop itself.
     static func accentHexes(forFile path: String) -> [String] {
+        let key = accentCacheKey(forFile: path)
+        accentCacheLock.lock()
+        if let hit = accentCache[key] {
+            accentCacheLock.unlock()
+            return hit
+        }
+        accentCacheLock.unlock()
+
         guard let image = CIImage(contentsOf: URL(fileURLWithPath: path)) else { return [] }
-        let context = CIContext(options: [.workingColorSpace: NSNull()])
         let extent = image.extent
-        return (0..<3).compactMap { index -> String? in
+        let hexes = (0..<3).compactMap { index -> String? in
             let slice = CGRect(
                 x: extent.minX + extent.width * CGFloat(index) / 3,
                 y: extent.minY,
@@ -262,7 +302,7 @@ public final class WallpaperEngine {
             filter.setValue(CIVector(cgRect: slice), forKey: kCIInputExtentKey)
             guard let output = filter.outputImage else { return nil }
             var pixel = [UInt8](repeating: 0, count: 4)
-            context.render(
+            accentCIContext.render(
                 output,
                 toBitmap: &pixel,
                 rowBytes: 4,
@@ -272,6 +312,13 @@ public final class WallpaperEngine {
             )
             return String(format: "#%02X%02X%02X", pixel[0], pixel[1], pixel[2])
         }
+
+        if !hexes.isEmpty {
+            accentCacheLock.lock()
+            accentCache[key] = hexes
+            accentCacheLock.unlock()
+        }
+        return hexes
     }
 
     // MARK: - Observers
@@ -279,7 +326,7 @@ public final class WallpaperEngine {
     private func installObservers() {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.apply(reason: "system")
             })
         }
@@ -298,6 +345,9 @@ public final class WallpaperEngine {
     private func removeObservers() {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspaceObservers.forEach { workspace.removeObserver($0) }
+        workspaceObservers.removeAll()
         let distributed = DistributedNotificationCenter.default()
         distributedObservers.forEach { distributed.removeObserver($0) }
         distributedObservers.removeAll()

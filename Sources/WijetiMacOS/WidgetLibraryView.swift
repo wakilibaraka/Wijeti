@@ -42,13 +42,12 @@ struct WidgetLibraryView: View {
     }
 
     private var formattedInspectorTime: String {
-        if let mins = model.desktopPicture.depth.scrubberMinutes {
-            let h = (mins / 60) % 24
-            let m = mins % 60
-            let dispH = model.desktopPicture.depth.clockStyle.use24Hour ? h : (h % 12 == 0 ? 12 : h % 12)
-            return String(format: "%d:%02d", dispH, m)
-        }
-        return "9:19"
+        model.desktopPicture.depth.scrubberMinutes.map {
+            DepthWallpaperSettings.formattedClockTime(
+                minutes: $0,
+                use24Hour: model.desktopPicture.depth.clockStyle.use24Hour
+            )
+        } ?? "9:19"
     }
 
     var body: some View {
@@ -150,9 +149,7 @@ struct WidgetLibraryView: View {
                     .padding(.vertical, 1.5)
                     .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
                 Spacer(minLength: 4)
-                Circle()
-                    .fill(model.desktopPicture.videoPaused ? AppTone.warning.color : AppTone.positive.color)
-                    .frame(width: 7, height: 7)
+                VideoStatusDot(telemetry: model.desktopPicture.videoTelemetry)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
@@ -201,7 +198,7 @@ struct WidgetLibraryView: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         RoundedRectangle(cornerRadius: 3)
-                                            .fill(Color(depthHex: preset.swatchHex))
+                                            .fill(Color(wijetiHex: preset.swatchHex, fallback: AppColor.skyAccent))
                                             .frame(width: 10, height: 10)
                                         Text(preset.name)
                                             .font(.system(size: 12))
@@ -681,31 +678,28 @@ struct WidgetLibraryView: View {
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topTrailing) {
-                        Group {
-                            if let thumbURL, thumbURL.isFileURL, let img = NSImage(contentsOf: thumbURL) {
-                                Image(nsImage: img)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                LinearGradient(
-                                    colors: [Color(red: 0.118, green: 0.145, blue: 0.204), Color(red: 0.055, green: 0.067, blue: 0.094)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                                .overlay(alignment: .leading) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(w.category.uppercased())
-                                            .font(.system(size: 10, weight: .bold))
-                                            .foregroundStyle(.secondary)
-                                        Text(w.name)
-                                            .font(.subheadline.weight(.medium))
-                                            .lineLimit(2)
-                                        Text(w.author)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(12)
+                        CachedThumbnailView(
+                            url: (thumbURL?.isFileURL == true) ? thumbURL : nil,
+                            maxPixelSize: 480
+                        ) {
+                            LinearGradient(
+                                colors: [Color(red: 0.118, green: 0.145, blue: 0.204), Color(red: 0.055, green: 0.067, blue: 0.094)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            .overlay(alignment: .leading) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(w.category.uppercased())
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(.secondary)
+                                    Text(w.name)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(2)
+                                    Text(w.author)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
                                 }
+                                .padding(12)
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1187,5 +1181,15 @@ private struct CustomizeSheet: View {
         }
         .padding(20)
         .frame(width: 360)
+    }
+}
+
+private struct VideoStatusDot: View {
+    @ObservedObject var telemetry: DesktopVideoTelemetry
+
+    var body: some View {
+        Circle()
+            .fill(telemetry.videoPaused ? AppTone.warning.color : AppTone.positive.color)
+            .frame(width: 7, height: 7)
     }
 }

@@ -416,11 +416,17 @@ public final class WidgetLibraryModel: ObservableObject {
     @Published public private(set) var scenePresets: [WholeMacScenePreset] = []
     @Published public var activeScenePresetID = "fuji-919"
     /// Preview/Studio chrome toggles & right contextual inspector state.
-    @Published public var calmDesktop = false
+    @Published public var calmDesktop = MenuBarPreferences.load().calmDesktop {
+        didSet {
+            guard !syncingCalmDesktop, oldValue != calmDesktop else { return }
+            host.setCalmDesktop(calmDesktop)
+        }
+    }
     @Published public var inspectorVisible = true
     @Published public var inspectorTab: StudioInspectorTab = .clock
-    @Published public var widgetAnchor = "top-right"
     @Published var selectedWidgetInstanceID: String?
+    private var syncingCalmDesktop = false
+    private var calmObserver: NSObjectProtocol?
 
     var widgetInstances: [WidgetInstance] { host.coordinator.editableInstances }
 
@@ -507,6 +513,26 @@ public final class WidgetLibraryModel: ObservableObject {
         loadCatalog()
         host.coordinator.onSelectInstance = { [weak self] id in
             self?.selectWidgetInstance(id)
+        }
+        calmObserver = NotificationCenter.default.addObserver(
+            forName: MenuBarPreferences.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let next = MenuBarPreferences.load().calmDesktop
+                guard self.calmDesktop != next else { return }
+                self.syncingCalmDesktop = true
+                self.calmDesktop = next
+                self.syncingCalmDesktop = false
+            }
+        }
+    }
+
+    deinit {
+        if let calmObserver {
+            NotificationCenter.default.removeObserver(calmObserver)
         }
     }
 
@@ -1444,7 +1470,7 @@ public final class WidgetLibraryModel: ObservableObject {
 
     /// Shows an installed widget in Finder.
     public func revealOnDisk(_ widget: Installed) {
-        guard let folder = folderName(forServerID: widget.id) else {
+        guard let folder = widget.folder, !folder.isEmpty else {
             status = "Could not locate \(widget.title) on disk."
             return
         }
@@ -1454,8 +1480,7 @@ public final class WidgetLibraryModel: ObservableObject {
     }
 
     public func remove(_ widget: Installed) {
-        // The id the server uses is the path with separators turned into dashes, so undo it.
-        guard let folder = folderName(forServerID: widget.id) else {
+        guard let folder = widget.folder, !folder.isEmpty else {
             status = "Could not locate \(widget.title) on disk."
             return
         }
@@ -1491,19 +1516,5 @@ public final class WidgetLibraryModel: ObservableObject {
         FileManager.default.fileExists(
             atPath: host.widgetDirectoryURL.appendingPathComponent(id).path
         )
-    }
-
-    /// Widget ids are lossy (`-` for both separators), so only folders that actually
-    /// produce this id are accepted — no guessing.
-    private func folderName(forServerID id: String) -> String? {
-        let contents = (try? FileManager.default.contentsOfDirectory(
-            atPath: host.widgetDirectoryURL.path
-        )) ?? []
-        return contents.first {
-            WidgetImporter.widgetID(
-                for: host.widgetDirectoryURL.appendingPathComponent($0),
-                root: host.widgetDirectoryURL
-            ) == id
-        }
     }
 }

@@ -8,9 +8,22 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SERVER="$ROOT/server"
 RELEASE="$SERVER/release"
+TMP=""
+trap 'rm -rf "${TMP:-}"' EXIT
 
-if [ -x "$RELEASE/node-arm64" ] && [ -x "$RELEASE/node-x64" ] && [ -f "$RELEASE/server.js" ]; then
-  echo "==> server/release already present, nothing to do"
+sources_newer() {
+  local target
+  for target in "$RELEASE/server.js" "$RELEASE/public/client.js"; do
+    [ -f "$target" ] || return 0
+    if find "$SERVER/server.coffee" "$SERVER/client.coffee" "$SERVER/src" -type f -newer "$target" -print -quit | grep -q .; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+if [ -x "$RELEASE/node-arm64" ] && [ -x "$RELEASE/node-x64" ] && [ -d "$RELEASE/node_modules" ] && ! sources_newer; then
+  echo "==> server/release up to date, nothing to do"
   exit 0
 fi
 
@@ -19,19 +32,18 @@ NODE_VERSION="${NODE_VERSION:-v20.18.1}"
 echo "==> npm ci (widget engine dependencies)"
 (cd "$SERVER" && npm ci --no-audit --no-fund)
 
-mkdir -p "$RELEASE"
+mkdir -p "$RELEASE/public"
 
-echo "==> building server.js"
-# package.json has no "build" script; "build-server" is the one that bundles server.coffee into
-# release/server.js. The old name failed every release build on a clean checkout.
-(cd "$SERVER" && npm run build-server)
+echo "==> building client.js and server.js"
+# package.json has no "build" script; "build-client" and "build-server" bundle client.coffee
+# into release/public/client.js and server.coffee into release/server.js, then install
+# production-only dependencies inside release/node_modules.
+(cd "$SERVER" && npm run build-client && npm run build-server)
 
 # server/public is a symlink to release/public, so the browser assets are already in place —
 # copying them created a nested release/public/public that nobody asked for. release/package.json
 # is likewise a committed symlink to server/package.json; build-app.sh dereferences it when it
 # assembles the .app, where it really would dangle.
-rm -rf "$RELEASE/node_modules"
-cp -R "$SERVER/node_modules" "$RELEASE/node_modules"
 if [ -f "$SERVER/server.js" ]; then
   cp "$SERVER/server.js" "$RELEASE/server.js"
 fi

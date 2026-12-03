@@ -21,7 +21,8 @@ try {
   settingsPath = path.resolve(__dirname, (ref4 = (ref5 = args.s) != null ? ref5 : args.settings) != null ? ref4 : './settings');
   publicPath = path.resolve(__dirname, './public');
   options = {
-    loginShell: args['login-shell']
+    loginShell: args['login-shell'],
+    authToken: process.env.WIJETI_AUTH_TOKEN
   };
   server = UebersichtServer(Number(port), widgetPath, settingsPath, publicPath, options, function() {
     return console.log('server started on port', port);
@@ -99,16 +100,47 @@ module.exports = function Settings(settingsDirPath) {
   };
 
   api.persist = function persist(newSettings) {
-    if (newSettings !== settings) {
-      fs.writeFile(settingsFile, JSON.stringify(newSettings), (err) => {
-        if (err) {
-          console.log(err);
-        } else {
-          settings = newSettings;
-        }
-      });
-    }
+    if (newSettings === settings && !inFlight) return;
+    pending = newSettings;
+    drain();
   };
+
+  let inFlight = false;
+  let pending = null;
+
+  function drain() {
+    if (inFlight || pending === null) return;
+    const target = pending;
+    pending = null;
+    if (target === settings) return;
+
+    inFlight = true;
+    const tmpFile = `${settingsFile}.${process.pid}.${Date.now()}.tmp`;
+    const payload = JSON.stringify(target);
+    fs.writeFile(tmpFile, payload, (writeErr) => {
+      if (writeErr) {
+        console.log(writeErr);
+        fs.unlink(tmpFile, () => {
+          inFlight = false;
+          drain();
+        });
+        return;
+      }
+      fs.rename(tmpFile, settingsFile, (renameErr) => {
+        if (renameErr) {
+          console.log(renameErr);
+          fs.unlink(tmpFile, () => {
+            inFlight = false;
+            drain();
+          });
+          return;
+        }
+        settings = target;
+        inFlight = false;
+        drain();
+      });
+    });
+  }
 
   return api;
 };
@@ -143,8 +175,10 @@ function handleError(err) {
   console.error(err);
 }
 
-exports.open = function open(url) {
-  ws = new WebSocket(url, ['ws'], {origin: 'Übersicht'});
+exports.open = function open(url, options) {
+  ws = typeof window !== 'undefined'
+    ? new WebSocket(url, ['ws'])
+    : new WebSocket(url, ['ws'], Object.assign({origin: 'Übersicht'}, options || {}));
 
   if (ws.on) {
     ws.on('open', handleWSOpen);
@@ -220,7 +254,7 @@ module.exports = function WidgetBundler() {
   };
 
   api.get = function get(id) {
-    return bundles[id].widget.body;
+    return bundles[id] && bundles[id].widget ? bundles[id].widget.body : undefined;
   };
 
   function addWidget(id, filePath, emit) {
@@ -301,7 +335,7 @@ module.exports = function WidgetBundler() {
   return api;
 };
 
-},{"./bundleWidget":9,"fs":undefined}],7:[function(require,module,exports){
+},{"./bundleWidget":10,"fs":undefined}],7:[function(require,module,exports){
 'use strict';
 
 function addWidget(widget) {
@@ -342,7 +376,7 @@ exports.get = function(widgetEvent) {
 };
 
 },{}],8:[function(require,module,exports){
-var CommandServer, MessageBus, Settings, StateServer, WidgetBundler, actions, connect, disallowIFraming, dispatchToRemote, ensureSameHost, ensureSameOrigin, fs, http, listenToRemote, path, reducer, redux, resolveWidget, serveClient, serveCss, serveStatic, serveWidgets, sharedSocket, watchDir;
+var CommandServer, MessageBus, Settings, StateServer, URL, WidgetBundler, actions, connect, disallowIFraming, dispatchToRemote, ensureSameHost, ensureSameOrigin, fs, http, listenToRemote, path, reducer, redux, resolveWidget, serveClient, serveCss, serveStatic, serveWidgets, sharedSocket, tokensMatch, watchDir;
 
 connect = require('connect');
 
@@ -354,7 +388,11 @@ path = require('path');
 
 fs = require('fs');
 
+URL = require('url').URL;
+
 redux = require('redux');
+
+tokensMatch = require('./authToken');
 
 MessageBus = require('./MessageBus');
 
@@ -393,7 +431,7 @@ dispatchToRemote = require('./dispatch');
 listenToRemote = require('./listen');
 
 module.exports = function(port, widgetPath, settingsPath, publicPath, options, callback) {
-  var action, allowedHost, allowedOrigin, bundler, host, id, messageBus, middleware, ref, server, settings, stopWatchingDir, store, value;
+  var action, allowedHost, allowedOrigin, authToken, bundler, host, id, messageBus, middleware, ref, ref1, ref2, server, settings, stopWatchingDir, store, value;
   options || (options = {});
   store = redux.createStore(reducer, {
     widgets: {},
@@ -403,10 +441,7 @@ module.exports = function(port, widgetPath, settingsPath, publicPath, options, c
   listenToRemote(function(action) {
     return store.dispatch(action);
   });
-  if (fs.lstatSync(widgetPath).isSymbolicLink()) {
-    widgetPath = fs.readlinkSync(widgetPath);
-  }
-  widgetPath = widgetPath.normalize();
+  widgetPath = fs.realpathSync(widgetPath).normalize();
   bundler = WidgetBundler(widgetPath);
   stopWatchingDir = watchDir(widgetPath, function(fileEvent) {
     if (fileEvent.filePath.replace(fileEvent.rootPath, '') === '/main.css') {
@@ -439,11 +474,12 @@ module.exports = function(port, widgetPath, settingsPath, publicPath, options, c
   messageBus = null;
   allowedHost = host + ":" + port;
   allowedOrigin = "http://" + allowedHost;
-  middleware = connect().use(disallowIFraming).use(ensureSameHost(allowedHost)).use(ensureSameOrigin(allowedOrigin)).use(CommandServer(widgetPath, options.loginShell)).use(StateServer(store)).use(serveWidgets(bundler, widgetPath)).use(serveStatic(publicPath)).use(serveStatic(widgetPath)).use(serveCss(widgetPath)).use(serveClient(publicPath));
+  authToken = (ref1 = (ref2 = options.authToken) != null ? ref2 : process.env.WIJETI_AUTH_TOKEN) != null ? ref1 : '';
+  middleware = connect().use(disallowIFraming).use(ensureSameHost(allowedHost)).use(ensureSameOrigin(allowedOrigin)).use(CommandServer(widgetPath, options.loginShell, authToken)).use(StateServer(store)).use(serveWidgets(bundler, widgetPath)).use(serveStatic(publicPath)).use(serveStatic(widgetPath)).use(serveCss(widgetPath)).use(serveClient(publicPath));
   server = http.createServer(middleware);
   server.keepAliveTimeout = 35000;
   server.listen(port, host, function(err) {
-    var e;
+    var e, wsOptions;
     try {
       if (err) {
         return server.emit('error', err);
@@ -451,10 +487,29 @@ module.exports = function(port, widgetPath, settingsPath, publicPath, options, c
       messageBus = MessageBus({
         server: server,
         verifyClient: function(info) {
-          return info.req.headers.host === allowedHost && (info.origin === allowedOrigin || info.origin === 'Übersicht');
+          var headerToken, queryToken;
+          if (!(info.req.headers.host === allowedHost && (info.origin === allowedOrigin || info.origin === 'Übersicht'))) {
+            return false;
+          }
+          if (!authToken) {
+            return true;
+          }
+          headerToken = info.req.headers['x-wijeti-token'];
+          queryToken = null;
+          try {
+            queryToken = new URL(info.req.url || '/', "http://" + allowedHost).searchParams.get('token');
+          } catch (error) {
+            queryToken = null;
+          }
+          return tokensMatch(authToken, headerToken || queryToken);
         }
       });
-      sharedSocket.open("ws://" + host + ":" + port);
+      wsOptions = authToken ? {
+        headers: {
+          'X-Wijeti-Token': authToken
+        }
+      } : void 0;
+      sharedSocket.open("ws://" + host + ":" + port, wsOptions);
       return typeof callback === "function" ? callback() : void 0;
     } catch (error) {
       e = error;
@@ -476,7 +531,21 @@ module.exports = function(port, widgetPath, settingsPath, publicPath, options, c
 };
 
 
-},{"./MessageBus":2,"./Settings":3,"./SharedSocket":4,"./StateServer":5,"./WidgetBundler.js":6,"./actions":7,"./command_server.coffee":10,"./directory_watcher.coffee":11,"./disallowIFraming":12,"./dispatch":13,"./ensureSameHost":14,"./ensureSameOrigin":15,"./listen":16,"./reducer":17,"./resolveWidget":18,"./serveClient":19,"./serveCss":20,"./serveWidgets":21,"connect":undefined,"fs":undefined,"http":undefined,"path":undefined,"redux":undefined,"serve-static":undefined}],9:[function(require,module,exports){
+},{"./MessageBus":2,"./Settings":3,"./SharedSocket":4,"./StateServer":5,"./WidgetBundler.js":6,"./actions":7,"./authToken":9,"./command_server.coffee":11,"./directory_watcher.coffee":12,"./disallowIFraming":13,"./dispatch":14,"./ensureSameHost":15,"./ensureSameOrigin":16,"./listen":17,"./reducer":18,"./resolveWidget":19,"./serveClient":20,"./serveCss":21,"./serveWidgets":22,"connect":undefined,"fs":undefined,"http":undefined,"path":undefined,"redux":undefined,"serve-static":undefined,"url":undefined}],9:[function(require,module,exports){
+'use strict';
+
+const crypto = require('crypto');
+
+module.exports = function tokensMatch(expected, actual) {
+  if (!expected) return true;
+  if (typeof actual !== 'string' || actual.length === 0) return false;
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const actualBuf = Buffer.from(actual, 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+};
+
+},{"crypto":undefined}],10:[function(require,module,exports){
 const browserify = require('browserify');
 const watchify = require('./watchify');
 const widgetify = require('./widgetify');
@@ -539,56 +608,87 @@ module.exports = function bundleWidget(id, filePath) {
   return bundle;
 };
 
-},{"./watchify":22,"./widgetify":23,"@babel/plugin-proposal-object-rest-spread":undefined,"@babel/preset-env":undefined,"@babel/preset-react":undefined,"babel-plugin-emotion":undefined,"babelify":undefined,"browserify":undefined,"coffeeify":undefined,"through2":undefined}],10:[function(require,module,exports){
-var spawn;
+},{"./watchify":23,"./widgetify":24,"@babel/plugin-proposal-object-rest-spread":undefined,"@babel/preset-env":undefined,"@babel/preset-react":undefined,"babel-plugin-emotion":undefined,"babelify":undefined,"browserify":undefined,"coffeeify":undefined,"through2":undefined}],11:[function(require,module,exports){
+var spawn, tokensMatch;
 
 spawn = require('child_process').spawn;
 
-module.exports = function(workingDir, useLoginShell) {
+tokensMatch = require('./authToken');
+
+module.exports = function(workingDir, useLoginShell, authToken) {
   var args;
   args = useLoginShell ? ['-l'] : [];
   return function(req, res, next) {
-    var command, shell;
+    var closed, setStatusOnce, shell;
     if (!(req.method === 'POST' && req.url === '/run/')) {
       return next();
+    }
+    if (authToken && !tokensMatch(authToken, req.headers['x-wijeti-token'])) {
+      res.writeHead(403);
+      res.end('forbidden');
+      return;
     }
     shell = spawn('bash', args, {
       cwd: workingDir
     });
-    command = '';
+    closed = false;
+    setStatusOnce = function(status) {
+      if (closed || res.writableEnded) {
+        return;
+      }
+      res.writeHead(status);
+      return setStatusOnce = function() {};
+    };
+    shell.stdin.on('error', function() {});
+    shell.stderr.on('data', function(d) {
+      setStatusOnce(500);
+      if (!(closed || res.writableEnded)) {
+        return res.write(d);
+      }
+    });
+    shell.stdout.on('data', function(d) {
+      setStatusOnce(200);
+      if (!(closed || res.writableEnded)) {
+        return res.write(d);
+      }
+    });
+    shell.on('error', function(err) {
+      setStatusOnce(500);
+      if (!(closed || res.writableEnded)) {
+        res.write(err.message);
+      }
+      if (!(closed || res.writableEnded)) {
+        return res.end();
+      }
+    });
+    shell.on('close', function() {
+      setStatusOnce(200);
+      if (!(closed || res.writableEnded)) {
+        return res.end();
+      }
+    });
+    res.on('close', function() {
+      closed = true;
+      if (!res.writableEnded) {
+        return shell.kill('SIGTERM');
+      }
+    });
     req.on('data', function(chunk) {
-      return shell.stdin.write(chunk);
+      if (shell.stdin.writable) {
+        return shell.stdin.write(chunk);
+      }
     });
     return req.on('end', function() {
-      var setStatusOnce;
-      setStatusOnce = function(status) {
-        res.writeHead(status);
-        return setStatusOnce = function() {};
-      };
-      shell.stderr.on('data', function(d) {
-        setStatusOnce(500);
-        return res.write(d);
-      });
-      shell.stdout.on('data', function(d) {
-        setStatusOnce(200);
-        return res.write(d);
-      });
-      shell.on('error', function(err) {
-        setStatusOnce(500);
-        return res.write(err.message);
-      });
-      shell.on('close', function() {
-        setStatusOnce(200);
-        return res.end();
-      });
-      shell.stdin.write('\n');
-      return shell.stdin.end();
+      if (shell.stdin.writable) {
+        shell.stdin.write('\n');
+        return shell.stdin.end();
+      }
     });
   };
 };
 
 
-},{"child_process":undefined}],11:[function(require,module,exports){
+},{"./authToken":9,"child_process":undefined}],12:[function(require,module,exports){
 var fs, fsevents, paths;
 
 paths = require('path');
@@ -642,20 +742,23 @@ module.exports = function(directoryPath, callback) {
       rootPath: directoryPath
     });
   };
-  unregisterFiles = function(path) {
-    var filePath, i, len, ref, results;
-    path = path.normalize();
+  unregisterFiles = function(targetPath) {
+    var filePath, i, len, prefix, ref, results;
+    targetPath = targetPath.normalize();
+    prefix = targetPath.endsWith(paths.sep) ? targetPath : targetPath + paths.sep;
     ref = Object.keys(foundPaths);
     results = [];
     for (i = 0, len = ref.length; i < len; i++) {
       filePath = ref[i];
-      if (filePath.indexOf(path) === 0) {
-        results.push(callback({
-          type: 'removed',
-          filePath: filePath,
-          rootPath: directoryPath
-        }));
+      if (!(filePath === targetPath || filePath.indexOf(prefix) === 0)) {
+        continue;
       }
+      delete foundPaths[filePath];
+      results.push(callback({
+        type: 'removed',
+        filePath: filePath,
+        rootPath: directoryPath
+      }));
     }
     return results;
   };
@@ -694,13 +797,13 @@ module.exports = function(directoryPath, callback) {
 };
 
 
-},{"fs":undefined,"fsevents":undefined,"path":undefined}],12:[function(require,module,exports){
+},{"fs":undefined,"fsevents":undefined,"path":undefined}],13:[function(require,module,exports){
 module.exports = function disallowIFraming(req, res, next) {
   res.setHeader('X-Frame-Options', 'sameorigin');
   next();
 };
 
-},{}],13:[function(require,module,exports){
+},{}],14:[function(require,module,exports){
 'use strict';
 
 const ws = require('./SharedSocket');
@@ -723,7 +826,7 @@ module.exports = function dispatch(message) {
   }
 };
 
-},{"./SharedSocket":4}],14:[function(require,module,exports){
+},{"./SharedSocket":4}],15:[function(require,module,exports){
 module.exports = function ensureSameHost(host) {
     return ((req, res, next) => {
         if (req.headers.host && req.headers.host === host) {
@@ -734,7 +837,7 @@ module.exports = function ensureSameHost(host) {
     })
 }
 
-},{}],15:[function(require,module,exports){
+},{}],16:[function(require,module,exports){
 module.exports = function ensureSameOrgin(origin) {
   const fromSameOrigin = (req) => {
     return req.method == 'GET' ||
@@ -748,7 +851,7 @@ module.exports = function ensureSameOrgin(origin) {
   })
 }
 
-},{}],16:[function(require,module,exports){
+},{}],17:[function(require,module,exports){
 'use strict';
 
 const ws = require('./SharedSocket');
@@ -767,7 +870,7 @@ module.exports = function listen(callback) {
   listeners.push(callback);
 };
 
-},{"./SharedSocket":4}],17:[function(require,module,exports){
+},{"./SharedSocket":4}],18:[function(require,module,exports){
 'use strict';
 
 const defaultSettings = {
@@ -882,7 +985,7 @@ const handlers = {
   },
 
   SCREEN_SELECTED_FOR_WIDGET: (state, action) => {
-    const settings = state.settings[action.payload.id];
+    const settings = (state.settings && state.settings[action.payload.id]) || {};
     const newScreens = (settings.screens || []).slice();
 
     if (newScreens.indexOf(action.payload.screenId) === -1) {
@@ -895,7 +998,8 @@ const handlers = {
   },
 
   SCREEN_DESELECTED_FOR_WIDGET: (state, action) => {
-    const newScreens = (state.settings[action.payload.id].screens || []).filter(
+    const settings = (state.settings && state.settings[action.payload.id]) || {};
+    const newScreens = (settings.screens || []).filter(
       (s) => s !== action.payload.screenId,
     );
 
@@ -931,7 +1035,7 @@ module.exports = function reduce(state, action) {
   return newState;
 };
 
-},{}],18:[function(require,module,exports){
+},{}],19:[function(require,module,exports){
 'use strict';
 
 function isWidgetPath(filePath) {
@@ -966,7 +1070,7 @@ module.exports = function resolveWidget(fileEvent) {
   };
 };
 
-},{}],19:[function(require,module,exports){
+},{}],20:[function(require,module,exports){
 'use strict';
 
 const fs = require('fs');
@@ -982,7 +1086,7 @@ module.exports = (publicDir) => {
   };
 };
 
-},{"fs":undefined,"path":undefined,"stream":undefined}],20:[function(require,module,exports){
+},{"fs":undefined,"path":undefined,"stream":undefined}],21:[function(require,module,exports){
 const fs = require('fs');
 const path = require('path');
 const urls = require('url');
@@ -999,7 +1103,7 @@ module.exports = (widgetsDir) => (req, res, next) => {
     .pipe(res);
 };
 
-},{"fs":undefined,"path":undefined,"url":undefined}],21:[function(require,module,exports){
+},{"fs":undefined,"path":undefined,"url":undefined}],22:[function(require,module,exports){
 const URL = require('url');
 const fs = require('fs');
 const SourceMapConsumer = require('source-map').SourceMapConsumer;
@@ -1080,7 +1184,7 @@ function codeLines(source, widgetDir, options, res) {
   });
 }
 
-},{"byline":undefined,"convert-source-map":undefined,"fs":undefined,"path":undefined,"source-map":undefined,"stream":undefined,"url":undefined}],22:[function(require,module,exports){
+},{"byline":undefined,"convert-source-map":undefined,"fs":undefined,"path":undefined,"source-map":undefined,"stream":undefined,"url":undefined}],23:[function(require,module,exports){
 var through = require('through2');
 var path = require('path');
 var fs = require('fs');
@@ -1262,7 +1366,7 @@ function watchify (b, opts) {
     return b;
 }
 
-},{"fs":undefined,"path":undefined,"through2":undefined}],23:[function(require,module,exports){
+},{"fs":undefined,"path":undefined,"through2":undefined}],24:[function(require,module,exports){
 var through = require('through2');
 var esprima = require('esprima');
 var escodegen = require('escodegen');

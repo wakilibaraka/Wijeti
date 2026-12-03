@@ -9,9 +9,13 @@ function isKeepAliveError(err) {
 }
 
 module.exports = function runShellCommand(command, callback) {
-  const request = post('/run/')
-    .retry(2, isKeepAliveError)
-    .send(command);
+  const token = typeof window !== 'undefined' && window.__WIJETI_TOKEN__;
+  let request = post('/run/')
+    .retry(2, isKeepAliveError);
+  if (token) {
+    request = request.set('X-Wijeti-Token', token);
+  }
+  request = request.send(command);
   return callback
     ? request.end((err, res) => callback(wrapError(err, res), (res || {}).text))
     : request

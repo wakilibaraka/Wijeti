@@ -898,8 +898,11 @@ let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 // `AppDelegate` is main-actor isolated, and `main.swift` is top-level code, which the
 // compiler treats as nonisolated — so hop explicitly rather than dropping the isolation.
-MainActor.assumeIsolated {
-    let delegate = AppDelegate(options: options)
-    application.delegate = delegate
+let delegate = MainActor.assumeIsolated {
+    let instance = AppDelegate(options: options)
+    application.delegate = instance
+    return instance
 }
-application.run()
+withExtendedLifetime(delegate) {
+    application.run()
+}

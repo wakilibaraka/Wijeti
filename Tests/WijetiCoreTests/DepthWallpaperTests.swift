@@ -167,4 +167,30 @@ final class DepthWallpaperTests: XCTestCase {
         store.deletePack(id: "custom-alpine")
         XCTAssertFalse(FileManager.default.fileExists(atPath: savedBase))
     }
+
+    func testCustomPackStoreRejectsTraversalIDs() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wijeti-depth-traversal-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let sibling = tempDir.appendingPathComponent("Important.json")
+        try Data("keep".utf8).write(to: sibling)
+        let srcBase = tempDir.appendingPathComponent("photo.jpg")
+        try Data("jpg".utf8).write(to: srcBase)
+
+        let store = DepthCustomPackStore.standard(settingsDirectory: tempDir)
+        store.deletePack(id: "..")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sibling.path))
+
+        XCTAssertThrowsError(
+            try store.saveCustomPack(
+                id: "../escape",
+                name: "Bad",
+                phases: [(phase: .day, baseSource: srcBase, maskSource: nil)]
+            )
+        ) { error in
+            XCTAssertEqual(error as? DepthCustomPackStore.StoreError, .invalidPackID("../escape"))
+        }
+    }
 }

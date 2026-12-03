@@ -19,6 +19,7 @@ public final class DynamicWallpaperController {
 
     /// Called whenever active state, frame or message changes, for the studio and tray.
     public var onStateChange: (() -> Void)?
+    public var onWillActivate: (() -> Void)?
 
     private let store: DynamicPackStore
     private let captureStore: WallpaperCaptureStore
@@ -63,6 +64,7 @@ public final class DynamicWallpaperController {
     /// Saves the pack, captures the current desktop, and starts scheduling immediately.
     @discardableResult
     public func apply(_ pack: DynamicWallpaperPack) throws -> DynamicWallpaperPack {
+        onWillActivate?()
         let stored = try store.save(pack)
         UserDefaults.standard.set(stored.id.uuidString, forKey: Self.activePackKey)
         // A saved capture may already hold the user's real desktop; re-capturing while a dynamic
@@ -172,48 +174,56 @@ public final class DynamicWallpaperController {
         timer?.tolerance = 5
     }
 
+    private nonisolated static let blendCIContext = CIContext(options: [.workingColorSpace: NSNull()])
+
     /// A short in-app dissolve: macOS has no cross-fade API for a changing desktop picture, so
     /// Wijeti writes the intermediate blends itself and swaps them in.
     private func paint(frame: DynamicFrame, fadingFrom previous: DynamicFrame?) {
         guard forceDesktopPictures() else { return }
-        guard let previous, previous.url != frame.url,
-              let fromImage = CIImage(contentsOf: previous.url),
-              let toImage = CIImage(contentsOf: frame.url)
-        else {
+        guard let previous, previous.url != frame.url else {
             setDesktopPicture(frame.url)
             return
         }
 
         let generation = fadeGeneration + 1
         fadeGeneration = generation
-        try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        let fromURL = previous.url
+        let toURL = frame.url
+        let cache = cacheDirectory
         let steps = 5
         for step in 1...steps {
             let progress = Double(step) / Double(steps)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16 * Double(step)) { [weak self] in
                 guard let self, self.fadeGeneration == generation, self.isActive else { return }
                 if progress >= 1 {
-                    self.setDesktopPicture(frame.url)
+                    self.setDesktopPicture(toURL)
                     self.cleanFadeFiles()
                     return
                 }
-                if let blended = Self.blend(fromImage, toImage, progress: progress, cache: self.cacheDirectory),
-                   self.setDesktopPicture(blended) {
-                    return
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    let blended = Self.blend(from: fromURL, to: toURL, progress: progress, cache: cache)
+                    Task { @MainActor [weak self] in
+                        guard let self, self.fadeGeneration == generation, self.isActive else { return }
+                        if let blended, self.setDesktopPicture(blended) {
+                            return
+                        }
+                        self.setDesktopPicture(toURL)
+                    }
                 }
-                self.setDesktopPicture(frame.url)
             }
         }
     }
 
-    private static func blend(_ from: CIImage, _ to: CIImage, progress: Double, cache: URL) -> URL? {
-        guard let filter = CIFilter(name: "CIDissolveTransition") else { return nil }
+    private nonisolated static func blend(from fromURL: URL, to toURL: URL, progress: Double, cache: URL) -> URL? {
+        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        guard let from = CIImage(contentsOf: fromURL),
+              let to = CIImage(contentsOf: toURL),
+              let filter = CIFilter(name: "CIDissolveTransition") else { return nil }
         filter.setValue(from, forKey: kCIInputImageKey)
         filter.setValue(to, forKey: kCIInputTargetImageKey)
         filter.setValue(progress, forKey: kCIInputTimeKey)
         guard let output = filter.outputImage else { return nil }
-        let context = CIContext(options: [.workingColorSpace: NSNull()])
-        guard let image = context.createCGImage(output, from: output.extent) else { return nil }
+        guard let image = blendCIContext.createCGImage(output, from: output.extent) else { return nil }
         let url = cache.appendingPathComponent("fade-\(UUID().uuidString).jpg")
         guard let destination = CGImageDestinationCreateWithURL(
             url as CFURL, "public.jpeg" as CFString, 1, nil
@@ -277,11 +287,7 @@ public final class DynamicWallpaperController {
     }
 
     static func displayUUID(for screen: NSScreen) -> String? {
-        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-        else { return nil }
-        let displayID = CGDirectDisplayID(number.uint32Value)
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else { return nil }
-        return CFUUIDCreateString(nil, uuid) as String
+        screen.wijetiDisplayUUID
     }
 
     // MARK: - Observers

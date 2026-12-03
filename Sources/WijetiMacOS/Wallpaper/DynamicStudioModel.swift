@@ -427,8 +427,7 @@ final class DynamicStudioModel: ObservableObject {
         }
         guard let issue = pack.validationIssue else {
             do {
-                host.videoWallpaper.setEnabled(false)
-                host.wallpaper.setMode(.off)
+                host.deactivateOtherWallpaperEngines(except: .dynamic)
                 let stored = try host.dynamicWallpaper.apply(pack)
                 pack = stored
                 isLive = true

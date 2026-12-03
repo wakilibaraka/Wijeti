@@ -11,7 +11,10 @@ import WijetiCore
 @MainActor
 final class DepthWallpaperSurface {
     let displayID: String
-    private let screen: NSScreen
+    private let fallbackScreen: NSScreen
+    private var currentScreen: NSScreen {
+        NSScreen.screens.first { ScreenIdentity.uuid(for: $0) == displayID } ?? fallbackScreen
+    }
     private let window: NSWindow
     private let container: NSView
 
@@ -30,6 +33,7 @@ final class DepthWallpaperSurface {
     private var clockStyle: DepthClockStyle = .default
     private var scrubberMinutes: Int?
     private var lastLoggedSignature = ""
+    private var loadGeneration = 0
 
     private final class ImageLayerView: NSView {
         override init(frame frameRect: NSRect) {
@@ -48,7 +52,7 @@ final class DepthWallpaperSurface {
     }
 
     init(screen: NSScreen, displayID: String) {
-        self.screen = screen
+        self.fallbackScreen = screen
         self.displayID = displayID
 
         window = NSWindow(
@@ -108,7 +112,7 @@ final class DepthWallpaperSurface {
     }
 
     func show() {
-        window.setFrame(screen.frame, display: true)
+        window.setFrame(currentScreen.frame, display: true)
         window.orderFrontRegardless()
         let sig = "\(window.windowNumber)|\(currentBasePath ?? "")|\(currentMaskPath ?? "")"
         if sig != lastLoggedSignature {
@@ -149,15 +153,22 @@ final class DepthWallpaperSurface {
         applyGeometry(slice)
         guard imagesChanged else { return }
 
-        let baseImage = Self.loadCGImage(at: baseURL)
-        let maskImage = maskURL.flatMap(Self.loadCGImage(at:))
-
-        let duration: TimeInterval = (animated && currentBasePath != nil) ? 1.2 : 0
-        transitionSlot(slots: baseSlots, activeIndex: &activeBaseSlot, image: baseImage, duration: duration)
-        transitionSlot(slots: maskSlots, activeIndex: &activeMaskSlot, image: maskImage, duration: duration)
-
+        let shouldAnimate = animated && currentBasePath != nil
         currentBasePath = basePath
         currentMaskPath = maskPath
+        loadGeneration += 1
+        let generation = loadGeneration
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let baseImage = Self.loadCGImage(at: baseURL)
+            let maskImage = maskURL.flatMap(Self.loadCGImage(at:))
+            Task { @MainActor [weak self] in
+                guard let self, self.loadGeneration == generation else { return }
+                let duration: TimeInterval = shouldAnimate ? 1.2 : 0
+                self.transitionSlot(.base, image: baseImage, duration: duration)
+                self.transitionSlot(.mask, image: maskImage, duration: duration)
+            }
+        }
     }
 
     /// Crops this display's share of the scene, and mirrors it when the arrangement asks.
@@ -185,7 +196,11 @@ final class DepthWallpaperSurface {
         for view in baseSlots + maskSlots {
             view.layer?.contentsGravity = whole ? .resizeAspectFill : .resize
             view.layer?.contentsRect = rect
-            view.layer?.setAffineTransform(flipped ? CGAffineTransform(scaleX: -1, y: 1) : .identity)
+            view.layer?.setAffineTransform(
+                flipped
+                    ? CGAffineTransform(translationX: view.bounds.width, y: 0).scaledBy(x: -1, y: 1)
+                    : .identity
+            )
         }
     }
 
@@ -206,7 +221,7 @@ final class DepthWallpaperSurface {
 
     /// Bounding rectangle of the Depth Clock in display-local top-left coordinates for snap guides.
     var clockFrameInDisplayTopLeft: CGRect {
-        let size = screen.frame.size
+        let size = currentScreen.frame.size
         let fontPoints = size.width * CGFloat(clockStyle.clampedFontSizeVw / 100.0)
         let boxWidth = min(size.width * 0.72, fontPoints * 3.1)
         let boxHeight = fontPoints * 1.05
@@ -226,15 +241,26 @@ final class DepthWallpaperSurface {
         window.orderOut(nil)
     }
 
+    private enum SlotKind {
+        case base, mask
+    }
+
     private func transitionSlot(
-        slots: [ImageLayerView],
-        activeIndex: inout Int,
+        _ kind: SlotKind,
         image: CGImage?,
         duration: TimeInterval
     ) {
-        let outgoing = slots[activeIndex]
-        activeIndex = (activeIndex + 1) % slots.count
-        let incoming = slots[activeIndex]
+        let slots = kind == .base ? baseSlots : maskSlots
+        let currentIndex = kind == .base ? activeBaseSlot : activeMaskSlot
+        guard slots.indices.contains(currentIndex) else { return }
+        let outgoing = slots[currentIndex]
+        let nextIndex = (currentIndex + 1) % slots.count
+        if kind == .base {
+            activeBaseSlot = nextIndex
+        } else {
+            activeMaskSlot = nextIndex
+        }
+        let incoming = slots[nextIndex]
 
         incoming.setImage(image)
         if duration > 0 {
@@ -244,8 +270,15 @@ final class DepthWallpaperSurface {
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 incoming.animator().alphaValue = image == nil ? 0 : 1
                 outgoing.animator().alphaValue = 0
-            } completionHandler: {
-                Task { @MainActor in outgoing.setImage(nil) }
+            } completionHandler: { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    let currentSlots = kind == .base ? self.baseSlots : self.maskSlots
+                    let activeIndex = kind == .base ? self.activeBaseSlot : self.activeMaskSlot
+                    guard currentSlots.indices.contains(activeIndex),
+                          outgoing !== currentSlots[activeIndex] else { return }
+                    outgoing.setImage(nil)
+                }
             }
         } else {
             incoming.alphaValue = image == nil ? 0 : 1
@@ -254,10 +287,9 @@ final class DepthWallpaperSurface {
         }
     }
 
-    private static func loadCGImage(at url: URL) -> CGImage? {
-        guard let nsImage = NSImage(contentsOf: url) else { return nil }
-        var rect = CGRect(origin: .zero, size: nsImage.size)
-        return nsImage.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+    private nonisolated static func loadCGImage(at url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: true] as CFDictionary)
     }
 }
 
@@ -295,26 +327,18 @@ struct DepthClockCanvasView: View {
 
     private var resolvedColor: Color {
         let hex = style.autoTint ? (clockTint ?? style.colorHex) : style.colorHex
-        return Color(depthHex: hex)
+        return Color(wijetiHex: hex, fallback: .white)
     }
 
     private func formattedTime(for date: Date) -> String {
-        let hour: Int
-        let minute: Int
+        let minutes: Int
         if let scrubberMinutes {
-            let m = ((scrubberMinutes % 1440) + 1440) % 1440
-            hour = m / 60
-            minute = m % 60
+            minutes = scrubberMinutes
         } else {
             let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
-            hour = comps.hour ?? 0
-            minute = comps.minute ?? 0
+            minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
         }
-        if style.use24Hour {
-            return String(format: "%02d:%02d", hour, minute)
-        }
-        let h12 = hour % 12 == 0 ? 12 : hour % 12
-        return String(format: "%d:%02d", h12, minute)
+        return DepthWallpaperSettings.formattedClockTime(minutes: minutes, use24Hour: style.use24Hour)
     }
 
     private func resolvedFont(size: CGFloat) -> Font {
@@ -342,17 +366,5 @@ struct DepthClockCanvasView: View {
         case 650..<750: return .bold
         default: return .heavy
         }
-    }
-}
-
-extension Color {
-    init(depthHex: String) {
-        let cleaned = depthHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var value: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&value)
-        let r = Double((value >> 16) & 0xFF) / 255.0
-        let g = Double((value >> 8) & 0xFF) / 255.0
-        let b = Double(value & 0xFF) / 255.0
-        self.init(red: r, green: g, blue: b)
     }
 }

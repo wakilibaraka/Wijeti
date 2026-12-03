@@ -3,10 +3,12 @@ import Foundation
 public struct ServerLaunchRequest: Equatable, Sendable {
     public var executable: URL
     public var arguments: [String]
+    public var environment: [String: String]
 
-    public init(executable: URL, arguments: [String]) {
+    public init(executable: URL, arguments: [String], environment: [String: String] = [:]) {
         self.executable = executable
         self.arguments = arguments
+        self.environment = environment
     }
 }
 
@@ -54,6 +56,7 @@ public final class ServerSupervisor {
     private let executable: URL
     private let argumentsForPort: (Int) -> [String]
     private let launcher: ServerProcessLaunching
+    private let environment: [String: String]
     private let maxPortOffset: Int
     private let restartDelay: TimeInterval
     private let scheduler: Scheduler
@@ -77,6 +80,7 @@ public final class ServerSupervisor {
         executable: URL,
         argumentsForPort: @escaping (Int) -> [String],
         launcher: ServerProcessLaunching,
+        environment: [String: String] = [:],
         maxPortOffset: Int = 20,
         restartDelay: TimeInterval = 1.0,
         scheduler: @escaping Scheduler = { delay, block in
@@ -89,6 +93,7 @@ public final class ServerSupervisor {
         self.executable = executable
         self.argumentsForPort = argumentsForPort
         self.launcher = launcher
+        self.environment = environment
         self.maxPortOffset = maxPortOffset
         self.restartDelay = restartDelay
         self.scheduler = scheduler
@@ -114,14 +119,18 @@ public final class ServerSupervisor {
         let launchGeneration = generation
         do {
             let handle = try launcher.launch(
-                ServerLaunchRequest(executable: executable, arguments: argumentsForPort(port))
+                ServerLaunchRequest(
+                    executable: executable,
+                    arguments: argumentsForPort(port),
+                    environment: environment
+                )
             )
             self.handle = handle
             isRunning = true
             log("launching widget server on port \(port): \(executable.lastPathComponent)")
 
             handle.onOutput = { [weak self] data in
-                guard let self else { return }
+                guard let self, self.generation == launchGeneration else { return }
                 for event in self.parser.consume(data) {
                     self.handle(event)
                 }
@@ -205,8 +214,11 @@ public final class ServerSupervisor {
         let exponent = max(0, consecutiveFailures - 1)
         nextRestartDelay = min(restartDelay * pow(2, Double(exponent)), Self.maxRestartDelay)
         restartScheduled = true
+        let restartGeneration = generation
         scheduler(nextRestartDelay) { [weak self] in
-            guard let self, !self.shuttingDown, !ProcessTermination.isTerminating else { return }
+            guard let self, self.generation == restartGeneration,
+                  !self.shuttingDown, !ProcessTermination.isTerminating
+            else { return }
             self.restartScheduled = false
             _ = self.start()
         }

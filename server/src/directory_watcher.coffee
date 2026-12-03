@@ -44,9 +44,11 @@ module.exports = (directoryPath, callback) ->
       rootPath: directoryPath,
     })
 
-  unregisterFiles = (path) ->
-    path = path.normalize()
-    for filePath in Object.keys(foundPaths) when filePath.indexOf(path) == 0
+  unregisterFiles = (targetPath) ->
+    targetPath = targetPath.normalize()
+    prefix = if targetPath.endsWith(paths.sep) then targetPath else targetPath + paths.sep
+    for filePath in Object.keys(foundPaths) when filePath == targetPath or filePath.indexOf(prefix) == 0
+      delete foundPaths[filePath]
       callback({type: 'removed', filePath: filePath, rootPath: directoryPath})
 
   # recursively walks the directory tree and calls onFound for every file it

@@ -46,12 +46,14 @@ public enum DynamicWallpaperScheduler {
         altitude: Double,
         azimuth: Double
     ) -> Int? {
+        guard altitude.isFinite, azimuth.isFinite else { return nil }
         var best: (index: Int, distance: Double)?
         for (index, frame) in pack.frames.enumerated() {
-            guard let frameAltitude = frame.altitude, let frameAzimuth = frame.azimuth else { continue }
-            var deltaAzimuth = frameAzimuth - azimuth
-            while deltaAzimuth > 180 { deltaAzimuth -= 360 }
-            while deltaAzimuth < -180 { deltaAzimuth += 360 }
+            guard let frameAltitude = frame.altitude, frameAltitude.isFinite,
+                  let frameAzimuth = frame.azimuth,
+                  let deltaAzimuth = SolarCalculator.wrappedAzimuthDelta(frameAzimuth, azimuth) else {
+                continue
+            }
             let deltaAltitude = frameAltitude - altitude
             let distance = sqrt(deltaAltitude * deltaAltitude + deltaAzimuth * deltaAzimuth)
             if best == nil || distance < best!.distance {

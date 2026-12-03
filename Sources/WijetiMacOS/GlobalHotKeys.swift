@@ -33,6 +33,15 @@ public final class GlobalHotKeyController {
 
     public init() {}
 
+    deinit {
+        for ref in refs {
+            UnregisterEventHotKey(ref)
+        }
+        if let handler {
+            RemoveEventHandler(handler)
+        }
+    }
+
     /// ⌃⌥⌘Space / ⌃⌥⌘← / ⌃⌥⌘→. Arrows are separate physical keys, so they are separate codes.
     public static func defaultBindings(togglePause: @escaping () -> Void,
                                        previous: @escaping () -> Void,

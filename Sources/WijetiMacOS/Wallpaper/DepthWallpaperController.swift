@@ -57,8 +57,8 @@ final class DepthWallpaperController {
         installObservers()
         if settings.hasActiveDisplays {
             rebuildAll(animated: false)
-            startMediaPolling()
         }
+        syncMediaPolling()
     }
 
     func stop() {
@@ -83,14 +83,12 @@ final class DepthWallpaperController {
         persist()
         if enabled {
             rebuildAll(animated: false)
-            startMediaPolling()
         } else {
             transitionTimer?.invalidate()
             transitionTimer = nil
-            mediaTimer?.invalidate()
-            mediaTimer = nil
             teardownWindows()
         }
+        syncMediaPolling()
         notifyChange()
     }
 
@@ -99,14 +97,12 @@ final class DepthWallpaperController {
         persist()
         if settings.hasActiveDisplays {
             rebuildAll(animated: animated)
-            if mediaTimer == nil { startMediaPolling() }
         } else {
             teardownWindows()
             transitionTimer?.invalidate()
             transitionTimer = nil
-            mediaTimer?.invalidate()
-            mediaTimer = nil
         }
+        syncMediaPolling()
         notifyChange()
     }
 
@@ -305,7 +301,7 @@ final class DepthWallpaperController {
     func applyManualMask(from maskURL: URL, toCustomPackID packID: String) throws {
         guard let index = settings.customPacks.firstIndex(where: { $0.id == packID }) else { return }
         var pack = settings.customPacks[index]
-        let dir = customPackStore.directory(forPackID: pack.id)
+        let dir = try customPackStore.validatedDirectory(forPackID: pack.id)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for pIdx in pack.phases.indices {
             let dest = dir.appendingPathComponent("\(pack.phases[pIdx].phase.rawValue)-mask-manual.png")
@@ -511,12 +507,23 @@ final class DepthWallpaperController {
         }
     }
 
+    private func syncMediaPolling() {
+        if settings.hasActiveDisplays && settings.companions.showMusicDock {
+            if mediaTimer == nil { startMediaPolling() }
+        } else {
+            mediaTimer?.invalidate()
+            mediaTimer = nil
+        }
+    }
+
     private func startMediaPolling() {
         mediaTimer?.invalidate()
         _ = nowPlayingProbe.track(maxAge: 0)
         mediaTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.settings.hasActiveDisplays else { return }
+                guard let self,
+                      self.settings.hasActiveDisplays,
+                      self.settings.companions.showMusicDock else { return }
                 _ = self.nowPlayingProbe.track(maxAge: 1.8)
                 self.refreshCompanions()
             }

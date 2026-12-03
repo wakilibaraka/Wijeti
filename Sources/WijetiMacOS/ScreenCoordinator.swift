@@ -35,6 +35,7 @@ public final class ScreenCoordinator {
     }
 
     private let argvPath: String
+    private let authToken: String?
     private let openExternal: (URL) -> Void
     private let bridge = BridgeHost()
     private let defaults: UserDefaults
@@ -60,9 +61,11 @@ public final class ScreenCoordinator {
     private var lastOverlapSignature = ""
     /// Web widgets draw inside their page, so their frames are only knowable by asking it. Polled
     /// at a slow rate (a warning does not need to be instant) and used by the dock/overlap check.
-    private var warnedWebFrames: [Int: [(id: String, rect: CGRect)]] = [:]
+    private var warnedWebFrames: [String: [(id: String, rect: CGRect)]] = [:]
     private var lastWebFramePoll = Date.distantPast
     private var pollingWebFrames = false
+    private var webFramePollGeneration = 0
+    private var pendingWebFramePolls = 0
     /// Per-display geometry authored in Edit Desktop Layout.
     private let layoutStore: WidgetLayoutStore
     private var editors: [String: WidgetLayoutEditorController] = [:]
@@ -115,10 +118,11 @@ public final class ScreenCoordinator {
 
     public var isEditingLayout: Bool { editingLayout }
 
-    public init(argvPath: String, openExternal: @escaping (URL) -> Void,
+    public init(argvPath: String, authToken: String? = nil, openExternal: @escaping (URL) -> Void,
                 defaults: UserDefaults = .standard,
                 layoutStore: WidgetLayoutStore = WidgetLayoutStore()) {
         self.argvPath = argvPath
+        self.authToken = authToken
         self.openExternal = openExternal
         self.defaults = defaults
         self.layoutStore = layoutStore
@@ -759,7 +763,8 @@ public final class ScreenCoordinator {
                 ))
             }
         }
-        for (screenID, frames) in warnedWebFrames {
+        for (key, frames) in warnedWebFrames {
+            guard let screenID = Int(key.split(separator: "-").first ?? "") else { continue }
             result[screenID, default: []].append(contentsOf: frames)
         }
         return result
@@ -785,23 +790,29 @@ public final class ScreenCoordinator {
     private func refreshWebFramesForWarnings() {
         guard let state = lastState, !pollingWebFrames else { return }
         guard Date().timeIntervalSince(lastWebFramePoll) > 8 else { return }
+        let screens = NSScreen.screens
+        for key in Array(warnedWebFrames.keys) where windows[key] == nil {
+            warnedWebFrames.removeValue(forKey: key)
+        }
         lastWebFramePoll = Date()
         pollingWebFrames = true
-        var asked = 0
-        for (index, screen) in NSScreen.screens.enumerated() {
+        webFramePollGeneration += 1
+        let generation = webFramePollGeneration
+        pendingWebFramePolls = 0
+        for (index, screen) in screens.enumerated() {
             for layer in WidgetLayer.allCases {
                 let key = "\(index + 1)-\(layer.rawValue)"
                 guard let web = windows[key] else { continue }
                 let ids = webWidgetIDs(state: state, screen: index + 1, layer: layer)
                 guard !ids.isEmpty else { continue }
-                asked += 1
+                pendingWebFramePolls += 1
                 web.controller.captureFrames(ids: ids) { [weak self] frames in
                     MainActor.assumeIsolated {
-                        guard let self else { return }
+                        guard let self, self.webFramePollGeneration == generation else { return }
                         // CSS frames are top-left of the page; bands are Cocoa bottom-left.
                         NSLog("web frames: %{public}d widget(s) on screen %{public}d %{public}@",
                               frames.count, index + 1, layer.rawValue)
-                        self.warnedWebFrames[index + 1] = frames.map { id, rect in
+                        self.warnedWebFrames[key] = frames.map { id, rect in
                             (id: id,
                              rect: CGRect(x: rect.minX,
                                           y: screen.frame.maxY - rect.minY - rect.height,
@@ -813,13 +824,21 @@ public final class ScreenCoordinator {
                         self.webFrameCache["\(index + 1)-\(layer.rawValue)"] = frames
                         self.warnAboutOverlaps()
                         self.autoSolveIfNeeded()
+                        self.pendingWebFramePolls = max(0, self.pendingWebFramePolls - 1)
+                        if self.pendingWebFramePolls == 0 {
+                            self.pollingWebFrames = false
+                        }
                     }
                 }
             }
         }
-        if asked == 0 { pollingWebFrames = false; return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            MainActor.assumeIsolated { self?.pollingWebFrames = false }
+        if pendingWebFramePolls == 0 { pollingWebFrames = false; return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.webFramePollGeneration == generation else { return }
+                self.pendingWebFramePolls = 0
+                self.pollingWebFrames = false
+            }
         }
     }
 
@@ -1440,7 +1459,7 @@ public final class ScreenCoordinator {
                 } else {
                     let window = DesktopWindow(frame: area)
                     window.apply(type: layer.windowType)
-                    let controller = WidgetWebViewController(argvPath: argvPath)
+                    let controller = WidgetWebViewController(argvPath: argvPath, authToken: authToken)
                     controller.webView.autoresizingMask = [.width, .height]
                     controller.webView.frame = CGRect(origin: .zero, size: area.size)
                     controller.onOpenExternal = openExternal
@@ -1468,18 +1487,21 @@ public final class ScreenCoordinator {
         }
 
         for (key, entry) in windows where wanted[key] == nil {
+            entry.controller.shutdown()
             entry.window.orderOut(nil)
             entry.window.close()
+            warnedWebFrames.removeValue(forKey: key)
         }
         windows = wanted
         MainActor.assumeIsolated { applyCalmAlpha() }
+        let summaryScreen = screens.first ?? NSScreen.main ?? NSScreen.screens.first
         NSLog(
             "screens synced: %d window(s) across %d screen(s) work=%dx%d %@",
             wanted.count,
             screens.count,
             Int(areas.first?.width ?? 0),
             Int(areas.first?.height ?? 0),
-            geometrySummary(for: screens.first ?? NSScreen.main ?? NSScreen.screens[0])
+            summaryScreen.map(geometrySummary(for:)) ?? "none"
         )
     }
 
@@ -1542,19 +1564,24 @@ public final class ScreenCoordinator {
     }
 }
 
+extension NSScreen {
+    var wijetiDisplayUUID: String? {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        guard let number = deviceDescription[key] as? NSNumber else { return nil }
+        let displayID = CGDirectDisplayID(number.uint32Value)
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+            return nil
+        }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+}
+
 /// Stable identity for layout persistence. `NSScreen` only exposes a display number, which can
 /// change when displays are rearranged; the CoreGraphics UUID survives unplug/replug.
 @MainActor
 enum ScreenIdentity {
     static func uuid(for screen: NSScreen) -> String {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        if let number = screen.deviceDescription[key] as? NSNumber {
-            let displayID = CGDirectDisplayID(number.uint32Value)
-            if let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() {
-                return CFUUIDCreateString(nil, uuid) as String
-            }
-        }
-        return "name:\(screen.localizedName)"
+        screen.wijetiDisplayUUID ?? "name:\(screen.localizedName)"
     }
 }
 

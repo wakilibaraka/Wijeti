@@ -33,7 +33,7 @@ final class FanSpeedReader {
 
     // MARK: - SMC plumbing
 
-    private struct SMCVersion {
+    struct SMCVersion {
         var major: UInt8 = 0
         var minor: UInt8 = 0
         var build: UInt8 = 0
@@ -41,7 +41,7 @@ final class FanSpeedReader {
         var release: UInt16 = 0
     }
 
-    private struct SMCPLimitData {
+    struct SMCPLimitData {
         var version: UInt16 = 0
         var length: UInt16 = 0
         var cpuPLimit: UInt32 = 0
@@ -49,13 +49,16 @@ final class FanSpeedReader {
         var memPLimit: UInt32 = 0
     }
 
-    private struct SMCKeyInfo {
+    struct SMCKeyInfo {
         var dataSize: UInt32 = 0
         var dataType: UInt32 = 0
         var dataAttributes: UInt8 = 0
+        var padding0: UInt8 = 0
+        var padding1: UInt8 = 0
+        var padding2: UInt8 = 0
     }
 
-    private struct SMCKeyData {
+    struct SMCKeyData {
         var key: UInt32 = 0
         var vers = SMCVersion()
         var pLimitData = SMCPLimitData()
@@ -97,7 +100,7 @@ final class FanSpeedReader {
         )
     }
 
-    private static func fourCharCode(_ text: String) -> UInt32 {
+    static func fourCharCode(_ text: String) -> UInt32 {
         text.utf8.reduce(0) { ($0 << 8) | UInt32($1) }
     }
 
@@ -123,29 +126,34 @@ final class FanSpeedReader {
         return withUnsafeBytes(of: output.bytes) { Array($0.prefix(Int(size))) }
     }
 
-    /// Decodes the three encodings fans actually use: `flt ` (big-endian float), `fpe2` (fixed
+    /// Decodes the three encodings fans actually use: `flt ` (little-endian float), `fpe2` (fixed
     /// point, quarter steps) and `sp78` (signed fixed point, 1/256 steps).
-    private func readNumber(_ key: String) -> Double? {
-        guard openIfNeeded() else { return nil }
-        let code = Self.fourCharCode(key)
-        guard let info = keyInfo(code), let bytes = rawBytes(code, size: info.size) else { return nil }
-
-        switch info.dataType {
-        case Self.fourCharCode("flt "):
+    static func decodeNumber(dataType: UInt32, bytes: [UInt8]) -> Double? {
+        switch dataType {
+        case fourCharCode("flt "):
             guard bytes.count >= 4 else { return nil }
-            let raw = UInt32(bytes[0]) << 24 | UInt32(bytes[1]) << 16
-                | UInt32(bytes[2]) << 8 | UInt32(bytes[3])
+            let raw = UInt32(bytes[0])
+                | (UInt32(bytes[1]) << 8)
+                | (UInt32(bytes[2]) << 16)
+                | (UInt32(bytes[3]) << 24)
             let value = Float(bitPattern: raw)
             return value.isFinite ? Double(value) : nil
-        case Self.fourCharCode("fpe2"):
+        case fourCharCode("fpe2"):
             guard bytes.count >= 2 else { return nil }
             return Double(UInt16(bytes[0]) << 8 | UInt16(bytes[1])) / 4
-        case Self.fourCharCode("sp78"):
+        case fourCharCode("sp78"):
             guard bytes.count >= 2 else { return nil }
             let raw = Int16(bitPattern: UInt16(bytes[0]) << 8 | UInt16(bytes[1]))
             return Double(raw) / 256
         default:
             return nil
         }
+    }
+
+    private func readNumber(_ key: String) -> Double? {
+        guard openIfNeeded() else { return nil }
+        let code = Self.fourCharCode(key)
+        guard let info = keyInfo(code), let bytes = rawBytes(code, size: info.size) else { return nil }
+        return Self.decodeNumber(dataType: info.dataType, bytes: bytes)
     }
 }

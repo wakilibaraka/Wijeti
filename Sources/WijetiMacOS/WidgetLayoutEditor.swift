@@ -80,6 +80,18 @@ public final class WidgetLayoutEditorController {
         overlay.externalSnapFrames = externalSnapFrames
         overlay.needsDisplay = true
     }
+
+    var windowNumber: Int { window.windowNumber }
+    var undoCount: Int { overlay.undoCount }
+
+    func setItemsForTesting(_ items: [Item], selected: String? = nil) {
+        overlay.items = items
+        overlay.selectedID = selected ?? items.first?.id
+    }
+
+    func sendMouseDownForTesting(_ event: NSEvent) { overlay.mouseDown(with: event) }
+    func sendMouseDraggedForTesting(_ event: NSEvent) { overlay.mouseDragged(with: event) }
+    func sendMouseUpForTesting(_ event: NSEvent) { overlay.mouseUp(with: event) }
 }
 
 private final class WidgetLayoutEditorWindow: NSWindow {
@@ -146,6 +158,7 @@ private final class WidgetLayoutEditorView: NSView {
     private var geometryBeforeDrag: WidgetGeometry?
     private var guides: [SnapGuide] = []
     private var undoStack: [UndoEntry] = []
+    var undoCount: Int { undoStack.count }
     private var redoStack: [UndoEntry] = []
     private var toolbarButtons: [(rect: CGRect, action: ToolbarAction)] = []
     private let engine = WidgetSnapEngine()
@@ -543,9 +556,6 @@ private final class WidgetLayoutEditorView: NSView {
                     y: handle.movesTop ? start.maxY - height : start.minY,
                     width: width, height: height
                 )
-                item.geometry.contentScale = min(max(startScale * scale,
-                                                     WidgetGeometry.scaleRange.lowerBound),
-                                                 WidgetGeometry.scaleRange.upperBound)
             } else {
                 if handle.movesLeft {
                     frame.origin.x = start.minX + dx
@@ -558,7 +568,16 @@ private final class WidgetLayoutEditorView: NSView {
                 }
                 if handle.movesBottom { frame.size.height = start.height + dy }
             }
-            item.frame = snap.clampResize(frame, in: bounds)
+            let clamped = snap.clampResize(frame, in: bounds)
+            item.frame = clamped
+            if handle.isCorner {
+                let scaleX = clamped.width / max(start.width, 1)
+                let scaleY = clamped.height / max(start.height, 1)
+                let appliedScale = abs(scaleX - 1) >= abs(scaleY - 1) ? scaleX : scaleY
+                item.geometry.contentScale = min(max(startScale * appliedScale,
+                                                     WidgetGeometry.scaleRange.lowerBound),
+                                                 WidgetGeometry.scaleRange.upperBound)
+            }
             guides = []
         }
         replace(item)
@@ -580,10 +599,12 @@ private final class WidgetLayoutEditorView: NSView {
         replace(item)
         let before = geometryBeforeDrag ?? item.geometry
         geometryBeforeDrag = nil
-        undoStack.append(UndoEntry(id: item.id, before: before, after: normalized))
-        redoStack.removeAll()
         dragStartFrame = nil
-        onChange?(item.id, normalized)
+        if normalized != before {
+            undoStack.append(UndoEntry(id: item.id, before: before, after: normalized))
+            redoStack.removeAll()
+            onChange?(item.id, normalized)
+        }
         needsDisplay = true
     }
 

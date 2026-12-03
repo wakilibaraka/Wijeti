@@ -40,7 +40,23 @@ public final class PermissionProbe: NSObject, ObservableObject, CLLocationManage
 
     private let locationManager = CLLocationManager()
     private var bluetooth: CBCentralManager?
+    private var eventStore: EKEventStore?
+    private var contactStore: CNContactStore?
     private var activeObserver: NSObjectProtocol?
+
+    private func sharedEventStore() -> EKEventStore {
+        if let eventStore { return eventStore }
+        let created = EKEventStore()
+        eventStore = created
+        return created
+    }
+
+    private func sharedContactStore() -> CNContactStore {
+        if let contactStore { return contactStore }
+        let created = CNContactStore()
+        contactStore = created
+        return created
+    }
 
     public override init() {
         super.init()
@@ -207,11 +223,11 @@ public final class PermissionProbe: NSObject, ObservableObject, CLLocationManage
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
             openSettings(spec)
         case ("calendars", .notDetermined):
-            EKEventStore().requestFullAccessToEvents { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
+            sharedEventStore().requestFullAccessToEvents { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
         case ("reminders", .notDetermined):
-            EKEventStore().requestFullAccessToReminders { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
+            sharedEventStore().requestFullAccessToReminders { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
         case ("contacts", .notDetermined):
-            CNContactStore().requestAccess(for: .contacts) { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
+            sharedContactStore().requestAccess(for: .contacts) { [weak self] _, _ in Task { @MainActor in self?.refresh() } }
         case ("photos", .notDetermined):
             PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] _ in Task { @MainActor in self?.refresh() } }
         case ("camera", .notDetermined):

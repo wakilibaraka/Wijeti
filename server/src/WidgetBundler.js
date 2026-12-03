@@ -24,7 +24,7 @@ module.exports = function WidgetBundler() {
   };
 
   api.get = function get(id) {
-    return bundles[id].widget.body;
+    return bundles[id] && bundles[id].widget ? bundles[id].widget.body : undefined;
   };
 
   function addWidget(id, filePath, emit) {

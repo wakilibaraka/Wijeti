@@ -17,12 +17,14 @@ struct SnapGen {
             let dockBand = value(of: "--dock-band").flatMap(Double.init) ?? 0
             let overlap = value(of: "--overlap").flatMap(WidgetOverlap.init(rawValue:)) ?? .spread
             let clearance = value(of: "--clearance").flatMap(DockClearance.init(rawValue:)) ?? .keepClear
+            let bridgeDir = value(of: "--bridge-dir").map { URL(fileURLWithPath: $0, isDirectory: true) }
             MainActor.assumeIsolated {
                 nativeWidgetsProof(
                     to: URL(fileURLWithPath: CommandLine.arguments[i + 1]),
                     dockBand: dockBand,
                     overlap: overlap,
-                    clearance: clearance
+                    clearance: clearance,
+                    bridgeDirectory: bridgeDir
                 )
             }
             exit(0)
@@ -33,6 +35,8 @@ struct SnapGen {
             presetsDir = bundled
         } else {
             presetsDir = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
                 .deletingLastPathComponent()
                 .appendingPathComponent("Resources/presets")
         }

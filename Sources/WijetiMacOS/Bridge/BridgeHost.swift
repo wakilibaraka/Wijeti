@@ -7,6 +7,7 @@ import WijetiCore
 /// Wijeti writes one file and reads one file. It never writes `katikati-state.json`, and it never
 /// trusts that file's `pid` without asking the system whether that pid still belongs to KatiKati.
 public final class BridgeHost {
+    private static let ioLock = NSRecursiveLock()
     public let paths: BridgePaths
 
     public init(paths: BridgePaths = .standard()) {
@@ -14,17 +15,21 @@ public final class BridgeHost {
     }
 
     public var katiKatiState: KatiKatiBridgeState? {
-        BridgeFile(url: paths.katiKatiState).read(KatiKatiBridgeState.self)
+        Self.ioLock.lock(); defer { Self.ioLock.unlock() }
+        return BridgeFile(url: paths.katiKatiState).read(KatiKatiBridgeState.self)
     }
 
     public func publish(_ state: WijetiBridgeState) {
+        Self.ioLock.lock()
         do {
             try BridgeFile(url: paths.wijetiState).write(state)
         } catch {
+            Self.ioLock.unlock()
             NSLog("bridge: could not write %@: %@", paths.wijetiState.lastPathComponent,
                   String(describing: error))
             return
         }
+        Self.ioLock.unlock()
         DistributedNotificationCenter.default().postNotificationName(
             BridgeContract.wijetiChanged, object: nil, userInfo: nil, deliverImmediately: true
         )
@@ -61,6 +66,7 @@ public final class BridgeHost {
         roles: [String: String] = [:],
         safeAreas: [SafeAreaPublication] = []
     ) {
+        Self.ioLock.lock(); defer { Self.ioLock.unlock() }
         var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)
             ?? WijetiBridgeState(peer: Self.ownPeer)
         state.peer = Self.ownPeer
@@ -75,6 +81,7 @@ public final class BridgeHost {
     /// Wijeti already published. The wallpaper engine writes its own claims on every paint, so a
     /// plain overwrite here would lose the widget hand-off within seconds.
     public func claim(_ surfaces: [BridgeSurface]) {
+        Self.ioLock.lock(); defer { Self.ioLock.unlock() }
         var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)
             ?? WijetiBridgeState(peer: Self.ownPeer)
         state.peer = Self.ownPeer

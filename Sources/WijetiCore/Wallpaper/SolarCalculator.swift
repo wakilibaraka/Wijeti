@@ -83,7 +83,9 @@ public enum SolarCalculator {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let start = calendar.startOfDay(for: date)
-        let utc = utcComponents(date)
+        let step = sampleInterval > 0 ? sampleInterval : 10 * 60
+        let noonDate = calendar.date(byAdding: .hour, value: 12, to: start) ?? start
+        let utc = utcComponents(noonDate)
         let jdNoon = julianDay(
             year: utc.year, month: utc.month, day: utc.day, hour: 12.0
         )
@@ -99,7 +101,7 @@ public enum SolarCalculator {
             )
             let position = position(latitude: latitude, longitude: longitude, julianDay: jd)
             samples.append(SolarSample(timestamp: instant, altitude: position.altitude, azimuth: position.azimuth))
-            offset += sampleInterval
+            offset += step
         }
 
         let noonPosition = position(latitude: latitude, longitude: longitude, julianDay: jdNoon)
@@ -109,9 +111,10 @@ public enum SolarCalculator {
 
         // The NOAA noon expression is UTC minutes; a local clock needs the zone's offset for
         // that day (which already includes DST).
-        let zoneOffset = Double(timeZone.secondsFromGMT(for: date)) / 60
+        let zoneOffset = Double(timeZone.secondsFromGMT(for: noonDate)) / 60
         let noonMinutesUTC = 720 - 4 * longitude - noonPosition.equationOfTimeMinutes
-        let noonMinutes = noonMinutesUTC + zoneOffset
+        var noonMinutes = (noonMinutesUTC + zoneOffset).truncatingRemainder(dividingBy: 1440)
+        if noonMinutes < 0 { noonMinutes += 1440 }
 
         var sunrise: Date?
         var sunset: Date?
@@ -144,10 +147,19 @@ public enum SolarCalculator {
 
     /// Equirectangular distance with the azimuth wrap handled, matching Equinox's Euclidean
     /// (altitude, azimuth) matching rule.
+    public static func wrappedAzimuthDelta(_ lhs: Double, _ rhs: Double) -> Double? {
+        guard lhs.isFinite, rhs.isFinite else { return nil }
+        var delta = (lhs - rhs).truncatingRemainder(dividingBy: 360)
+        if delta > 180 { delta -= 360 }
+        if delta < -180 { delta += 360 }
+        return delta
+    }
+
     public static func distance(altitude: Double, azimuth: Double, to sample: SolarSample) -> Double {
-        var deltaAzimuth = azimuth - sample.azimuth
-        while deltaAzimuth > 180 { deltaAzimuth -= 360 }
-        while deltaAzimuth < -180 { deltaAzimuth += 360 }
+        guard altitude.isFinite, sample.altitude.isFinite,
+              let deltaAzimuth = wrappedAzimuthDelta(azimuth, sample.azimuth) else {
+            return .infinity
+        }
         let deltaAltitude = altitude - sample.altitude
         return sqrt(deltaAltitude * deltaAltitude + deltaAzimuth * deltaAzimuth)
     }

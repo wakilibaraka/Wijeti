@@ -16,13 +16,16 @@ struct DepthCompanionSnapshot: Equatable {
 @MainActor
 final class DepthCompanionWindow {
     let displayID: String
-    private let screen: NSScreen
+    private let fallbackScreen: NSScreen
+    private var currentScreen: NSScreen {
+        NSScreen.screens.first { ScreenIdentity.uuid(for: $0) == displayID } ?? fallbackScreen
+    }
     private let window: NSWindow
     private let hosting: NSHostingView<DepthCompanionView>
     private var loggedVisible = false
 
     init(screen: NSScreen, displayID: String) {
-        self.screen = screen
+        self.fallbackScreen = screen
         self.displayID = displayID
 
         window = NSWindow(
@@ -64,7 +67,7 @@ final class DepthCompanionWindow {
             window.orderOut(nil)
             return
         }
-        window.setFrame(screen.visibleFrame, display: true)
+        window.setFrame(currentScreen.visibleFrame, display: true)
         hosting.rootView = DepthCompanionView(settings: settings, snapshot: snapshot)
         window.orderFrontRegardless()
         if !loggedVisible {

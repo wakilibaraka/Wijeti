@@ -428,4 +428,62 @@ final class DynamicWallpaperSchedulerTests: XCTestCase {
             DynamicFrame(filePath: "/tmp/b", appearance: .dark, isPrimaryDark: true)
         ]).validationIssue)
     }
+
+    func testNonFiniteAndHugeAzimuthAndFractionDoNotCrashOrHang() {
+        var solar = DynamicWallpaperPack(mode: .solar, frames: [
+            DynamicFrame(filePath: "/tmp/a"),
+            DynamicFrame(filePath: "/tmp/b"),
+        ])
+        let solarPlist: [String: Any] = [
+            "si": [
+                ["i": 0 as Any, "a": 10.0, "z": 1e20] as [String: Any],
+                ["i": 1 as Any, "a": Double.nan, "z": Double.infinity] as [String: Any],
+            ]
+        ]
+        DynamicHeicImporter.applyMetadata(solarPlist, mode: .solar, to: &solar)
+        XCTAssertEqual(solar.frames[0].altitude, 10.0)
+        XCTAssertNil(solar.frames[1].altitude)
+        XCTAssertNil(solar.frames[1].azimuth)
+        XCTAssertEqual(DynamicWallpaperScheduler.solarFrameIndex(in: solar, altitude: 10.0, azimuth: 1e20), 0)
+        XCTAssertNil(DynamicWallpaperScheduler.solarFrameIndex(in: solar, altitude: .nan, azimuth: 0))
+
+        let sample = SolarSample(timestamp: Date(), altitude: 10, azimuth: 1e20)
+        XCTAssertTrue(SolarCalculator.distance(altitude: 10, azimuth: -1e20, to: sample).isFinite)
+        XCTAssertEqual(SolarCalculator.distance(altitude: .infinity, azimuth: 0, to: sample), .infinity)
+
+        var timePack = DynamicWallpaperPack(mode: .time, frames: [
+            DynamicFrame(filePath: "/tmp/a"),
+            DynamicFrame(filePath: "/tmp/b"),
+            DynamicFrame(filePath: "/tmp/c"),
+        ])
+        let timePlist: [String: Any] = [
+            "ti": [
+                ["i": 0 as Any, "t": Double.nan] as [String: Any],
+                ["i": 1 as Any, "t": Double.infinity] as [String: Any],
+                ["i": 2 as Any, "t": 1e20] as [String: Any],
+            ]
+        ]
+        DynamicHeicImporter.applyMetadata(timePlist, mode: .time, to: &timePack)
+        XCTAssertNil(timePack.frames[0].timeMinutes)
+        XCTAssertNil(timePack.frames[1].timeMinutes)
+        XCTAssertEqual(timePack.frames[2].timeMinutes, 1439)
+    }
+
+    func testNegativeLongitudeNoonStaysOnSameDayAndNonPositiveSampleIntervalTerminates() {
+        let la = TimeZone(identifier: "America/Los_Angeles")!
+        let date = ISO8601DateFormatter().date(from: "2026-06-21T23:30:00-07:00")!
+        let day = SolarCalculator.day(
+            latitude: 37.77,
+            longitude: -122.42,
+            date: date,
+            timeZone: la,
+            sampleInterval: 0
+        )
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = la
+        let noonParts = calendar.dateComponents([.day, .hour], from: day.solarNoon)
+        XCTAssertEqual(noonParts.day, 21)
+        XCTAssertTrue((12...14).contains(noonParts.hour ?? -1))
+        XCTAssertFalse(day.samples.isEmpty)
+    }
 }

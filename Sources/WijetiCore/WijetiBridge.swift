@@ -474,6 +474,12 @@ public struct WidgetSlot: Codable, Equatable, Sendable {
     }
 }
 
+public enum InlineWidgetKind: String, Sendable {
+    case clock, dayProgress
+
+    public static let sharingKey = "com.wijeti.shareInlineWidgets"
+}
+
 public struct WidgetPublication: Codable, Equatable, Sendable {
     public var id: String
     public var title: String
@@ -481,15 +487,23 @@ public struct WidgetPublication: Codable, Equatable, Sendable {
     public var screens: [Int]
     public var inBackground: Bool
     public var frame: WidgetSlot?
+    /// Optional capability. Older readers ignore it and unknown renderers stay unavailable.
+    public var inlineRenderer: String?
+
+    public var inlineKind: InlineWidgetKind? {
+        guard !hidden else { return nil }
+        return inlineRenderer.flatMap(InlineWidgetKind.init(rawValue:))
+    }
 
     public init(id: String, title: String = "", hidden: Bool = false, screens: [Int] = [],
-                inBackground: Bool = false, frame: WidgetSlot? = nil) {
+                inBackground: Bool = false, frame: WidgetSlot? = nil, inlineKind: InlineWidgetKind? = nil) {
         self.id = id
         self.title = title
         self.hidden = hidden
         self.screens = screens
         self.inBackground = inBackground
         self.frame = frame
+        self.inlineRenderer = inlineKind?.rawValue
     }
 }
 
@@ -546,9 +560,9 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
     public mutating func updateWallpaper(_ publication: WallpaperPublication, claimed: Bool, peer: BridgePeer) {
         self.peer = peer
         wallpaper = publication
-        claimedSurfaces = claimed
-            ? BridgeClaimMerge.adding([.wallpaper], to: claimedSurfaces)
-            : BridgeClaimMerge.removing([.wallpaper], from: claimedSurfaces)
+        var surfaces = Set(claimedSurfaces)
+        if claimed { surfaces.insert(.wallpaper) } else { surfaces.remove(.wallpaper) }
+        claimedSurfaces = BridgeSurface.allCases.filter { surfaces.contains($0) }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -598,7 +612,7 @@ public enum BridgeArbitration {
         switch (delegated, claimed) {
         case (true, true): return wijetiRunning ? .wijeti : .katiKati
         case (true, false): return .katiKati
-        case (false, true): return .conflict
+        case (false, true): return wijetiRunning ? .conflict : .katiKati
         case (false, false): return .katiKati
         }
     }
@@ -683,10 +697,26 @@ public struct BridgeFile: Sendable {
         var merged = existing
         for (key, value) in fresh { merged[key] = value }
         let data = try JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys])
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let parent = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(
+            at: parent,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        let tempURL = parent.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        guard FileManager.default.createFile(
+            atPath: tempURL.path,
+            contents: data,
+            attributes: [.posixPermissions: 0o600]
+        ) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        if FileManager.default.fileExists(atPath: url.path) {
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
+        } else {
+            try FileManager.default.moveItem(at: tempURL, to: url)
+        }
     }
 
     public func remove() throws {

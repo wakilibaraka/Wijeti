@@ -15,7 +15,7 @@ struct WidgetInstanceInspector: View {
 
     private var accent: Binding<Color> {
         Binding(
-            get: { Color(depthHex: instance.style?.accentHex ?? NativeWidgetStyle.style(for: instance.kind).accentHex) },
+            get: { Color(wijetiHex: instance.style?.accentHex ?? NativeWidgetStyle.style(for: instance.kind).accentHex, fallback: .accentColor) },
             set: { color in
                 guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
                 style.accentHex.wrappedValue = String(format: "#%02X%02X%02X",
@@ -38,7 +38,7 @@ struct WidgetInstanceInspector: View {
                 ForEach(["Obsidian", "Sky", "Mint", "Ember"], id: \.self) { name in
                     let hex = ["Obsidian": "#52525B", "Sky": "#38BDF8", "Mint": "#38DBAD", "Ember": "#F97316"][name]
                     Button { style.accentHex.wrappedValue = hex } label: {
-                        Circle().fill(Color(depthHex: hex ?? "#52525B")).frame(width: 17, height: 17)
+                        Circle().fill(Color(wijetiHex: hex ?? "#52525B", fallback: .secondary)).frame(width: 17, height: 17)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(name)

@@ -11,7 +11,10 @@ detectWidgetHover = require './src/detectWidgetHover'
 
 
 window.onload = ->
-  sharedSocket.open("ws://#{window.location.host}")
+  wsUrl = "ws://#{window.location.host}"
+  if window.__WIJETI_TOKEN__
+    wsUrl += "/?token=#{encodeURIComponent(window.__WIJETI_TOKEN__)}"
+  sharedSocket.open(wsUrl)
   path = window.location.pathname.split('/')
   screen =
     id: Number(path[1])

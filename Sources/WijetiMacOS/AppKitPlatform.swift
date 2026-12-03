@@ -34,11 +34,6 @@ public final class AppKitPlatform: HostPlatform {
             .appendingPathComponent("Wijeti", isDirectory: true)
     }
 
-    /// Settings file handed to the server via `-s`; the host reads and writes the same file.
-    public var widgetSettingsFile: URL {
-        preferencesDirectory.appendingPathComponent("WidgetSettings.json")
-    }
-
     /// Where the widget server is told to look (`-d`).
     ///
     /// A folder chosen in settings wins over the default. It has to be resolvable before the

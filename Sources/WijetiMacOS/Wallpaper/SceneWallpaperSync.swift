@@ -22,6 +22,7 @@ final class SceneWallpaperSync {
     private let store: WallpaperCaptureStore
     private var capture: WallpaperCapture
     private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
     /// Display UUID → the file this object last painted there.
     private var painted: [String: String] = [:]
 
@@ -47,7 +48,7 @@ final class SceneWallpaperSync {
     }
 
     func start() {
-        guard observers.isEmpty else { return }
+        guard observers.isEmpty, workspaceObservers.isEmpty else { return }
         let center = NotificationCenter.default
         observers.append(center.addObserver(
             forName: DepthWallpaperController.didChangeNotification, object: nil, queue: .main
@@ -59,7 +60,7 @@ final class SceneWallpaperSync {
         ) { [weak self] _ in
             Task { @MainActor in self?.sync(reason: "displays") }
         })
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+        workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.sync(reason: "wake") }
@@ -70,6 +71,9 @@ final class SceneWallpaperSync {
     func stop() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspaceObservers.forEach { workspace.removeObserver($0) }
+        workspaceObservers.removeAll()
         restore(reason: "stop")
     }
 

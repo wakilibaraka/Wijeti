@@ -109,6 +109,29 @@ test('removing folders', (t) => {
   execSync('rm -rf ' + newPath);
 });
 
+test('shared-prefix siblings are not unregistered on delete', (t) => {
+  t.timeoutAfter(1000);
+  const tmpDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'wijeti-watch-prefix-'));
+  const fooFile = path.join(tmpDir, 'foo.jsx');
+  const foobarFile = path.join(tmpDir, 'foobar.jsx');
+  fs.writeFileSync(fooFile, "export const refreshFrequency = false;");
+  fs.writeFileSync(foobarFile, "export const refreshFrequency = false;");
+
+  const events = [];
+  const stop = DirWatcher(tmpDir, (event) => events.push(event));
+  setTimeout(() => {
+    events.length = 0;
+    fs.unlinkSync(fooFile);
+    setTimeout(() => {
+      stop();
+      const removed = events.filter((e) => e.type === 'removed').map((e) => path.basename(e.filePath));
+      t.deepEqual(removed, ['foo.jsx']);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      t.end();
+    }, 200);
+  }, 200);
+});
+
 test('stopping', (t) => {
   stopWatching();
   t.pass('it can be stopped');

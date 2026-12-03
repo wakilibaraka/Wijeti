@@ -175,6 +175,9 @@ final class WijetiBridgeTests: XCTestCase {
         // Both think they own it.
         XCTAssertEqual(BridgeArbitration.owner(of: .wallpaper, katiKati: nil, wijeti: claimed,
                                                wijetiRunning: true), .conflict)
+        // Stale claim when Wijeti is no longer running falls back to KatiKati.
+        XCTAssertEqual(BridgeArbitration.owner(of: .wallpaper, katiKati: nil, wijeti: claimed,
+                                               wijetiRunning: false), .katiKati)
         XCTAssertEqual(BridgeArbitration.owner(of: .desktopWidgets, katiKati: katiKati, wijeti: claimed,
                                                wijetiRunning: true), .katiKati)
     }

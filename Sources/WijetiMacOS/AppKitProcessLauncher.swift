@@ -15,15 +15,38 @@ final class AppKitProcessHandle: ServerProcessHandle {
     var onOutput: ((Data) -> Void)?
     var onTermination: ((Int32) -> Void)?
 
+    private let registryLock = NSLock()
+    private var registeredPID: Int32?
+    private var didTerminate = false
+
     var isRunning: Bool { process.isRunning }
 
     init() {
         Self.forward(stdoutPipe, to: self)
         Self.forward(stderrPipe, to: self)
         process.terminationHandler = { [weak self] finished in
-            ChildProcessRegistry.shared.unregister(finished.processIdentifier)
+            let pidToUnregister: Int32
+            if let self {
+                self.registryLock.lock()
+                self.didTerminate = true
+                pidToUnregister = self.registeredPID ?? finished.processIdentifier
+                self.registeredPID = nil
+                self.registryLock.unlock()
+            } else {
+                pidToUnregister = finished.processIdentifier
+            }
+            ChildProcessRegistry.shared.unregister(pidToUnregister)
             DispatchQueue.main.async { self?.onTermination?(finished.terminationStatus) }
         }
+    }
+
+    func markLaunched(pid: Int32) {
+        registryLock.lock()
+        if !didTerminate, pid > 0 {
+            registeredPID = pid
+            ChildProcessRegistry.shared.register(pid)
+        }
+        registryLock.unlock()
     }
 
     /// SIGTERM, then SIGKILL if the child ignores it: a hung node would otherwise keep the
@@ -60,6 +83,8 @@ final class AppKitProcessHandle: ServerProcessHandle {
     /// otherwise chunks from the two streams could interleave mid-line and corrupt an event.
     private static func forward(_ pipe: Pipe, to handle: AppKitProcessHandle) {
         var partial = Data()
+        let maxPartialBytes = 64 * 1024
+        let retainedTailBytes = 4 * 1024
         pipe.fileHandleForReading.readabilityHandler = { [weak handle] fileHandle in
             let data = fileHandle.availableData
             guard !data.isEmpty else {
@@ -72,9 +97,17 @@ final class AppKitProcessHandle: ServerProcessHandle {
                 return
             }
             partial.append(data)
-            guard let newline = partial.lastIndex(of: 0x0A) else { return }
+            guard let newline = partial.lastIndex(of: 0x0A) else {
+                if partial.count > maxPartialBytes {
+                    partial = Data(partial.suffix(retainedTailBytes))
+                }
+                return
+            }
             let complete = partial[partial.startIndex...newline]
             partial = Data(partial[partial.index(after: newline)...])
+            if partial.count > maxPartialBytes {
+                partial = Data(partial.suffix(retainedTailBytes))
+            }
             let chunk = Data(complete)
             DispatchQueue.main.async { handle?.onOutput?(chunk) }
         }
@@ -88,12 +121,19 @@ public final class AppKitProcessLauncher: ServerProcessLaunching {
         let handle = AppKitProcessHandle()
         handle.process.executableURL = request.executable
         handle.process.arguments = request.arguments
+        if !request.environment.isEmpty {
+            var env = ProcessInfo.processInfo.environment
+            for (key, value) in request.environment {
+                env[key] = value
+            }
+            handle.process.environment = env
+        }
         handle.process.standardOutput = handle.stdoutPipe
         handle.process.standardError = handle.stderrPipe
         try handle.process.run()
         // From here on a quit must be able to kill this child even if the main thread never
         // runs another block (see `ChildProcessRegistry`).
-        ChildProcessRegistry.shared.register(handle.process.processIdentifier)
+        handle.markLaunched(pid: handle.process.processIdentifier)
         return handle
     }
 }

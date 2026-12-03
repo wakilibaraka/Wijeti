@@ -163,7 +163,10 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
             // Enabling the engine with no scenes would leave a blank desktop, so the first scene
             // still has to come from the user. The library opens either way to make that easy.
             if host.videoWallpaper.playlistCount > 0 {
-                host.videoWallpaper.setEnabled(true)
+                MainActor.assumeIsolated {
+                    host.deactivateOtherWallpaperEngines(except: .video)
+                    host.videoWallpaper.setEnabled(true)
+                }
             }
         }
         // Hiding installed widgets is a genuine change; only do it for the setup being asked for

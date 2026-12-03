@@ -75,6 +75,13 @@ test('removing widgets', (t) => {
   bundler.push(action, (event) => callback(event));
 });
 
+test('getting a missing widget returns undefined', (t) => {
+  const missingBundler = WidgetBundler();
+  t.equal(missingBundler.get('does-not-exist'), undefined);
+  missingBundler.close();
+  t.end();
+});
+
 test('closing', (t) => {
   bundler.close();
   t.pass('it closes');

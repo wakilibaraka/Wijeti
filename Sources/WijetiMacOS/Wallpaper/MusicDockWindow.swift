@@ -8,13 +8,18 @@ import WijetiCore
 @MainActor
 final class MusicDockWindow {
     let displayID: String
-    private let screen: NSScreen
+    private let fallbackScreen: NSScreen
+    private var currentScreen: NSScreen {
+        NSScreen.screens.first { ScreenIdentity.uuid(for: $0) == displayID } ?? fallbackScreen
+    }
     private let window: NSWindow
     private let hosting: NSHostingView<MusicDockCardView>
 
     private var currentSettings = DepthCompanionSettings()
     private var currentTrack: NowPlayingRichTrack?
     private var lastNonNilTrack: NowPlayingRichTrack?
+    private var cachedArtworkData: Data?
+    private var cachedArtworkImage: NSImage?
     private var dragStartFrame: CGRect?
     private var lastLoggedSignature = ""
     /// 1 = a full card height below the resting frame (just unlocked), 0 = landed.
@@ -25,7 +30,7 @@ final class MusicDockWindow {
     var onDragPositionEnded: ((CGPoint) -> Void)?
 
     init(screen: NSScreen, displayID: String) {
-        self.screen = screen
+        self.fallbackScreen = screen
         self.displayID = displayID
 
         let initialRect = Self.targetFrame(
@@ -52,6 +57,7 @@ final class MusicDockWindow {
 
         hosting = NSHostingView(rootView: MusicDockCardView(
             track: nil,
+            artworkImage: nil,
             theme: .frostedDark,
             isPinned: true,
             isPreviewSample: false,
@@ -106,7 +112,11 @@ final class MusicDockWindow {
         }
 
         currentTrack = displayTrack
-        let target = Self.targetFrame(on: screen, settings: settings, theme: settings.musicDockTheme)
+        if displayTrack?.artworkData != cachedArtworkData {
+            cachedArtworkData = displayTrack?.artworkData
+            cachedArtworkImage = cachedArtworkData.flatMap(NSImage.init(data:))
+        }
+        let target = Self.targetFrame(on: currentScreen, settings: settings, theme: settings.musicDockTheme)
         if dragStartFrame == nil {
             window.setFrame(target, display: true)
             // A refresh during the unlock reveal must not snap the dock to its landing spot.
@@ -114,6 +124,7 @@ final class MusicDockWindow {
         }
         hosting.rootView = MusicDockCardView(
             track: displayTrack,
+            artworkImage: cachedArtworkImage,
             theme: settings.musicDockTheme,
             isPinned: settings.musicDockPinnedToReference,
             isPreviewSample: isPreviewSample,
@@ -139,7 +150,7 @@ final class MusicDockWindow {
     /// Dock bounding box in display-local top-left coordinates for `WidgetLayoutEditor` snapping.
     var dockFrameInDisplayTopLeft: CGRect? {
         guard window.isVisible else { return nil }
-        let s = screen.frame
+        let s = currentScreen.frame
         let f = window.frame
         return CGRect(
             x: f.minX - s.minX,
@@ -166,7 +177,7 @@ final class MusicDockWindow {
 
     private func applyArrivalOffset() {
         let target = Self.targetFrame(
-            on: screen,
+            on: currentScreen,
             settings: currentSettings,
             theme: currentSettings.musicDockTheme
         )
@@ -187,7 +198,7 @@ final class MusicDockWindow {
         guard !currentSettings.musicDockPinnedToReference else { return }
         if dragStartFrame == nil { dragStartFrame = window.frame }
         guard let start = dragStartFrame else { return }
-        let area = screen.visibleFrame
+        let area = currentScreen.visibleFrame
         // SwiftUI DragGesture translation has +y downward; AppKit screen coordinates have +y upward.
         let nextX = min(max(start.minX + translation.width, area.minX + 12), area.maxX - start.width - 12)
         let nextY = min(max(start.minY - translation.height, area.minY + 12), area.maxY - start.height - 12)
@@ -197,7 +208,7 @@ final class MusicDockWindow {
     private func finishDrag() {
         guard let _ = dragStartFrame else { return }
         dragStartFrame = nil
-        let area = screen.visibleFrame
+        let area = currentScreen.visibleFrame
         let f = window.frame
         let normX = (f.midX - area.minX) / max(area.width, 1)
         let normY = (f.midY - area.minY) / max(area.height, 1)
@@ -248,6 +259,7 @@ final class MusicDockWindow {
 
 private struct MusicDockCardView: View {
     let track: NowPlayingRichTrack?
+    let artworkImage: NSImage?
     let theme: MusicDockTheme
     let isPinned: Bool
     let isPreviewSample: Bool
@@ -384,11 +396,6 @@ private struct MusicDockCardView: View {
                     .foregroundStyle(.white.opacity(0.82))
             )
         }
-    }
-
-    private var artworkImage: NSImage? {
-        guard let data = track?.artworkData else { return nil }
-        return NSImage(data: data)
     }
 
     private var scrubRow: some View {

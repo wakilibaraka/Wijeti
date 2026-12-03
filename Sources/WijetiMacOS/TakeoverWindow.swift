@@ -146,7 +146,10 @@ public final class TakeoverWindowController: NSObject, NSWindowDelegate {
         //    wallpaper stays off until a scene exists; the library is the place to add one.
         if surfaces.contains(.wallpaper) {
             if host.videoWallpaper.playlistCount > 0 {
-                host.videoWallpaper.setEnabled(true)
+                MainActor.assumeIsolated {
+                    host.deactivateOtherWallpaperEngines(except: .video)
+                    host.videoWallpaper.setEnabled(true)
+                }
                 NSLog("takeover: live wallpaper enabled (%d scene(s))", host.videoWallpaper.playlistCount)
             } else {
                 NSLog("takeover: no scenes in the playlist; wallpaper stays off until one is added")

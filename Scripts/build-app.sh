@@ -102,6 +102,7 @@ fi
 
 # The widget library: bundled presets plus the Catalog.json the picker reads.
 cp -R "$ROOT/Resources/presets" "$APP/Contents/Resources/presets"
+cp -R "$ROOT/Resources/WijetiLocalizedStrings.lproj" "$APP/Contents/Resources/WijetiLocalizedStrings.lproj"
 # Built-in 4-layer depth wallpaper packs, community widget catalog, and hosted KatiKati thumbnails.
 mkdir -p "$APP/Contents/Resources/catalog" "$APP/Contents/Resources/media/thumbs"
 cp "$ROOT/catalog/wallpapers.json" "$APP/Contents/Resources/catalog/wallpapers.json"
@@ -131,10 +132,20 @@ PLIST="$APP/Contents/Info.plist"
 # therefore prefer a stable self-signed Keychain identity when one exists; release builds still
 # pass SIGN_IDENTITY="Developer ID Application: …". CI deliberately stays ad-hoc.
 resolve_signing_identity() {
-  for candidate in "${WIJETI_SIGN_IDENTITY:-}" "${SIGN_IDENTITY:-}" \
-                   "Wijeti Local Dev" "KatiKati Local Code Signing"; do
-    [ -n "$candidate" ] || continue
-    if [ "$candidate" = "-" ]; then printf '%s\n' "-"; return; fi
+  local explicit="${WIJETI_SIGN_IDENTITY:-${SIGN_IDENTITY:-}}"
+  if [ -n "$explicit" ]; then
+    if [ "$explicit" = "-" ]; then
+      printf '%s\n' "-"
+      return
+    fi
+    if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"$explicit\""; then
+      printf '%s\n' "$explicit"
+      return
+    fi
+    echo "error: requested signing identity '$explicit' was not found in Keychain" >&2
+    exit 1
+  fi
+  for candidate in "Wijeti Local Dev" "KatiKati Local Code Signing"; do
     if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"$candidate\""; then
       printf '%s\n' "$candidate"; return
     fi
@@ -142,6 +153,10 @@ resolve_signing_identity() {
   printf '%s\n' "-"
 }
 IDENTITY="$(resolve_signing_identity)"
+TIMESTAMP_FLAG="--timestamp=none"
+case "$IDENTITY" in
+  "Developer ID "*) TIMESTAMP_FLAG="--timestamp" ;;
+esac
 if [ "$IDENTITY" = "-" ] && [ -z "${CI:-}" ]; then
   echo "warning: no stable signing identity found; signing ad-hoc." >&2
   echo "         Permissions will be invalidated on every rebuild. Set WIJETI_SIGN_IDENTITY" >&2
@@ -156,22 +171,22 @@ echo "==> signing (identity: $IDENTITY)"
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
 for PIECE in "$SPARKLE/XPCServices/Installer.xpc" "$SPARKLE/XPCServices/Downloader.xpc" \
              "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework"; do
-  [ -e "$PIECE" ] && codesign --force --sign "$IDENTITY" --options runtime --timestamp=none "$PIECE"
+  [ -e "$PIECE" ] && codesign --force --sign "$IDENTITY" --options runtime "$TIMESTAMP_FLAG" "$PIECE"
 done
 # The adapter framework is loaded by perl with library validation off in the script itself; it
 # still has to be signed, or the hardened-runtime app bundle fails verification.
 [ -d "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" ] && \
-  codesign --force --sign "$IDENTITY" --options runtime --timestamp=none \
+  codesign --force --sign "$IDENTITY" --options runtime "$TIMESTAMP_FLAG" \
     "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
 while IFS= read -r NESTED; do
-  codesign --force --sign "$IDENTITY" --options runtime --timestamp=none "$NESTED"
+  codesign --force --sign "$IDENTITY" --options runtime "$TIMESTAMP_FLAG" "$NESTED"
 done < <(find "$APP/Contents/Resources/release" -type f \( -name '*.node' -o -name '*.dylib' \))
 for NODE in "$APP/Contents/Resources/release"/node-*; do
   [ -f "$NODE" ] || continue
-  codesign --force --sign "$IDENTITY" --options runtime --timestamp=none \
+  codesign --force --sign "$IDENTITY" --options runtime "$TIMESTAMP_FLAG" \
     --entitlements "$ENTITLEMENTS" "$NODE"
 done
-codesign --force --sign "$IDENTITY" --options runtime --timestamp=none \
+codesign --force --sign "$IDENTITY" --options runtime "$TIMESTAMP_FLAG" \
   --entitlements "$ENTITLEMENTS" "$APP"
 codesign --verify --deep --strict "$APP"
 

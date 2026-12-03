@@ -163,9 +163,10 @@ struct HomeCommandCenterView: View {
                     tone: (desktop.depth.isEnabled || desktop.video.isEnabled) ? .positive : .neutral,
                     symbol: desktop.depth.isEnabled ? "square.stack.3d.up.fill" : "sparkles"
                 )
-                AppStatusBadge(
-                    text: "\(Int((desktop.videoCoverage * 100).rounded()))% · \(currentPhase) \(formattedHeroTime)",
-                    tone: desktop.videoPaused ? .warning : .accent
+                HeroCoverageBadge(
+                    telemetry: desktop.videoTelemetry,
+                    phase: currentPhase,
+                    formattedTime: formattedHeroTime
                 )
             }
 
@@ -221,7 +222,7 @@ struct HomeCommandCenterView: View {
             let phase = desktop.activeDepthPhase()
             LockToDesktopPreviewSheet(
                 sceneImage: phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
-                    .flatMap(NSImage.init(contentsOf:)),
+                    .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 1200) },
                 clockStyle: desktop.depth.clockStyle,
                 clockTint: phase?.clockTint,
                 snapshot: lockStudio.snapshot,
@@ -296,15 +297,15 @@ struct HomeCommandCenterView: View {
                         let pack = desktop.depthPacks.first { $0.id == preset.packId }
                         let imagePath = pack?.phases.first { $0.phase.rawValue == preset.phaseMode }?.baseUrl
                             ?? pack?.phases.first?.baseUrl
-                        if let url = imagePath.flatMap(desktop.resolveDepthAssetURL),
-                           let image = NSImage(contentsOf: url) {
-                            Image(nsImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(height: 75)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .accessibilityHidden(true)
+                        let url = imagePath.flatMap(desktop.resolveDepthAssetURL)
+                        if url != nil {
+                            CachedThumbnailView(url: url, maxPixelSize: 360) {
+                                AppColor.bentoElevated(isDark: true)
+                            }
+                            .frame(height: 75)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                            .accessibilityHidden(true)
                         }
                         Text(preset.name).font(.caption.weight(.semibold))
                         Menu("Apply Scene") {
@@ -333,19 +334,13 @@ struct HomeCommandCenterView: View {
                     let active = model.activeScenePresetID == preset.id
                     let pack = desktop.depthPacks.first { $0.id == preset.packId } ?? desktop.depthPacks.first
                     let thumbPath = pack?.phases.first { $0.phase.rawValue == preset.phaseMode }?.baseUrl ?? pack?.phases.first?.baseUrl
-                    let thumbImg = thumbPath.flatMap { desktop.resolveDepthAssetURL($0) }.flatMap(NSImage.init(contentsOf:))
+                    let thumbURL = thumbPath.flatMap { desktop.resolveDepthAssetURL($0) }
                     Button {
                         model.applyScenePreset(preset.id)
                     } label: {
                         HStack(spacing: 7) {
-                            Group {
-                                if let thumbImg {
-                                    Image(nsImage: thumbImg)
-                                        .resizable()
-                                        .scaledToFill()
-                                } else {
-                                    Color(depthHex: preset.swatchHex)
-                                }
+                            CachedThumbnailView(url: thumbURL, maxPixelSize: 160) {
+                                Color(wijetiHex: preset.swatchHex, fallback: AppColor.skyAccent)
                             }
                             .frame(width: 34, height: 24)
                             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -378,13 +373,9 @@ struct HomeCommandCenterView: View {
     }
 
     private var formattedHeroTime: String {
-        if let mins = desktop.depth.scrubberMinutes {
-            let h = (mins / 60) % 24
-            let m = mins % 60
-            let dispH = desktop.depth.clockStyle.use24Hour ? h : (h % 12 == 0 ? 12 : h % 12)
-            return String(format: "%d:%02d", dispH, m)
-        }
-        return "9:19"
+        desktop.depth.scrubberMinutes.map {
+            DepthWallpaperSettings.formattedClockTime(minutes: $0, use24Hour: desktop.depth.clockStyle.use24Hour)
+        } ?? "9:19"
     }
 
     // MARK: - Bottom 3-Column Bento Telemetry Row
@@ -398,56 +389,7 @@ struct HomeCommandCenterView: View {
     }
 
     private var guardsCard: some View {
-        let cov = min(max(desktop.videoCoverage, 0), 1)
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Label("Engine & Power Guards", systemImage: "shield.lefthalf.filled")
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                Button(desktop.isOverriding ? "Override On" : "Play Anyway") {
-                    desktop.primaryPlaybackAction()
-                }
-                .controlSize(.small)
-                .buttonStyle(.bordered)
-                .tint(desktop.isOverriding ? AppColor.mintAccent : nil)
-            }
-
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 6)
-                    Circle()
-                        .trim(from: 0, to: cov)
-                        .stroke(desktop.videoPaused ? AppTone.warning.color : AppColor.skyAccent,
-                                style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text("\(Int((cov * 100).rounded()))%")
-                        .font(.callout.weight(.bold).monospacedDigit())
-                }
-                .frame(width: 54, height: 54)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(desktop.videoPaused ? "Paused" : "Ready / Playing")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(desktop.videoPaused ? AppTone.warning.color : AppTone.positive.color)
-                    Text(desktop.pauseReasons.isEmpty
-                         ? "All hardware & window guards clear"
-                         : desktop.pauseReasons.map(\.title).joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-            }
-
-            HStack(spacing: 5) {
-                AppStatusBadge(text: "Battery", tone: desktop.video.guards.pauseOnBattery ? .accent : .neutral)
-                AppStatusBadge(text: "Thermal", tone: desktop.video.guards.pauseUnderThermalPressure ? .accent : .neutral)
-                AppStatusBadge(text: "Camera", tone: desktop.video.guards.pauseWhileCameraInUse ? .accent : .neutral)
-            }
-        }
-        .padding(13)
-        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
-        .bentoCardSurface()
+        HomeGuardsCard(desktop: desktop, telemetry: desktop.videoTelemetry)
     }
 
     private var solarCard: some View {
@@ -458,7 +400,7 @@ struct HomeCommandCenterView: View {
                 Label("Time & Solar Schedule", systemImage: "sun.horizon.fill")
                     .font(.callout.weight(.semibold))
                 Spacer()
-                Text(String(format: "%02d:%02d", (mins / 60) % 24, mins % 60))
+                Text(DepthWallpaperSettings.formattedClockTime(minutes: mins, use24Hour: true))
                     .font(.caption.monospacedDigit().weight(.medium))
                     .foregroundStyle(AppColor.skyAccent)
             }
@@ -620,5 +562,76 @@ struct HomeCommandCenterView: View {
             model.inspectorTab = tab
             model.inspectorVisible = true
         }
+    }
+}
+
+private struct HeroCoverageBadge: View {
+    @ObservedObject var telemetry: DesktopVideoTelemetry
+    let phase: String
+    let formattedTime: String
+
+    var body: some View {
+        AppStatusBadge(
+            text: "\(Int((telemetry.videoCoverage * 100).rounded()))% · \(phase) \(formattedTime)",
+            tone: telemetry.videoPaused ? .warning : .accent
+        )
+    }
+}
+
+private struct HomeGuardsCard: View {
+    @ObservedObject var desktop: DesktopPictureModel
+    @ObservedObject var telemetry: DesktopVideoTelemetry
+
+    var body: some View {
+        let cov = min(max(telemetry.videoCoverage, 0), 1)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Engine & Power Guards", systemImage: "shield.lefthalf.filled")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                Button(telemetry.isOverriding ? "Override On" : "Play Anyway") {
+                    desktop.primaryPlaybackAction()
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+                .tint(telemetry.isOverriding ? AppColor.mintAccent : nil)
+            }
+
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 6)
+                    Circle()
+                        .trim(from: 0, to: cov)
+                        .stroke(telemetry.videoPaused ? AppTone.warning.color : AppColor.skyAccent,
+                                style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("\(Int((cov * 100).rounded()))%")
+                        .font(.callout.weight(.bold).monospacedDigit())
+                }
+                .frame(width: 54, height: 54)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(telemetry.videoPaused ? "Paused" : "Ready / Playing")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(telemetry.videoPaused ? AppTone.warning.color : AppTone.positive.color)
+                    Text(telemetry.pauseReasons.isEmpty
+                         ? "All hardware & window guards clear"
+                         : telemetry.pauseReasons.map(\.title).joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+
+            HStack(spacing: 5) {
+                AppStatusBadge(text: "Battery", tone: desktop.video.guards.pauseOnBattery ? .accent : .neutral)
+                AppStatusBadge(text: "Thermal", tone: desktop.video.guards.pauseUnderThermalPressure ? .accent : .neutral)
+                AppStatusBadge(text: "Camera", tone: desktop.video.guards.pauseWhileCameraInUse ? .accent : .neutral)
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+        .bentoCardSurface()
     }
 }

@@ -91,6 +91,7 @@ public struct WidgetImporter: Equatable, Sendable {
     public enum ImportError: LocalizedError, Equatable {
         case notAWidget(String)
         case destinationExists(String)
+        case containsSymlink(String)
 
         public var errorDescription: String? {
             switch self {
@@ -98,6 +99,8 @@ public struct WidgetImporter: Equatable, Sendable {
                 return "\(name) has no index.jsx, index.coffee or index.js (or isn’t a .html page)."
             case let .destinationExists(name):
                 return "\(name) is already installed."
+            case let .containsSymlink(name):
+                return "\(name) contains a symbolic link, which cannot be imported."
             }
         }
     }
@@ -145,7 +148,13 @@ public struct WidgetImporter: Equatable, Sendable {
     /// `innerHTML`) executes them.
     public static func htmlWrapperSource(html: String, title: String) -> String {
         let encoded = (try? JSONEncoder().encode(html)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
-        let safeTitle = title.replacingOccurrences(of: "*/", with: "")
+        let safeTitle = title
+            .replacingOccurrences(of: "*/", with: "")
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\u{2028}", with: " ")
+            .replacingOccurrences(of: "\u{2029}", with: " ")
         return """
         // \(safeTitle): web page wrapped as a widget by Wijeti.
         export const refreshFrequency = false;
@@ -231,7 +240,13 @@ public struct WidgetImporter: Equatable, Sendable {
 
             do {
                 try copy(from: url, to: destination, isDirectory: isDirectory.boolValue)
-                result.installed.append(Self.widgetID(for: destination, root: widgetDirectory))
+                let entryTarget: URL
+                if isDirectory.boolValue {
+                    entryTarget = entryFile(in: destination).map { destination.appendingPathComponent($0) } ?? destination
+                } else {
+                    entryTarget = destination.appendingPathComponent(url.lastPathComponent)
+                }
+                result.installed.append(Self.widgetID(for: entryTarget, root: widgetDirectory))
                 result.installedFolders.append(destination.lastPathComponent)
             } catch {
                 result.failures.append(Result.Failure(url: url, reason: error.localizedDescription))
@@ -244,13 +259,25 @@ public struct WidgetImporter: Equatable, Sendable {
     @discardableResult
     public func removeWidget(named name: String) -> String? {
         // A name is one path component: anything else could escape the widget directory.
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\"), !name.contains("\0") else {
             return nil
         }
         let destination = widgetDirectory.appendingPathComponent(name)
-        guard entryFile(in: destination) != nil else { return nil }
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory) else {
+            return nil
+        }
+        let entryTarget: URL
+        if isDirectory.boolValue {
+            guard let entry = entryFile(in: destination) else { return nil }
+            entryTarget = destination.appendingPathComponent(entry)
+        } else {
+            guard Self.entryExtensions.contains(destination.pathExtension.lowercased()) else { return nil }
+            entryTarget = destination
+        }
+        let widgetID = Self.widgetID(for: entryTarget, root: widgetDirectory)
         try? fileManager.removeItem(at: destination)
-        return Self.widgetID(for: destination, root: widgetDirectory)
+        return widgetID
     }
 
     /// The file the server treats as the widget's entry point, if there is one.
@@ -272,6 +299,7 @@ public struct WidgetImporter: Equatable, Sendable {
     }
 
     private func copy(from source: URL, to destination: URL, isDirectory: Bool) throws {
+        try rejectSymlinks(at: source, isDirectory: isDirectory)
         if isDirectory {
             try fileManager.copyItem(at: source, to: destination)
             return
@@ -281,5 +309,29 @@ public struct WidgetImporter: Equatable, Sendable {
         // The folder keeps the file's full name so the id we report matches the server's.
         try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
         try fileManager.copyItem(at: source, to: destination.appendingPathComponent(source.lastPathComponent))
+    }
+
+    private func rejectSymlinks(at source: URL, isDirectory: Bool) throws {
+        if (try? source.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+            throw ImportError.containsSymlink(source.lastPathComponent)
+        }
+        guard isDirectory,
+              let enumerator = fileManager.enumerator(
+                  at: source,
+                  includingPropertiesForKeys: [.isSymbolicLinkKey],
+                  options: []
+              ) else { return }
+        let basePath = source.canonicalPathURL.path
+        let prefix = basePath.hasSuffix("/") ? basePath : basePath + "/"
+        for case let entry as URL in enumerator {
+            if (try? entry.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+                let candidatePath = entry.deletingLastPathComponent().canonicalPathURL
+                    .appendingPathComponent(entry.lastPathComponent).path
+                let relative = candidatePath.hasPrefix(prefix)
+                    ? String(candidatePath.dropFirst(prefix.count))
+                    : entry.lastPathComponent
+                throw ImportError.containsSymlink(relative)
+            }
+        }
     }
 }

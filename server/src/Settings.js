@@ -26,16 +26,47 @@ module.exports = function Settings(settingsDirPath) {
   };
 
   api.persist = function persist(newSettings) {
-    if (newSettings !== settings) {
-      fs.writeFile(settingsFile, JSON.stringify(newSettings), (err) => {
-        if (err) {
-          console.log(err);
-        } else {
-          settings = newSettings;
-        }
-      });
-    }
+    if (newSettings === settings && !inFlight) return;
+    pending = newSettings;
+    drain();
   };
+
+  let inFlight = false;
+  let pending = null;
+
+  function drain() {
+    if (inFlight || pending === null) return;
+    const target = pending;
+    pending = null;
+    if (target === settings) return;
+
+    inFlight = true;
+    const tmpFile = `${settingsFile}.${process.pid}.${Date.now()}.tmp`;
+    const payload = JSON.stringify(target);
+    fs.writeFile(tmpFile, payload, (writeErr) => {
+      if (writeErr) {
+        console.log(writeErr);
+        fs.unlink(tmpFile, () => {
+          inFlight = false;
+          drain();
+        });
+        return;
+      }
+      fs.rename(tmpFile, settingsFile, (renameErr) => {
+        if (renameErr) {
+          console.log(renameErr);
+          fs.unlink(tmpFile, () => {
+            inFlight = false;
+            drain();
+          });
+          return;
+        }
+        settings = target;
+        inFlight = false;
+        drain();
+      });
+    });
+  }
 
   return api;
 };

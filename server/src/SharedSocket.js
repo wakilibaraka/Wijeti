@@ -27,8 +27,10 @@ function handleError(err) {
   console.error(err);
 }
 
-exports.open = function open(url) {
-  ws = new WebSocket(url, ['ws'], {origin: 'Übersicht'});
+exports.open = function open(url, options) {
+  ws = typeof window !== 'undefined'
+    ? new WebSocket(url, ['ws'])
+    : new WebSocket(url, ['ws'], Object.assign({origin: 'Übersicht'}, options || {}));
 
   if (ws.on) {
     ws.on('open', handleWSOpen);

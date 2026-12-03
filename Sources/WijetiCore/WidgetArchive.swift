@@ -66,29 +66,35 @@ public struct WidgetArchive: Sendable {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: scratchDirectory, withIntermediateDirectories: true)
 
-        try validateListing(of: zipURL)
+        do {
+            try validateListing(of: zipURL)
 
-        let extraction = try run(["-q", "-o", zipURL.path, "-x", "__MACOSX/*", "*.DS_Store", "-d", scratchDirectory.path])
-        guard extraction.status == 0 else {
-            throw ArchiveError.extractionFailed(Self.firstLine(extraction.output))
-        }
-
-        try rejectSymlinks(in: scratchDirectory)
-
-        let contents = ((try? fileManager.contentsOfDirectory(atPath: scratchDirectory.path)) ?? [])
-            .filter { !Self.isMetadata($0) }
-            .sorted()
-        guard !contents.isEmpty else { throw ArchiveError.empty }
-
-        // One top-level folder means the zip wrapped the widget; install the folder itself.
-        if contents.count == 1 {
-            let only = scratchDirectory.appendingPathComponent(contents[0])
-            var isDirectory: ObjCBool = false
-            if fileManager.fileExists(atPath: only.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                return [only]
+            let extraction = try run(["-q", "-o", zipURL.path, "-x", "__MACOSX/*", "*.DS_Store", "-d", scratchDirectory.path])
+            guard extraction.status == 0 else {
+                let detail = extraction.stderr.isEmpty ? extraction.stdout : extraction.stderr
+                throw ArchiveError.extractionFailed(Self.firstLine(detail))
             }
+
+            try rejectSymlinks(in: scratchDirectory)
+
+            let contents = ((try? fileManager.contentsOfDirectory(atPath: scratchDirectory.path)) ?? [])
+                .filter { !Self.isMetadata($0) }
+                .sorted()
+            guard !contents.isEmpty else { throw ArchiveError.empty }
+
+            // One top-level folder means the zip wrapped the widget; install the folder itself.
+            if contents.count == 1 {
+                let only = scratchDirectory.appendingPathComponent(contents[0])
+                var isDirectory: ObjCBool = false
+                if fileManager.fileExists(atPath: only.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                    return [only]
+                }
+            }
+            return contents.map { scratchDirectory.appendingPathComponent($0) }
+        } catch {
+            try? fileManager.removeItem(at: scratchDirectory)
+            throw error
         }
-        return contents.map { scratchDirectory.appendingPathComponent($0) }
     }
 
     // MARK: - Validation
@@ -96,9 +102,10 @@ public struct WidgetArchive: Sendable {
     private func validateListing(of zipURL: URL) throws {
         let listing = try run(["-Z1", zipURL.path])
         guard listing.status == 0 else {
-            throw ArchiveError.unreadable(Self.firstLine(listing.output))
+            let detail = listing.stderr.isEmpty ? listing.stdout : listing.stderr
+            throw ArchiveError.unreadable(Self.firstLine(detail))
         }
-        let names = listing.output.split(whereSeparator: \.isNewline).map(String.init)
+        let names = listing.stdout.split(whereSeparator: \.isNewline).map(String.init)
         guard names.count <= maxEntries else { throw ArchiveError.tooManyEntries(names.count) }
         for name in names where !Self.isSafeEntryName(name) {
             throw ArchiveError.unsafeEntry(name)
@@ -109,14 +116,27 @@ public struct WidgetArchive: Sendable {
         // unzip failure instead of "this archive contains a symbolic link". The detailed
         // listing marks a link with a leading `l` in its permission string, so refuse it here.
         let details = try run(["-Z", "-l", zipURL.path])
-        if details.status == 0, let link = Self.symlinkEntry(fromDetailedListing: details.output) {
+        guard details.status == 0 else {
+            let detail = details.stderr.isEmpty ? details.stdout : details.stderr
+            throw ArchiveError.unreadable(Self.firstLine(detail))
+        }
+        if let link = Self.symlinkEntry(fromDetailedListing: details.stdout) {
             throw ArchiveError.containsSymlink(link)
         }
 
-        // `-t` reports the uncompressed total in the last line of `unzip -l`.
+        // `-l` reports the uncompressed total in the last line of `unzip -l`.
         let sizes = try run(["-l", zipURL.path])
-        if sizes.status == 0, let total = Self.totalBytes(fromListing: sizes.output), total > maxUncompressedBytes {
-            throw ArchiveError.tooLarge(total)
+        guard sizes.status == 0 else {
+            let detail = sizes.stderr.isEmpty ? sizes.stdout : sizes.stderr
+            throw ArchiveError.unreadable(Self.firstLine(detail))
+        }
+        if !names.isEmpty {
+            guard let total = Self.totalBytes(fromListing: sizes.stdout) else {
+                throw ArchiveError.unreadable("could not determine uncompressed size")
+            }
+            if total > maxUncompressedBytes {
+                throw ArchiveError.tooLarge(total)
+            }
         }
     }
 
@@ -141,6 +161,8 @@ public struct WidgetArchive: Sendable {
 
     private func rejectSymlinks(in directory: URL) throws {
         let fileManager = FileManager.default
+        let basePath = directory.canonicalPathURL.path
+        let prefix = basePath.hasSuffix("/") ? basePath : basePath + "/"
         guard let enumerator = fileManager.enumerator(
             at: directory,
             includingPropertiesForKeys: [.isSymbolicLinkKey],
@@ -148,7 +170,11 @@ public struct WidgetArchive: Sendable {
         ) else { return }
         for case let url as URL in enumerator {
             if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
-                let relative = String(url.path.dropFirst(directory.path.count + 1))
+                let candidatePath = url.deletingLastPathComponent().canonicalPathURL
+                    .appendingPathComponent(url.lastPathComponent).path
+                let relative = candidatePath.hasPrefix(prefix)
+                    ? String(candidatePath.dropFirst(prefix.count))
+                    : url.lastPathComponent
                 try? fileManager.removeItem(at: directory)
                 throw ArchiveError.containsSymlink(relative)
             }
@@ -159,51 +185,71 @@ public struct WidgetArchive: Sendable {
 
     private struct Output {
         var status: Int32
-        var output: String
+        var stdout: String
+        var stderr: String
     }
 
-    /// Runs `unzip`, draining its output as it arrives (an unread pipe deadlocks after 64 KB)
-    /// and killing it if it outlives `timeout`.
+    private static let maxOutputBytes = 4 * 1024 * 1024
+
+    /// Runs `unzip`, draining stdout and stderr concurrently (an unread pipe deadlocks after
+    /// 64 KB) and killing it if it outlives `timeout`.
     private func run(_ arguments: [String]) throws -> Output {
         let process = Process()
         process.executableURL = unzipExecutable
         process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-
-        let lock = NSLock()
-        var collected = Data()
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            lock.lock(); collected.append(chunk); lock.unlock()
-        }
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
 
         let finished = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in finished.signal() }
         do {
             try process.run()
         } catch {
-            pipe.fileHandleForReading.readabilityHandler = nil
             throw ArchiveError.extractionFailed(error.localizedDescription)
         }
+
+        let drainGroup = DispatchGroup()
+        var stdoutData = Data()
+        var stderrData = Data()
+
+        func drain(_ handle: FileHandle, into store: @escaping (Data) -> Void) {
+            drainGroup.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                var buffer = Data()
+                while true {
+                    let chunk = handle.availableData
+                    if chunk.isEmpty { break }
+                    if buffer.count < Self.maxOutputBytes {
+                        let remaining = Self.maxOutputBytes - buffer.count
+                        buffer.append(chunk.prefix(remaining))
+                    }
+                }
+                store(buffer)
+                drainGroup.leave()
+            }
+        }
+
+        drain(stdoutPipe.fileHandleForReading) { stdoutData = $0 }
+        drain(stderrPipe.fileHandleForReading) { stderrData = $0 }
+
         if finished.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
-            pipe.fileHandleForReading.readabilityHandler = nil
+            if finished.wait(timeout: .now() + 0.5) == .timedOut, process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+                process.waitUntilExit()
+            }
+            _ = drainGroup.wait(timeout: .now() + 1.0)
             throw ArchiveError.timedOut
         }
-        // Let the handler drain what is left in the pipe.
-        let tail = pipe.fileHandleForReading.readDataToEndOfFile()
-        pipe.fileHandleForReading.readabilityHandler = nil
-        lock.lock()
-        collected.append(tail)
-        let text = String(decoding: collected, as: UTF8.self)
-        lock.unlock()
-        return Output(status: process.terminationStatus, output: text)
+
+        drainGroup.wait()
+        return Output(
+            status: process.terminationStatus,
+            stdout: String(decoding: stdoutData, as: UTF8.self),
+            stderr: String(decoding: stderrData, as: UTF8.self)
+        )
     }
 
     private static func firstLine(_ text: String) -> String {

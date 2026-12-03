@@ -57,12 +57,7 @@ final class OverlayController: ObservableObject {
     func start() {
         installObservers()
         if layout.isEnabled { rebuild() }
-        let timer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshData() }
-        }
-        timer.tolerance = 5
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        updateTimer()
         refreshData()
     }
 
@@ -79,8 +74,29 @@ final class OverlayController: ObservableObject {
         guard layout.isEnabled != enabled else { return }
         layout.isEnabled = enabled
         persist()
-        if enabled { rebuild() } else { windows.values.forEach { $0.orderOut(nil) } }
+        if enabled {
+            rebuild()
+            refreshData()
+        } else {
+            windows.values.forEach { $0.orderOut(nil) }
+        }
+        updateTimer()
         notify()
+    }
+
+    private func updateTimer() {
+        if layout.isEnabled {
+            guard timer == nil else { return }
+            let newTimer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshData() }
+            }
+            newTimer.tolerance = 5
+            RunLoop.main.add(newTimer, forMode: .common)
+            timer = newTimer
+        } else {
+            timer?.invalidate()
+            timer = nil
+        }
     }
 
     func update(_ mutate: (inout OverlayLayout) -> Void) {
@@ -168,9 +184,16 @@ final class OverlayController: ObservableObject {
         observers = [
             center.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                object: nil, queue: .main, using: reevaluate),
-            center.addObserver(forName: Notification.Name("com.wijeti.videoWallpaperDidChange"),
-                               object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.refreshData() }
+            center.addObserver(forName: VideoWallpaperController.didChangeNotification,
+                               object: nil, queue: .main) { [weak self] note in
+                let controller = note.object as? VideoWallpaperController
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let controller {
+                        self.setLocationCaption(controller.currentTitle)
+                    }
+                    self.refreshData()
+                }
             },
         ]
     }
@@ -192,18 +215,7 @@ final class OverlayController: ObservableObject {
     }
 
     static func batteryLevel() -> Double? {
-        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef]
-        else { return nil }
-        for source in sources {
-            guard let description = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue()
-                as? [String: Any],
-                  let current = description[kIOPSCurrentCapacityKey] as? Int,
-                  let maximum = description[kIOPSMaxCapacityKey] as? Int, maximum > 0
-            else { continue }
-            return Double(current) / Double(maximum)
-        }
-        return nil
+        BatteryReader.levelFraction()
     }
 }
 
@@ -285,16 +297,24 @@ struct OverlayModuleView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    static func time(_ date: Date) -> String {
+    private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEEE, d MMMM"
+        return formatter
+    }()
+
+    static func time(_ date: Date) -> String {
+        timeFormatter.string(from: date)
     }
 
     static func date(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE, d MMMM"
-        return formatter.string(from: date)
+        dateFormatter.string(from: date)
     }
 
     static func weather(_ data: OverlayHUDData) -> String {

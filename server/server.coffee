@@ -15,6 +15,7 @@ try
   publicPath = path.resolve(__dirname, './public')
   options =
     loginShell: args['login-shell']
+    authToken: process.env.WIJETI_AUTH_TOKEN
 
   server = UebersichtServer(
     Number(port),

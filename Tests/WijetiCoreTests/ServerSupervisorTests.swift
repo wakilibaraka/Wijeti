@@ -97,6 +97,17 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(launcher.portsAttempted.last, "41416")
     }
 
+    func testStaleOutputAfterStopIsIgnored() {
+        var startedPorts: [Int] = []
+        supervisor.onServerStarted = { startedPorts.append($0) }
+        supervisor.start()
+        let firstHandle = launcher.lastHandle
+        supervisor.stop()
+
+        firstHandle?.emit("server started on port 41416\n")
+        XCTAssertTrue(startedPorts.isEmpty)
+    }
+
     func testGivesUpAfterExhaustingPorts() {
         supervisor = makeSupervisor(maxPortOffset: 2)
         var stops = 0

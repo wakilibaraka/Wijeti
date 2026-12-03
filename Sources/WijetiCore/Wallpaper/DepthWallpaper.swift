@@ -343,11 +343,13 @@ public struct DepthScenePack: Codable, Equatable, Identifiable, Sendable {
         let nowMinutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
         let startOfDay = calendar.startOfDay(for: date)
         if let nextToday = ordered.first(where: { $0.startMinutes > nowMinutes }) {
-            return calendar.date(byAdding: .minute, value: nextToday.startMinutes, to: startOfDay)
+            let m = min(max(nextToday.startMinutes, 0), 23 * 60 + 59)
+            return calendar.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: startOfDay)
         }
         guard let first = ordered.first,
               let tomorrow = calendar.date(byAdding: .day, value: 1, to: startOfDay) else { return nil }
-        return calendar.date(byAdding: .minute, value: first.startMinutes, to: tomorrow)
+        let m = min(max(first.startMinutes, 0), 23 * 60 + 59)
+        return calendar.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: tomorrow)
     }
 }
 
@@ -562,7 +564,8 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
         // unknown name in a hand-edited file must not cost the whole settings file.
         arrangement = (try c.decodeIfPresent(String.self, forKey: .arrangement))
             .flatMap(DisplayArrangement.init(rawValue:)) ?? .independent
-        phaseOverride = try c.decodeIfPresent(DepthPhaseKind.self, forKey: .phaseOverride)
+        phaseOverride = (try c.decodeIfPresent(String.self, forKey: .phaseOverride))
+            .flatMap(DepthPhaseKind.init(rawValue:))
         scrubberMinutes = try c.decodeIfPresent(Int.self, forKey: .scrubberMinutes)
         clockStyle = try c.decodeIfPresent(DepthClockStyle.self, forKey: .clockStyle) ?? .default
         companions = try c.decodeIfPresent(DepthCompanionSettings.self, forKey: .companions) ?? DepthCompanionSettings()
@@ -581,6 +584,17 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
 
     public func isEnabled(onDisplay uuid: String) -> Bool {
         isEnabled || (arrangement == .independent && locallyEnabledDisplays.contains(uuid))
+    }
+
+    public static func formattedClockTime(minutes: Int, use24Hour: Bool) -> String {
+        let m = ((minutes % 1440) + 1440) % 1440
+        let hour = m / 60
+        let minute = m % 60
+        if use24Hour {
+            return String(format: "%02d:%02d", hour, minute)
+        }
+        let h12 = hour % 12 == 0 ? 12 : hour % 12
+        return String(format: "%d:%02d", h12, minute)
     }
 
     public mutating func apply(_ preset: WholeMacScenePreset, toDisplay uuid: String) {
@@ -638,6 +652,17 @@ public final class DepthWallpaperSettingsStore {
 /// Copies imported user photos and generated foreground masks into `settingsDirectory/DepthPacks/<id>/`
 /// so moving or deleting the source files never breaks an active depth wallpaper.
 public final class DepthCustomPackStore {
+    public enum StoreError: LocalizedError, Equatable {
+        case invalidPackID(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .invalidPackID(let id):
+                return "Invalid depth pack identifier: \(id)"
+            }
+        }
+    }
+
     public let root: URL
     private let fileManager = FileManager.default
 
@@ -650,8 +675,30 @@ public final class DepthCustomPackStore {
     }
 
     public func directory(forPackID id: String) -> URL {
-        let safe = id.replacingOccurrences(of: "/", with: "-")
-        return root.appendingPathComponent(safe, isDirectory: true)
+        let safe = id
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+            .replacingOccurrences(of: "\0", with: "")
+        let bounded = (safe.isEmpty || safe == "." || safe == "..") ? "_" : safe
+        return root.appendingPathComponent(bounded, isDirectory: true)
+    }
+
+    public func validatedDirectory(forPackID id: String) throws -> URL {
+        guard !id.isEmpty,
+              id != ".",
+              id != "..",
+              !id.contains("/"),
+              !id.contains("\\"),
+              !id.contains("\0") else {
+            throw StoreError.invalidPackID(id)
+        }
+        let candidate = root.appendingPathComponent(id, isDirectory: true)
+        let rootPrefix = root.canonicalPathURL.path
+        let prefix = rootPrefix.hasSuffix("/") ? rootPrefix : rootPrefix + "/"
+        guard candidate.canonicalPathURL.path.hasPrefix(prefix) else {
+            throw StoreError.invalidPackID(id)
+        }
+        return candidate
     }
 
     public func saveCustomPack(
@@ -659,7 +706,7 @@ public final class DepthCustomPackStore {
         name: String,
         phases: [(phase: DepthPhaseKind, baseSource: URL, maskSource: URL?)]
     ) throws -> DepthScenePack {
-        let dir = directory(forPackID: id)
+        let dir = try validatedDirectory(forPackID: id)
         try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
 
         var storedPhases: [DepthScenePhase] = []
@@ -697,14 +744,27 @@ public final class DepthCustomPackStore {
     }
 
     public func deletePack(id: String) {
-        try? fileManager.removeItem(at: directory(forPackID: id))
+        guard let dir = try? validatedDirectory(forPackID: id) else { return }
+        try? fileManager.removeItem(at: dir)
     }
 
     private func copyReplacing(from source: URL, to destination: URL) throws {
-        if source.standardizedFileURL == destination.standardizedFileURL { return }
-        if fileManager.fileExists(atPath: destination.path) {
-            try fileManager.removeItem(at: destination)
+        if source.canonicalPathURL == destination.canonicalPathURL { return }
+        let temp = destination.deletingLastPathComponent()
+            .appendingPathComponent(".tmp-\(UUID().uuidString)-\(destination.lastPathComponent)")
+        var moved = false
+        defer {
+            if !moved {
+                try? fileManager.removeItem(at: temp)
+            }
         }
-        try fileManager.copyItem(at: source, to: destination)
+        try fileManager.copyItem(at: source, to: temp)
+        if fileManager.fileExists(atPath: destination.path) {
+            _ = try fileManager.replaceItemAt(destination, withItemAt: temp)
+            moved = true
+        } else {
+            try fileManager.moveItem(at: temp, to: destination)
+            moved = true
+        }
     }
 }

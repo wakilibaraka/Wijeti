@@ -86,7 +86,9 @@ fi
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   block "tag $TAG already exists — bump VERSION in VERSION to cut a new release"
 fi
-git diff --quiet || block "the working tree is dirty — commit or stash your changes first"
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  block "the working tree is dirty — commit or stash your changes first"
+fi
 
 # ------------------------------------------------------------ build number
 CURRENT_BUILD="$(tr -d '[:space:]' < BUILD_NUMBER)"
@@ -107,7 +109,9 @@ for ARCH in "${ARCHES[@]}"; do
   ARCH="$ARCH" run ./Scripts/make-dmg.sh
   ARCH="$ARCH" run ./Scripts/make-appcast.sh
   DMG="dist/$ARCH/Wijeti-$VERSION-$ARCH.dmg"
-  [ -f "$DMG" ] || fail "expected $DMG — the DMG step did not produce it"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    [ -f "$DMG" ] || fail "expected $DMG — the DMG step did not produce it"
+  fi
   ASSETS+=("$DMG" "$DMG.sha256")
 done
 

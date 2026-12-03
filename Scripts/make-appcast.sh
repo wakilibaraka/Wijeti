@@ -28,7 +28,18 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp "$DIR/$DMG" "$STAGE/"
 if [ -f "$ROOT/RELEASE_NOTES.md" ]; then
-  cp "$ROOT/RELEASE_NOTES.md" "$STAGE/Wijeti-$VERSION-$ARCH.md"
+  awk -v heading="## Wijeti $VERSION" '
+    $0 == heading { in_section=1; next }
+    in_section && /^## / { exit }
+    in_section { print }
+  ' "$ROOT/RELEASE_NOTES.md" > "$STAGE/Wijeti-$VERSION-$ARCH.md"
+  if [ ! -s "$STAGE/Wijeti-$VERSION-$ARCH.md" ]; then
+    if ! grep -q '^## Wijeti ' "$ROOT/RELEASE_NOTES.md"; then
+      cp "$ROOT/RELEASE_NOTES.md" "$STAGE/Wijeti-$VERSION-$ARCH.md"
+    else
+      rm -f "$STAGE/Wijeti-$VERSION-$ARCH.md"
+    fi
+  fi
 fi
 
 echo "==> generating the $ARCH feed entry for $DMG"
@@ -65,9 +76,16 @@ new_item = deltas_re.sub("", new_items[0])
 if pathlib.Path(feed_path).exists():
     old_text = pathlib.Path(feed_path).read_text()
     old_items = item_re.findall(old_text)
-    head = old_text[: old_text.index("<item>")].rstrip() if old_items else old_text.rstrip()
-    tail = old_text[old_text.rindex("</item>") + len("</item>") :] if old_items else ""
-    tail = tail.strip("\n")
+    if old_items:
+        head = old_text[: old_text.index("<item>")].rstrip()
+        tail = old_text[old_text.rindex("</item>") + len("</item>") :].strip("\n")
+    elif "</channel>" in old_text:
+        idx = old_text.rfind("</channel>")
+        head = old_text[:idx].rstrip()
+        tail = old_text[idx:].strip("\n")
+    else:
+        head = new_text[: new_text.index("<item>")].rstrip()
+        tail = "    </channel>\n</rss>"
 else:
     old_items = []
     head = new_text[: new_text.index("<item>")].rstrip()

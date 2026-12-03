@@ -95,4 +95,32 @@ final class WidgetArchiveTests: XCTestCase {
         XCTAssertNil(WidgetImporter(widgetDirectory: widgets).removeWidget(named: "../outside"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
     }
+
+    func testDroppedFolderWithSymlinkIsRejected() throws {
+        let widgets = root.appendingPathComponent("widgets")
+        let dropped = root.appendingPathComponent("Bad.widget")
+        try FileManager.default.createDirectory(at: dropped, withIntermediateDirectories: true)
+        try "export const refreshFrequency = false;".write(
+            to: dropped.appendingPathComponent("index.jsx"), atomically: true, encoding: .utf8
+        )
+        try FileManager.default.createSymbolicLink(
+            atPath: dropped.appendingPathComponent("secret").path,
+            withDestinationPath: "/etc/hosts"
+        )
+
+        let result = try WidgetImporter(widgetDirectory: widgets).importWidgets(at: [dropped])
+        XCTAssertTrue(result.installed.isEmpty)
+        XCTAssertEqual(result.failures.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: widgets.appendingPathComponent("Bad.widget").path))
+    }
+
+    func testHtmlWrapperStripsNewlinesFromTitle() {
+        let source = WidgetImporter.htmlWrapperSource(
+            html: "<p>hi</p>",
+            title: "bad\nexport const command = 'id';"
+        )
+        let firstLine = source.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        XCTAssertTrue(firstLine.hasPrefix("// "))
+        XCTAssertTrue(firstLine.contains("export const command"))
+    }
 }

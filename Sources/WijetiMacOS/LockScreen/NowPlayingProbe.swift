@@ -132,33 +132,67 @@ public final class NowPlayingProbe {
         includeArtwork: Bool = true,
         timeout: TimeInterval = 3
     ) -> NowPlayingRichTrack? {
-        guard let adapter, let framework,
-              FileManager.default.isExecutableFile(atPath: "/usr/bin/perl") else { return nil }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        guard let adapter, let framework else { return nil }
         var args = [adapter.path, framework.path, "get", "--now"]
         if !includeArtwork { args.append("--no-artwork") }
-        process.arguments = args
+        guard let data = runProcessCollectingStdout(
+            executable: URL(fileURLWithPath: "/usr/bin/perl"),
+            arguments: args,
+            timeout: timeout
+        ), !data.isEmpty,
+              let payload = try? JSONDecoder().decode(NowPlayingPayload.self, from: data)
+        else { return nil }
+        return payload.richTrack
+    }
+
+    static func runProcessCollectingStdout(
+        executable: URL,
+        arguments: [String],
+        timeout: TimeInterval
+    ) -> Data? {
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else { return nil }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
         do {
             try process.run()
         } catch {
             return nil
         }
-        let deadline = DispatchTime.now() + timeout
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
-        if finished.wait(timeout: deadline) == .timedOut {
+
+        let drainGroup = DispatchGroup()
+        var output = Data()
+        drainGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let handle = pipe.fileHandleForReading
+            var buffer = Data()
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+            }
+            output = buffer
+            drainGroup.leave()
+        }
+
+        if finished.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
+            if finished.wait(timeout: .now() + 0.5) == .timedOut, process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+                process.waitUntilExit()
+            }
+            _ = drainGroup.wait(timeout: .now() + 1.0)
             return nil
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard !data.isEmpty,
-              let payload = try? JSONDecoder().decode(NowPlayingPayload.self, from: data)
-        else { return nil }
-        return payload.richTrack
+
+        drainGroup.wait()
+        return output
     }
 
     private static func runOneShot(adapter: URL, framework: URL, args: [String], timeout: TimeInterval = 2) {
@@ -167,9 +201,9 @@ public final class NowPlayingProbe {
         process.arguments = [adapter.path, framework.path] + args
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return }
         let finished = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in finished.signal() }
+        guard (try? process.run()) != nil else { return }
         if finished.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
         }

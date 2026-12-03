@@ -32,3 +32,6 @@ Scripts/.cache/
 # Local preview artifacts
 .wijeti-preview/
 wijeti-fixes/
+.freebuff/
+.cloud-attachments/
+.impeccable/

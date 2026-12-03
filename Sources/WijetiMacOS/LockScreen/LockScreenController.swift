@@ -152,7 +152,7 @@ public final class LockScreenController {
     private let bridge: BridgeHost
     /// The fallback when no one publishes a track: the system's own Now Playing, read one-shot
     /// through the bundled MediaRemote adapter. See `NowPlayingProbe`.
-    private let nowPlayingProbe = NowPlayingProbe()
+    private let nowPlayingProbe: NowPlayingProbe
     private let overlaySpace = OverlaySpaceHost.make()
     private var panels: [NSPanel] = []
     private var distributedObservers: [NSObjectProtocol] = []
@@ -162,8 +162,9 @@ public final class LockScreenController {
     /// space is what keeps their pin), so "we have panels" does not mean "we are showing".
     private var isShowing = false
 
-    public init(bridge: BridgeHost, settingsURL: URL) {
+    public init(bridge: BridgeHost, settingsURL: URL, nowPlayingProbe: NowPlayingProbe = NowPlayingProbe()) {
         self.bridge = bridge
+        self.nowPlayingProbe = nowPlayingProbe
         settingsStore = LockScreenSettingsStore(url: settingsURL)
         settings = settingsStore.load()
         // A read that lands after the surface is up redraws it, so the track appears a moment
@@ -300,17 +301,18 @@ public final class LockScreenController {
 
         var numbers: [Int] = []
         for (panel, screen) in zip(panels, screens) {
-            // A fresh hosting view per refresh keeps the cards live without a rebuild; SwiftUI
-            // diffs the same value and the window never leaves the private space.
-            panel.contentView = NSHostingView(
-                rootView: LockScreenSurfaceView(
-                    snapshot: snapshot,
-                    widgets: settings.widgets,
-                    layout: settings.layout,
-                    cardStyle: settings.cardStyle,
-                    cardStyles: settings.cardStyles
-                )
+            let surfaceView = LockScreenSurfaceView(
+                snapshot: snapshot,
+                widgets: settings.widgets,
+                layout: settings.layout,
+                cardStyle: settings.cardStyle,
+                cardStyles: settings.cardStyles
             )
+            if let existing = panel.contentView as? NSHostingView<LockScreenSurfaceView> {
+                existing.rootView = surfaceView
+            } else {
+                panel.contentView = NSHostingView(rootView: surfaceView)
+            }
             if panel.frame != screen.frame { panel.setFrame(screen.frame, display: true) }
             panel.orderFrontRegardless()
             if panel.windowNumber > 0 { numbers.append(panel.windowNumber) }

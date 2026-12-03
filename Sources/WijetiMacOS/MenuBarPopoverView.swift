@@ -202,7 +202,7 @@ struct MenuBarPopoverView: View {
         let selected = preset.id == model.activeSceneID
         return HStack(spacing: 7) {
             RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(Color(hexString: preset.swatchHex))
+                .fill(Color(wijetiHex: preset.swatchHex, fallback: AppColor.skyAccent))
                 .frame(width: 8, height: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(preset.name)
@@ -479,24 +479,5 @@ final class MenuBarPopoverController: NSObject, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         model.stop()
-    }
-}
-
-// MARK: - Hex colours
-
-extension Color {
-    /// `#38BDF8` (with or without the hash). Falls back to the sky accent on a malformed value.
-    init(hexString: String) {
-        var text = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("#") { text.removeFirst() }
-        guard text.count == 6, let value = UInt32(text, radix: 16) else {
-            self = AppColor.skyAccent
-            return
-        }
-        self.init(
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255
-        )
     }
 }

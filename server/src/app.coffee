@@ -3,7 +3,9 @@ http = require 'http'
 serveStatic = require 'serve-static'
 path = require 'path'
 fs = require 'fs'
+{URL} = require 'url'
 redux = require 'redux'
+tokensMatch = require './authToken'
 
 MessageBus = require('./MessageBus')
 watchDir = require('./directory_watcher.coffee')
@@ -39,9 +41,7 @@ module.exports = (port, widgetPath, settingsPath, publicPath, options, callback)
     store.dispatch(action)
 
   # follow symlink if widgetDirectory is one
-  if fs.lstatSync(widgetPath).isSymbolicLink()
-    widgetPath = fs.readlinkSync(widgetPath)
-  widgetPath = widgetPath.normalize()
+  widgetPath = fs.realpathSync(widgetPath).normalize()
 
   bundler = WidgetBundler(widgetPath)
   # TODO: use a stream/generator/promise pattern instead of nested callbacks
@@ -73,11 +73,12 @@ module.exports = (port, widgetPath, settingsPath, publicPath, options, callback)
   messageBus = null
   allowedHost = "#{host}:#{port}"
   allowedOrigin = "http://#{allowedHost}"
+  authToken = options.authToken ? process.env.WIJETI_AUTH_TOKEN ? ''
   middleware = connect()
     .use(disallowIFraming)
     .use(ensureSameHost(allowedHost))
     .use(ensureSameOrigin(allowedOrigin))
-    .use(CommandServer(widgetPath, options.loginShell))
+    .use(CommandServer(widgetPath, options.loginShell, authToken))
     .use(StateServer(store))
     .use(serveWidgets(bundler, widgetPath))
     .use(serveStatic(publicPath))
@@ -93,9 +94,18 @@ module.exports = (port, widgetPath, settingsPath, publicPath, options, callback)
       messageBus = MessageBus(
         server: server,
         verifyClient: (info) ->
-          info.req.headers.host == allowedHost && (info.origin == allowedOrigin || info.origin == 'Übersicht')
+          return false unless info.req.headers.host == allowedHost && (info.origin == allowedOrigin || info.origin == 'Übersicht')
+          return true unless authToken
+          headerToken = info.req.headers['x-wijeti-token']
+          queryToken = null
+          try
+            queryToken = new URL(info.req.url || '/', "http://#{allowedHost}").searchParams.get('token')
+          catch
+            queryToken = null
+          tokensMatch(authToken, headerToken || queryToken)
       )
-      sharedSocket.open("ws://#{host}:#{port}")
+      wsOptions = if authToken then {headers: {'X-Wijeti-Token': authToken}} else undefined
+      sharedSocket.open("ws://#{host}:#{port}", wsOptions)
       callback?()
     catch e
       server.emit('error', e)

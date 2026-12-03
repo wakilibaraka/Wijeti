@@ -17,7 +17,41 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
     private weak var window: NSWindow?
     private var isShutDown = false
 
-    init(argvPath: String) {
+    private static let viewportStyleScript = """
+    (function(){
+      function inject(){
+        var target = document.head || document.documentElement;
+        if (!target) return false;
+        var style = document.createElement('style');
+        style.textContent = 'html,body{overflow:hidden !important;margin:0 !important;background:transparent !important;}';
+        target.appendChild(style);
+        return true;
+      }
+      if (!inject()) document.addEventListener('DOMContentLoaded', inject, { once: true });
+    })();
+    """
+
+    static func userScriptSources(argvPath: String, authToken: String?) -> [String] {
+        var scripts = [
+            uebersichtGeolocationScript,
+            // Old widgets shell out through `process.argv[0]`, which does not exist in a
+            // browser. `UBWebViewController` injected the same shim.
+            "process = {argv: [\(jsonStringLiteral(argvPath))]};",
+        ]
+        if let authToken, !authToken.isEmpty {
+            scripts.append("window.__WIJETI_TOKEN__ = \(jsonStringLiteral(authToken));")
+        }
+        // Imported widgets often hardcode their own position and can grow scrollbars when the
+        // host frame changes. The desktop window is the sole placement authority once the user
+        // edits a widget, and the page itself must never scroll behind the wallpaper.
+        scripts.append(viewportStyleScript)
+        // A widget that throws leaves a blank, transparent window with nothing to read in
+        // the log. Surfacing the message in the title means `page probe` below reports it.
+        scripts.append("window.addEventListener('error', function (e) { document.title = 'jserror: ' + e.message; });")
+        return scripts
+    }
+
+    init(argvPath: String, authToken: String? = nil) {
         let controller = WKUserContentController()
         let config = WKWebViewConfiguration()
         config.userContentController = controller
@@ -27,26 +61,11 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
 
         controller.add(self, name: "uebersicht")
         controller.add(geolocation, name: "geolocation")
-        controller.addUserScript(
-            WKUserScript(source: uebersichtGeolocationScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-        )
-        // Old widgets shell out through `process.argv[0]`, which does not exist in a
-        // browser. `UBWebViewController` injected the same shim.
-        controller.addUserScript(
-            WKUserScript(
-                source: "process = {argv: ['\(WidgetWebViewController.escapeForJavaScript(argvPath))']};",
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
+        for source in Self.userScriptSources(argvPath: argvPath, authToken: authToken) {
+            controller.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
             )
-        )
-        // Imported widgets often hardcode their own position and can grow scrollbars when the
-        // host frame changes. The desktop window is the sole placement authority once the user
-        // edits a widget, and the page itself must never scroll behind the wallpaper.
-        controller.addUserScript(WKUserScript(
-            source: "html,body{overflow:hidden !important;margin:0 !important;background:transparent !important;}",
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true
-        ))
+        }
 
         webView.navigationDelegate = self
         // A transparent web view is what lets widgets float on the wallpaper, and macOS offers
@@ -61,13 +80,6 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         webView.setValue(false, forKey: "drawsBackground")
         webView.underPageBackgroundColor = .clear
         webView.isInspectable = DeveloperMode.isEnabled
-        // A widget that throws leaves a blank, transparent window with nothing to read in
-        // the log. Surfacing the message in the title means `page probe` below reports it.
-        controller.addUserScript(WKUserScript(
-            source: "window.addEventListener('error', function (e) { document.title = 'jserror: ' + e.message; });",
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true
-        ))
     }
 
     /// `window` is the desktop window (nil in the in-app preview, where mouse-event
@@ -242,7 +254,12 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         guard navigationAction.targetFrame?.isMainFrame != false else {
-            decisionHandler(.allow)
+            if let scheme = navigationAction.request.url?.scheme?.lowercased(),
+               !["http", "https", "about", "data", "blob"].contains(scheme) {
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
             return
         }
         if navigationAction.navigationType == .linkActivated {
@@ -258,10 +275,15 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         }
     }
 
+    func stopGeolocation() {
+        geolocation.stopLocationUpdates()
+    }
+
     /// Releases everything that keeps this controller alive: WebKit retains script message
     /// handlers strongly, which otherwise leaks the web view and its retry timer forever.
     func shutdown() {
         isShutDown = true
+        geolocation.shutdown()
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: "uebersicht")
         controller.removeScriptMessageHandler(forName: "geolocation")
@@ -281,10 +303,11 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         }
     }
 
-    private static func escapeForJavaScript(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "'", with: "\\'")
+    static func jsonStringLiteral(_ value: String) -> String {
+        let encoded = (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+        return encoded
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
 }
 

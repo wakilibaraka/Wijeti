@@ -21,16 +21,30 @@ final class MenuBarWeatherProvider {
     }
 
     static let refreshInterval: TimeInterval = 30 * 60
+    static let failureRetryInterval: TimeInterval = 5 * 60
 
     private(set) var reading: Reading?
     private var inFlight = false
+    private var lastAttemptAt: Date?
     private let defaults: UserDefaults
+    private let fetch: (URL, @escaping @Sendable (Data?) -> Void) -> Void
+    private let now: () -> Date
 
     /// Called on the main queue after a successful or failed refresh.
     var onUpdate: (() -> Void)?
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = Date.init,
+        fetch: @escaping (URL, @escaping @Sendable (Data?) -> Void) -> Void = { url, completion in
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                completion(data)
+            }.resume()
+        }
+    ) {
         self.defaults = defaults
+        self.now = now
+        self.fetch = fetch
     }
 
     var usesFahrenheit: Bool {
@@ -54,14 +68,14 @@ final class MenuBarWeatherProvider {
 
     /// Fetches when the cache is older than 30 minutes. Safe to call on every status refresh.
     func refreshIfNeeded(force: Bool = false) {
-        if !force, let reading, Date().timeIntervalSince(reading.fetchedAt) < Self.refreshInterval {
-            return
-        }
-        guard !inFlight,
-              let latitude = defaults.string(forKey: Key.latitude), !latitude.isEmpty,
+        guard !inFlight else { return }
+
+        let currentDate = now()
+        guard let latitude = defaults.string(forKey: Key.latitude), !latitude.isEmpty,
               let longitude = defaults.string(forKey: Key.longitude), !longitude.isEmpty,
               let url = Self.temperatureURL(latitude: latitude, longitude: longitude)
         else {
+            lastAttemptAt = nil
             if reading != nil {
                 reading = nil
                 onUpdate?()
@@ -69,15 +83,28 @@ final class MenuBarWeatherProvider {
             return
         }
 
+        if !force {
+            if let reading, currentDate.timeIntervalSince(reading.fetchedAt) < Self.refreshInterval {
+                return
+            }
+            if let lastAttemptAt, currentDate.timeIntervalSince(lastAttemptAt) < Self.failureRetryInterval {
+                return
+            }
+        }
+
         inFlight = true
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+        fetch(url) { [weak self] data in
             let celsius = Self.temperature(from: data)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight = false
-                self.reading = celsius.map { Reading(celsius: $0, fetchedAt: Date()) }
+                let completedAt = self.now()
+                self.lastAttemptAt = completedAt
+                if let celsius {
+                    self.reading = Reading(celsius: celsius, fetchedAt: completedAt)
+                }
                 self.onUpdate?()
             }
-        }.resume()
+        }
     }
 }

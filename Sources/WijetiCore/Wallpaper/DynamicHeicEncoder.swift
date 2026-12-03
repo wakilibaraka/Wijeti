@@ -141,6 +141,7 @@ public enum DynamicHeicEncoder {
         let temporary = url.deletingLastPathComponent()
             .appendingPathComponent(".\(uuidString())-\(url.lastPathComponent)")
         try? FileManager.default.removeItem(at: temporary)
+        defer { try? FileManager.default.removeItem(at: temporary) }
 
         guard let destination = CGImageDestinationCreateWithURL(
             temporary as CFURL, "public.heic" as CFString, pack.frames.count, nil
@@ -160,11 +161,13 @@ public enum DynamicHeicEncoder {
             }
         }
         guard CGImageDestinationFinalize(destination) else {
-            try? FileManager.default.removeItem(at: temporary)
             throw DynamicHeicError.destinationFailed
         }
-        try? FileManager.default.removeItem(at: url)
-        try FileManager.default.moveItem(at: temporary, to: url)
+        if FileManager.default.fileExists(atPath: url.path) {
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary)
+        } else {
+            try FileManager.default.moveItem(at: temporary, to: url)
+        }
     }
 
     // MARK: - Reading back

@@ -24,6 +24,7 @@ final class WidgetPreviewController {
     private let root: URL
     private let widgetsDirectory: URL
     private let settingsDirectory: URL
+    private let authToken = HostSocket.generateAuthToken()
 
     private var supervisor: ServerSupervisor?
     private var port: Int?
@@ -58,7 +59,7 @@ final class WidgetPreviewController {
         self.root = root
         self.widgetsDirectory = root.appendingPathComponent("widgets", isDirectory: true)
         self.settingsDirectory = root.appendingPathComponent("settings", isDirectory: true)
-        webViewController = WidgetWebViewController(argvPath: platform.serverExecutable.path)
+        webViewController = WidgetWebViewController(argvPath: platform.serverExecutable.path, authToken: authToken)
         webViewController.onOpenExternal = { platform.openExternal($0) }
     }
 
@@ -73,7 +74,21 @@ final class WidgetPreviewController {
         nativeKind = nil
         nativeHost = nil
         nativeSummary = nil
+        let rootPrefix = presetsDirectory.canonicalPathURL.path
+        let normalizedPrefix = rootPrefix.hasSuffix("/") ? rootPrefix : rootPrefix + "/"
         let source = presetsDirectory.appendingPathComponent(preset.id)
+        guard !preset.id.isEmpty,
+              preset.id != ".",
+              preset.id != "..",
+              !preset.id.contains("/"),
+              !preset.id.contains("\\"),
+              !preset.id.contains("\0"),
+              source.canonicalPathURL.path.hasPrefix(normalizedPrefix) else {
+            let message = "Invalid preset identifier."
+            onStatus?(message)
+            onFailure?(message)
+            return
+        }
         guard FileManager.default.fileExists(atPath: source.path) else {
             let message = "\(preset.title) is missing from the library folder."
             onStatus?(message)
@@ -152,9 +167,17 @@ final class WidgetPreviewController {
         port = nil
         hasLoadedPage = false
         selectedID = nil
+        webViewController.webView.stopLoading()
+        webViewController.stopGeolocation()
         try? FileManager.default.removeItem(at: root)
         onReadyChange?(false)
         onStatus?("Preview stopped")
+    }
+
+    deinit {
+        MainActor.assumeIsolated {
+            webViewController.shutdown()
+        }
     }
 
     // MARK: - Private server
@@ -176,6 +199,7 @@ final class WidgetPreviewController {
                     + (loginShell() ? ["--login-shell"] : [])
             },
             launcher: platform.makeProcessLauncher(),
+            environment: ["WIJETI_AUTH_TOKEN": authToken],
             log: { message in NSLog("%@", message) }
         )
         supervisor.onServerStarted = { [weak self] port in

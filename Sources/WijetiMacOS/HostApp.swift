@@ -76,6 +76,7 @@ public final class HostApp {
     private let pollInterval: TimeInterval
     private let flags: ServerFlags
     private let socket = HostSocket()
+    private let serverAuthToken = HostSocket.generateAuthToken()
     private var pollTimer: Timer?
     private var pollInFlight = false
     private var lastLocalChange = Date.distantPast
@@ -99,6 +100,7 @@ public final class HostApp {
 
         coordinator = ScreenCoordinator(
             argvPath: platform.serverExecutable.path,
+            authToken: serverAuthToken,
             openExternal: { platform.openExternal($0) }
         )
         let bridge = BridgeHost()
@@ -107,9 +109,11 @@ public final class HostApp {
             settingsURL: settingsDirectory.appendingPathComponent("Wallpaper.json"),
             captureURL: settingsDirectory.appendingPathComponent("WallpaperCapture.json")
         )
+        mediaProbe = NowPlayingProbe()
         lockScreen = LockScreenController(
             bridge: bridge,
-            settingsURL: settingsDirectory.appendingPathComponent("LockScreen.json")
+            settingsURL: settingsDirectory.appendingPathComponent("LockScreen.json"),
+            nowPlayingProbe: mediaProbe
         )
         let videoStore = DesktopVideoSettingsStore(
             url: settingsDirectory.appendingPathComponent("DesktopVideo.json")
@@ -120,7 +124,6 @@ public final class HostApp {
         )
         videoCache = cache
         videoWallpaper = VideoWallpaperController(store: videoStore, cache: cache)
-        mediaProbe = NowPlayingProbe()
         depthWallpaper = DepthWallpaperController(
             bridge: bridge,
             settingsDirectory: settingsDirectory,
@@ -176,6 +179,7 @@ public final class HostApp {
                 ] + (launchFlags.loginShell ? ["--login-shell"] : [])
             },
             launcher: platform.makeProcessLauncher(),
+            environment: ["WIJETI_AUTH_TOKEN": serverAuthToken],
             log: { message in NSLog("%@", message) }
         )
 
@@ -192,6 +196,11 @@ public final class HostApp {
             self.pollInFlight = false
             self.onServerStopped?()
         }
+        dynamicWallpaper.onWillActivate = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.deactivateOtherWallpaperEngines(except: .dynamic)
+            }
+        }
     }
 
     // MARK: - Lifecycle
@@ -207,6 +216,9 @@ public final class HostApp {
         depthWallpaper.start()
         dynamicWallpaper.start()
         overlay.start()
+        MainActor.assumeIsolated {
+            overlay.setLocationCaption(videoWallpaper.currentTitle)
+        }
         lockScreen.start()
         // Calm Desktop is a desktop-wide dim, so it has to be re-applied before any window is
         // created; the coordinator also applies it to windows built later.
@@ -322,12 +334,33 @@ public final class HostApp {
         MainActor.assumeIsolated { coordinator.setCalmDesktop(enabled) }
     }
 
+    public enum WallpaperEngineKind: Sendable {
+        case still, video, depth, dynamic
+    }
+
+    @MainActor
+    public func deactivateOtherWallpaperEngines(except active: WallpaperEngineKind) {
+        if active != .still, wallpaper.settings.mode.isActive {
+            wallpaper.setMode(.off)
+        }
+        if active != .video, videoWallpaper.isEnabled {
+            videoWallpaper.setEnabled(false)
+        }
+        if active != .depth, depthWallpaper.isEnabled {
+            depthWallpaper.setEnabled(false)
+        }
+        if active != .dynamic, dynamicWallpaper.isActive {
+            dynamicWallpaper.deactivate(restore: true)
+        }
+    }
+
     /// Applies a Whole-Mac Scene Preset to the desktop.
     ///
     /// Lives here rather than in the library model so the popover and the Studio perform exactly
     /// the same writes, and so the active preset id is persisted once for both surfaces.
     @MainActor
     public func applyScenePreset(_ preset: WholeMacScenePreset) {
+        deactivateOtherWallpaperEngines(except: .depth)
         // The lock facet first: it writes `matchesSystemWallpaper`, which the scene sync reads
         // when the depth change below notifies it.
         if let facet = preset.lock {
@@ -366,10 +399,12 @@ public final class HostApp {
     public func stop() {
         MainActor.assumeIsolated { lockToDesktop.stop() }
         MainActor.assumeIsolated { sceneWallpaper.stop() }
+        lockScreen.stop()
         overlay.stop()
         MainActor.assumeIsolated { depthWallpaper.stop() }
         MainActor.assumeIsolated { dynamicWallpaper.stop() }
         MainActor.assumeIsolated { videoWallpaper.stop() }
+        wallpaper.stop()
         pollTimer?.invalidate()
         pollTimer = nil
         socket.close()
@@ -394,7 +429,7 @@ public final class HostApp {
     private func serverDidStart(port: Int) {
         self.port = port
         onStatus?("Server running on port \(port)")
-        socket.open(url: URL(string: "ws://127.0.0.1:\(port)/")!)
+        socket.open(url: URL(string: "ws://127.0.0.1:\(port)/")!, authToken: serverAuthToken)
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(
             withTimeInterval: pollInterval,

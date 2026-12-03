@@ -49,7 +49,7 @@ final class ScreenTopologyMonitor: ObservableObject {
             screens = mapped
         }
         if selectedDisplayID.isEmpty || !screens.contains(where: { $0.id == selectedDisplayID }) {
-            selectedDisplayID = screens.first(where: \.isPrimary)?.id ?? screens[0].id
+            selectedDisplayID = screens.first(where: \.isPrimary)?.id ?? screens.first?.id ?? ""
         }
     }
 
@@ -76,8 +76,10 @@ struct DesktopVirtualScreenView: View {
 
     var body: some View {
         let phase = desktop.activeDepthPhase()
-        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
-        let maskImg = phase?.foregroundMaskUrl.flatMap { desktop.resolveDepthAssetURL($0) }.flatMap(NSImage.init(contentsOf:))
+        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
+            .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 960) }
+        let maskImg = phase?.foregroundMaskUrl.flatMap { desktop.resolveDepthAssetURL($0) }
+            .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 960) }
 
         GeometryReader { geo in
             let geom = ScreenPreviewGeometry(
@@ -129,7 +131,7 @@ struct DesktopVirtualScreenView: View {
             // L1: Oversized 9:19 Depth Clock using exact real-desktop proportions
             let fontPoints = logicalSize.width * CGFloat(style.clampedFontSizeVw / 100.0)
             let verticalOffset = logicalSize.height * CGFloat(style.clampedOffsetYPercent / 100.0)
-            let clockColor = Color(depthHex: style.autoTint ? (clockTint ?? style.colorHex) : style.colorHex)
+            let clockColor = Color(wijetiHex: style.autoTint ? (clockTint ?? style.colorHex) : style.colorHex, fallback: .white)
 
             VStack {
                 Text(formattedTime)
@@ -303,7 +305,8 @@ struct LockScreenVirtualScreenView: View {
 
     var body: some View {
         let phase = desktop.activeDepthPhase()
-        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
+        let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
+            .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 960) }
 
         GeometryReader { geo in
             let geom = ScreenPreviewGeometry(
@@ -428,13 +431,13 @@ struct DisplaysTopologyStageView: View {
             guard desktop.depth.isEnabled(onDisplay: displayID) else {
                 return NSScreen.screens.first { WallpaperEngine.displayUUID(for: $0) == displayID }
                     .flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
-                    .flatMap(NSImage.init(contentsOf:))
+                    .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 480) }
             }
             return desktop.depthImage(forDisplayUUID: displayID)
         }
         return desktop.activeDepthPhase()
             .flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
-            .flatMap(NSImage.init(contentsOf:))
+            .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 480) }
     }
 
     var body: some View {
@@ -599,16 +602,10 @@ struct DisplaysTopologyStageView: View {
             HStack(spacing: 7) {
                 ForEach(desktop.depthPacks) { pack in
                     let basePath: String? = pack.phases.first?.baseUrl
-                    let thumb: NSImage? = basePath
-                        .flatMap { desktop.resolveDepthAssetURL($0) }
-                        .flatMap(NSImage.init(contentsOf:))
+                    let thumbURL = basePath.flatMap { desktop.resolveDepthAssetURL($0) }
                     HStack(spacing: 6) {
-                        Group {
-                            if let thumb {
-                                Image(nsImage: thumb).resizable().scaledToFill()
-                            } else {
-                                AppColor.bentoElevated(isDark: true)
-                            }
+                        CachedThumbnailView(url: thumbURL, maxPixelSize: 120) {
+                            AppColor.bentoElevated(isDark: true)
                         }
                         .frame(width: 26, height: 18)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))

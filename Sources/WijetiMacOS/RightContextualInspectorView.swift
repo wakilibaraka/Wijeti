@@ -61,15 +61,7 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             Text("Layer Inspector")
                 .font(.system(size: 13, weight: .semibold))
             Spacer()
-            Button {
-                desktop.primaryPlaybackAction()
-            } label: {
-                Text(desktop.videoPaused ? "Paused" : "Playing")
-                    .font(.caption.weight(.medium))
-            }
-            .controlSize(.small)
-            .buttonStyle(.bordered)
-            .tint(desktop.videoPaused ? AppTone.warning.color : AppColor.skyAccent)
+            InspectorPlaybackButton(desktop: desktop, telemetry: desktop.videoTelemetry)
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 11)
@@ -415,7 +407,11 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             }
 
             HStack(spacing: 6) {
-                let riskTone: AppTone = w.commandRisk == "destructive" ? .negative : (w.commandRisk == "network" ? .warning : .positive)
+                let riskTone: AppTone = switch w.commandRisk {
+                case "destructive": .negative
+                case "read-only", "none": .positive
+                default: .warning
+                }
                 AppStatusBadge(text: w.riskLabel, tone: riskTone)
                 if w.isKatiKati {
                     AppStatusBadge(text: "KatiKati", tone: .positive)
@@ -426,14 +422,6 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-
-            HStack {
-                Text("Screen Anchor")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                anchorGrid
-            }
 
             Group {
                 if let cmd = w.command, !cmd.isEmpty {
@@ -467,34 +455,6 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
         }
     }
 
-    private var anchorGrid: some View {
-        let anchors = [
-            "top-left", "top-center", "top-right",
-            "center-left", "center", "center-right",
-            "bottom-left", "bottom-center", "bottom-right",
-        ]
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(18), spacing: 3), count: 3), spacing: 3) {
-            ForEach(anchors, id: \.self) { a in
-                let active = model.widgetAnchor == a
-                Button {
-                    model.widgetAnchor = a
-                    model.status = "Anchor set to \(a)"
-                } label: {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(active ? AppColor.skyAccent : AppColor.bentoPill(isDark: isDark))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4)
-                                .strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 0.7)
-                        )
-                        .frame(width: 18, height: 18)
-                }
-                .buttonStyle(.plain)
-                .help(a)
-            }
-        }
-        .frame(width: 60)
-    }
-
     private func inspectorRow<C: View>(_ label: String, @ViewBuilder control: () -> C) -> some View {
         HStack {
             Text(label).foregroundStyle(.secondary)
@@ -519,5 +479,22 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             Slider(value: value, in: range, step: step)
                 .controlSize(.small)
         }
+    }
+}
+
+private struct InspectorPlaybackButton: View {
+    @ObservedObject var desktop: DesktopPictureModel
+    @ObservedObject var telemetry: DesktopVideoTelemetry
+
+    var body: some View {
+        Button {
+            desktop.primaryPlaybackAction()
+        } label: {
+            Text(telemetry.videoPaused ? "Paused" : "Playing")
+                .font(.caption.weight(.medium))
+        }
+        .controlSize(.small)
+        .buttonStyle(.bordered)
+        .tint(telemetry.videoPaused ? AppTone.warning.color : AppColor.skyAccent)
     }
 }

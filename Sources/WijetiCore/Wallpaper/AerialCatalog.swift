@@ -191,10 +191,20 @@ public enum AerialCatalog {
     static func normalised(_ raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if let url = URL(string: trimmed), url.scheme != nil, url.host != nil { return url }
-        if trimmed.hasPrefix("//") { return URL(string: "https:" + trimmed) }
-        if let url = URL(string: "https://" + trimmed), url.host != nil { return url }
-        return nil
+        if trimmed.hasPrefix("//") {
+            guard let url = URL(string: "https:" + trimmed),
+                  let host = url.host, !host.isEmpty else { return nil }
+            return url
+        }
+        if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), !scheme.isEmpty {
+            guard ["http", "https"].contains(scheme),
+                  let host = url.host, !host.isEmpty else { return nil }
+            return url
+        }
+        guard !trimmed.contains("://"),
+              let url = URL(string: "https://" + trimmed),
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
     }
 
     /// Aerial's `timeOfDay` → the five phases Wijeti already paints.
@@ -241,7 +251,14 @@ public enum LocalVideoLibrary {
     public static func videos(in folder: URL, fileManager: FileManager = .default) -> [WallpaperVideo] {
         guard let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return [] }
         return names
-            .filter { !$0.hasPrefix(".") && supportedExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+            .filter { name in
+                guard !name.hasPrefix("."),
+                      supportedExtensions.contains((name as NSString).pathExtension.lowercased())
+                else { return false }
+                var isDirectory: ObjCBool = false
+                let path = folder.appendingPathComponent(name).path
+                return fileManager.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
+            }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             .map { name in
                 WallpaperVideo(

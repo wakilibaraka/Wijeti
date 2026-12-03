@@ -23,6 +23,9 @@ CHECK_PUBLISHED=0
 [ "${1:-}" = "--published" ] && CHECK_PUBLISHED=1
 
 FAILED=0
+CHECKED=0
+DL_DIR=""
+trap 'rm -rf "${DL_DIR:-}"' EXIT
 
 fail() { echo "  FAIL: $*" >&2; FAILED=1; }
 ok() { echo "  ok:   $*"; }
@@ -30,11 +33,13 @@ ok() { echo "  ok:   $*"; }
 [ -x "$SPARKLE_BIN" ] || { echo "verify-release: $SPARKLE_BIN is missing — run 'swift package resolve'" >&2; exit 1; }
 
 for ARCH_DIR in dist/*/; do
+  [ -d "$ARCH_DIR" ] || continue
   ARCH="$(basename "$ARCH_DIR")"
   FEED="updates/appcast-$ARCH.xml"
 
   for DMG in "$ARCH_DIR"Wijeti-*.dmg; do
     [ -f "$DMG" ] || continue
+    CHECKED=$((CHECKED + 1))
     DMG_NAME="$(basename "$DMG")"
     DMG_DIR="$(dirname "$DMG")"
 
@@ -100,18 +105,38 @@ for ARCH_DIR in dist/*/; do
       PUBLISHED_TAG="$(printf '%s' "$FEED_URL" | sed -n 's#.*/download/\([^/]*\)/.*#\1#p')"
       if [ -z "$PUBLISHED_TAG" ]; then
         fail "could not read the release tag out of '$FEED_URL'"
-      elif gh release download "$PUBLISHED_TAG" --pattern "$DMG_NAME" --dir "$DMG_DIR" --clobber >/dev/null 2>&1; then
-        PUBLISHED_SHA="$(shasum -a 256 "$DMG_DIR/$DMG_NAME" | cut -d' ' -f1)"
-        if [ "$PUBLISHED_SHA" = "$(shasum -a 256 "$DMG" | cut -d' ' -f1)" ]; then
-          ok "the published $DMG_NAME ($PUBLISHED_TAG) is byte-identical to the local one"
-        else
-          fail "the published $DMG_NAME ($PUBLISHED_TAG) differs from the local one"
-        fi
       else
-        fail "$DMG_NAME is not published in the $PUBLISHED_TAG release"
+        if [ -z "$DL_DIR" ]; then
+          DL_DIR="$(mktemp -d)"
+        fi
+        if gh release download "$PUBLISHED_TAG" --pattern "$DMG_NAME" --dir "$DL_DIR" --clobber >/dev/null 2>&1; then
+          PUBLISHED_SHA="$(shasum -a 256 "$DL_DIR/$DMG_NAME" | cut -d' ' -f1)"
+          rm -f "$DL_DIR/$DMG_NAME"
+          if [ "$PUBLISHED_SHA" = "$(shasum -a 256 "$DMG" | cut -d' ' -f1)" ]; then
+            ok "the published $DMG_NAME ($PUBLISHED_TAG) is byte-identical to the local one"
+          else
+            fail "the published $DMG_NAME ($PUBLISHED_TAG) differs from the local one"
+          fi
+        else
+          fail "$DMG_NAME is not published in the $PUBLISHED_TAG release"
+        fi
       fi
     fi
   done
+done
+
+if [ "$CHECKED" -eq 0 ]; then
+  fail "no DMGs found under dist/*/"
+fi
+
+for FEED in updates/appcast-*.xml; do
+  [ -f "$FEED" ] || continue
+  ARCH="${FEED#updates/appcast-}"
+  ARCH="${ARCH%.xml}"
+  EXPECTED_DMG="dist/$ARCH/Wijeti-$VERSION-$ARCH.dmg"
+  if [ ! -f "$EXPECTED_DMG" ]; then
+    fail "missing current build DMG: $EXPECTED_DMG"
+  fi
 done
 
 if [ "$FAILED" -ne 0 ]; then

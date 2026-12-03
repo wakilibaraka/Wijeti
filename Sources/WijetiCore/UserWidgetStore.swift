@@ -33,16 +33,29 @@ public final class UserWidgetStore {
 
     public func set(_ meta: UserWidgetMeta, for folder: String) throws {
         lock.lock(); defer { lock.unlock() }
-        var all = (try? JSONDecoder().decode([String: UserWidgetMeta].self, from: Data(contentsOf: url))) ?? [:]
+        var all = try loadForMutation()
         all[folder] = meta
         try write(all)
     }
 
     public func remove(folder: String) throws {
         lock.lock(); defer { lock.unlock() }
-        var all = (try? JSONDecoder().decode([String: UserWidgetMeta].self, from: Data(contentsOf: url))) ?? [:]
+        var all = try loadForMutation()
         guard all.removeValue(forKey: folder) != nil else { return }
         try write(all)
+    }
+
+    private func loadForMutation() throws -> [String: UserWidgetMeta] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return [:] }
+        let data = try Data(contentsOf: url)
+        if let decoded = try? JSONDecoder().decode([String: UserWidgetMeta].self, from: data) {
+            return decoded
+        }
+        let backup = url.appendingPathExtension("bak")
+        try? fm.removeItem(at: backup)
+        try fm.moveItem(at: url, to: backup)
+        return [:]
     }
 
     private func write(_ all: [String: UserWidgetMeta]) throws {

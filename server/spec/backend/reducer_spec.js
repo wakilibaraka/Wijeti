@@ -113,3 +113,18 @@ test('WIDGET_SET_TO_HIDE / SHOW', (t) => {
   );
   t.end();
 });
+
+test('SCREEN_SELECTED / DESELECTED for missing settings', (t) => {
+  const selected = reduce(
+    { settings: {} },
+    { type: 'SCREEN_SELECTED_FOR_WIDGET', payload: { id: 'missing', screenId: 2 } },
+  );
+  t.looseEqual(selected.settings.missing, { screens: [2] });
+
+  const deselected = reduce(
+    { settings: {} },
+    { type: 'SCREEN_DESELECTED_FOR_WIDGET', payload: { id: 'missing', screenId: 2 } },
+  );
+  t.looseEqual(deselected.settings.missing, { screens: [] });
+  t.end();
+});

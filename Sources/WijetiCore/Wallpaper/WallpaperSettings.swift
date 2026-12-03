@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the wallpaper follows and where its pictures live. Persisted as JSON next to the widget
-/// settings, written atomically for the same reason `SettingsStore` is.
+/// settings, written atomically so partial writes never corrupt state.
 public struct WallpaperSettings: Codable, Equatable, Sendable {
     public var mode: WallpaperMode
     public var folderPath: String?

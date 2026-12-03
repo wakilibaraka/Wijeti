@@ -41,6 +41,7 @@ final class SystemTelemetryProvider {
     /// "Memory Used", rather than free-page arithmetic that reads low on a healthy Mac.
     private static func ramUsedFraction() -> Double? {
         let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
         var pageSize: vm_size_t = 0
         guard host_page_size(host, &pageSize) == KERN_SUCCESS else { return nil }
 

@@ -33,3 +33,11 @@ jobs:
 
       - name: Check localization parity
         run: python3 Scripts/check_localization.py
+
+      - name: Node server backend tests
+        run: |
+          npm --prefix server ci --no-audit --no-fund
+          npm --prefix server run test-local
+
+      - name: Validate community catalog
+        run: node Scripts/validate-catalog.mjs

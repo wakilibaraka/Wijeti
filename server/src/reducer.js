@@ -112,7 +112,7 @@ const handlers = {
   },
 
   SCREEN_SELECTED_FOR_WIDGET: (state, action) => {
-    const settings = state.settings[action.payload.id];
+    const settings = (state.settings && state.settings[action.payload.id]) || {};
     const newScreens = (settings.screens || []).slice();
 
     if (newScreens.indexOf(action.payload.screenId) === -1) {
@@ -125,7 +125,8 @@ const handlers = {
   },
 
   SCREEN_DESELECTED_FOR_WIDGET: (state, action) => {
-    const newScreens = (state.settings[action.payload.id].screens || []).filter(
+    const settings = (state.settings && state.settings[action.payload.id]) || {};
+    const newScreens = (settings.screens || []).filter(
       (s) => s !== action.payload.screenId,
     );
 

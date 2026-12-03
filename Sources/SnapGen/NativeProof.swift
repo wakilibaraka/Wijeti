@@ -16,7 +16,8 @@ extension SnapGen {
         to url: URL,
         dockBand: Double = 0,
         overlap: WidgetOverlap = .spread,
-        clearance: DockClearance = .keepClear
+        clearance: DockClearance = .keepClear,
+        bridgeDirectory: URL? = nil
     ) {
         let screenSize = CGSize(width: 1440, height: 900)
         let band = dockBand > 0
@@ -28,7 +29,25 @@ extension SnapGen {
             )
             : nil
 
-        let paths = BridgePaths.standard()
+        let paths: BridgePaths
+        if let bridgeDirectory {
+            paths = BridgePaths(directory: bridgeDirectory)
+        } else {
+            let home = NSHomeDirectory()
+            let tempRoot = URL(fileURLWithPath: NSTemporaryDirectory()).canonicalPathURL.path
+            let isIsolated = home.hasPrefix("/tmp/")
+                || home.hasPrefix("/private/tmp/")
+                || home.hasPrefix("/var/folders/")
+                || home.hasPrefix("/private/var/folders/")
+                || home.hasPrefix(tempRoot)
+            guard isIsolated else {
+                FileHandle.standardError.write(
+                    Data("SnapGen: refusing to write KatiKati bridge state into live HOME (\(home)). Pass --bridge-dir <tmp> or run with isolated HOME.\n".utf8)
+                )
+                exit(2)
+            }
+            paths = BridgePaths.standard()
+        }
         try? FileManager.default.createDirectory(at: paths.directory, withIntermediateDirectories: true)
         let state = KatiKatiBridgeState(
             peer: BridgePeer(
@@ -58,7 +77,7 @@ extension SnapGen {
             print("bridge write failed: \(error)")
         }
 
-        let bridge = BridgeHost()
+        let bridge = BridgeHost(paths: paths)
         let stored = bridge.katiKatiState
         print("bridge read: bands=\(stored?.dockBands.count ?? 0) "
             + "policy=\(stored?.widgetLayout.dockClearance ?? "nil") "

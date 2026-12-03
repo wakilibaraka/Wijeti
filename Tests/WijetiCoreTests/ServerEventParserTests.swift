@@ -35,4 +35,11 @@ final class ServerEventParserTests: XCTestCase {
         var parser = ServerEventParser()
         XCTAssertEqual(parser.consume("watching /some/path\n"), [])
     }
+
+    func testCapsUnboundedLineWithoutNewlineAndStillMatchesTail() {
+        var parser = ServerEventParser()
+        let filler = String(repeating: "x", count: 80_000)
+        XCTAssertEqual(parser.consume(filler), [])
+        XCTAssertEqual(parser.consume("server started on port 41416\n"), [.started])
+    }
 }

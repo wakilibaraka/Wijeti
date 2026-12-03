@@ -26,6 +26,40 @@ final class GeolocationBridge: NSObject, WKScriptMessageHandler, CLLocationManag
         manager.desiredAccuracy = kCLLocationAccuracyBest
     }
 
+    deinit {
+        shutdown()
+    }
+
+    func shutdown() {
+        pending.removeAll()
+        currentPosition = nil
+        if started {
+            manager.stopUpdatingLocation()
+            started = false
+        }
+        manager.delegate = nil
+        geocoder.cancelGeocode()
+    }
+
+    func stopLocationUpdates() {
+        pending.removeAll()
+        currentPosition = nil
+        if started {
+            manager.stopUpdatingLocation()
+            started = false
+        }
+        geocoder.cancelGeocode()
+    }
+
+    private func pruneDeadCallbacks() {
+        pending = pending.filter { $0.value.webView != nil }
+        if pending.isEmpty && started {
+            manager.stopUpdatingLocation()
+            currentPosition = nil
+            started = false
+        }
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any],
               let type = body["type"] as? String,
@@ -44,27 +78,25 @@ final class GeolocationBridge: NSObject, WKScriptMessageHandler, CLLocationManag
             }
         case "removeCallback":
             pending.removeValue(forKey: callbackId)
-            if pending.isEmpty && started {
-                manager.stopUpdatingLocation()
-                currentPosition = nil
-                started = false
-            }
+            pruneDeadCallbacks()
         default:
             break
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
+        pruneDeadCallbacks()
+        guard !pending.isEmpty, let location = locations.last else { return }
         geocoder.cancelGeocode()
         geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
             let place = placemarks?.first
             let json = Self.positionJSON(location: location, place: place)
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.pruneDeadCallbacks()
                 self.currentPosition = json
-                for pending in self.pending.values {
-                    self.respond(pending, json)
+                for entry in self.pending.values {
+                    self.respond(entry, json)
                 }
             }
         }
@@ -72,6 +104,14 @@ final class GeolocationBridge: NSObject, WKScriptMessageHandler, CLLocationManag
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         NSLog("geolocation failed: %@", error.localizedDescription)
+        pruneDeadCallbacks()
+        let messageData = try? JSONEncoder().encode(error.localizedDescription)
+        let messageLiteral = messageData.flatMap { String(data: $0, encoding: .utf8) } ?? "\"Location unavailable\""
+        let errorJSON = "{\"code\":2,\"message\":\(messageLiteral)}"
+        let active = Array(pending.values)
+        for entry in active {
+            entry.webView?.evaluateJavaScript("__UBCallbacks__.fail(\(entry.callbackId), \(errorJSON))")
+        }
     }
 
     private func respond(_ pending: Pending, _ json: String) {
@@ -117,9 +157,9 @@ window.__UBCallbacks__ = (function () {
     var callbacks = {};
     var currentId = 0;
 
-    api.register = function register(callback) {
+    api.register = function register(callback, errorCallback) {
         var id = currentId++;
-        callbacks[id] = callback;
+        callbacks[id] = { success: callback, error: errorCallback };
         return id;
     }
 
@@ -128,8 +168,16 @@ window.__UBCallbacks__ = (function () {
     }
 
     api.call = function call(id) {
-        if (callbacks[id]) {
-            callbacks[id].apply(null, Array.prototype.slice.apply(arguments, [1]));
+        var entry = callbacks[id];
+        if (entry && entry.success) {
+            entry.success.apply(null, Array.prototype.slice.apply(arguments, [1]));
+        }
+    }
+
+    api.fail = function fail(id, err) {
+        var entry = callbacks[id];
+        if (entry && entry.error) {
+            entry.error(err);
         }
     }
 
@@ -142,7 +190,11 @@ window.__UBCallbacks__ = (function () {
 
     geolocation.getCurrentPosition = function getCurrentPosition(onPos, onErr) {
         var callbackId = __UBCallbacks__.register(function (pos) {
-            onPos(pos);
+            if (onPos) onPos(pos);
+            __UBCallbacks__.remove(callbackId);
+            geolocation.clearWatch(callbackId);
+        }, function (err) {
+            if (onErr) onErr(err);
             __UBCallbacks__.remove(callbackId);
             geolocation.clearWatch(callbackId);
         });
@@ -152,7 +204,9 @@ window.__UBCallbacks__ = (function () {
 
     geolocation.watchPosition = function watchPosition(onPos, onErr) {
         var callbackId = __UBCallbacks__.register(function (pos) {
-            onPos(pos);
+            if (onPos) onPos(pos);
+        }, function (err) {
+            if (onErr) onErr(err);
         });
 
         messageHandler.postMessage({type: 'registerCallback', callbackId: callbackId});

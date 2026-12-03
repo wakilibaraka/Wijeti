@@ -54,7 +54,9 @@ public enum ImageSegmenter {
             foregroundImage = bottomHalfFallback(from: cgImage) ?? cgImage
         }
 
-        precondition(foregroundImage.width == width && foregroundImage.height == height)
+        guard foregroundImage.width == width && foregroundImage.height == height else {
+            throw SegmentationError.encodeFailed(outputURL)
+        }
         try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         guard let destination = CGImageDestinationCreateWithURL(

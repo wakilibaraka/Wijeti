@@ -92,3 +92,45 @@ test('using a login shell', (t) => {
     t.end();
   });
 });
+
+test('requiring X-Wijeti-Token when authToken is configured', (t) => {
+  const http = require('http');
+  const authServer = connect().use(commandServer(workingDir, false, 'secret-token-123')).listen(0, '127.0.0.1', () => {
+    const port = authServer.address().port;
+    let remaining = 3;
+
+    function doneOne() {
+      remaining -= 1;
+      if (remaining === 0) authServer.close();
+    }
+
+    function postWithToken(token, cb) {
+      const body = 'echo ok';
+      const headers = { 'Content-Length': Buffer.byteLength(body) };
+      if (token !== undefined) headers['X-Wijeti-Token'] = token;
+      const req = http.request({ hostname: '127.0.0.1', port, path: '/run/', method: 'POST', headers }, (res) => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => data += chunk);
+        res.on('end', () => {
+          cb(res, data);
+          doneOne();
+        });
+      });
+      req.write(body);
+      req.end();
+    }
+
+    t.plan(4);
+    postWithToken(undefined, (res) => {
+      t.equal(res.statusCode, 403, 'rejects missing token with 403');
+    });
+    postWithToken('wrong-token', (res) => {
+      t.equal(res.statusCode, 403, 'rejects wrong token with 403');
+    });
+    postWithToken('secret-token-123', (res, data) => {
+      t.equal(res.statusCode, 200, 'accepts valid token with 200');
+      t.equal(data, 'ok\n', 'runs command with valid token');
+    });
+  });
+});
