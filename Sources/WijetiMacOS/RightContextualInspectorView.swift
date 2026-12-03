@@ -36,6 +36,14 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             inspectorTabPills
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if model.inspectorTab == .widget, model.selectedWidgetInstanceID == nil,
+                       !model.widgetInstances.isEmpty {
+                        Menu("Edit Desktop Widget") {
+                            ForEach(model.widgetInstances) { instance in
+                                Button(instance.kind.rawValue) { model.selectWidgetInstance(instance.id) }
+                            }
+                        }
+                    }
                     panelBody
                 }
                 .padding(.horizontal, 13)
@@ -116,7 +124,7 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
 
                 Spacer()
 
-                Text("\(phase?.phase.title ?? "Day") · \(desktop.depth.isEnabled ? "Depth" : "Still")")
+                Text("\(phase?.phase.title ?? "Day") · \(desktop.depth.hasActiveDisplays ? "Depth" : "Still")")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -346,6 +354,10 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
     private var widgetPanel: some View {
         if model.selectMode {
             bulkPanel()
+        } else if let instance = model.widgetInstances.first(where: { $0.id == model.selectedWidgetInstanceID }) {
+            WidgetInstanceInspector(instance: instance, instances: model.widgetInstances,
+                                    onSelect: model.selectWidgetInstance, onSave: model.saveWidgetInstance)
+                .id(instance.id)
         } else if let folder = model.selectedCustomFolder,
                   let widget = model.installed.first(where: { $0.folder == folder }) {
             customInspectorPanel(widget)

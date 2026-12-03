@@ -9,6 +9,7 @@ struct HomeCommandCenterView: View {
         case desktop = "Desktop"
         case lockScreen = "Lock Screen"
         case displays = "Displays"
+        case moodboard = "Moodboard"
         var id: String { rawValue }
     }
 
@@ -47,7 +48,7 @@ struct HomeCommandCenterView: View {
     }
 
     private var activeEngineTitle: String {
-        if desktop.depth.isEnabled { return "4-Layer Depth" }
+        if desktop.depth.hasActiveDisplays { return "4-Layer Depth" }
         if desktop.video.isEnabled { return "Live Video" }
         if desktop.mode.isActive { return "Time-of-Day Still" }
         return "System Wallpaper"
@@ -148,7 +149,7 @@ struct HomeCommandCenterView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 255)
+                .frame(maxWidth: 315)
 
                 Spacer(minLength: 8)
 
@@ -186,7 +187,7 @@ struct HomeCommandCenterView: View {
                 }
 
                 Button(desktop.depth.isEnabled ? "Apply Scene" : "Enable Depth") {
-                    if desktop.depth.isEnabled {
+                    if desktop.depth.hasActiveDisplays {
                         // Already on: `setDepthEnabled(true)` returned at its guard, so the button
                         // was silent. Re-applying the active scene is the action the label
                         // promises — it also re-writes the lock facet and the wallpaper match.
@@ -282,7 +283,47 @@ struct HomeCommandCenterView: View {
             }
         case .displays:
             DisplaysTopologyStageView(topology: topology, desktop: desktop)
+        case .moodboard:
+            moodboard
         }
+    }
+
+    private var moodboard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 10) {
+                ForEach(model.scenePresets) { preset in
+                    VStack(alignment: .leading, spacing: 6) {
+                        let pack = desktop.depthPacks.first { $0.id == preset.packId }
+                        let imagePath = pack?.phases.first { $0.phase.rawValue == preset.phaseMode }?.baseUrl
+                            ?? pack?.phases.first?.baseUrl
+                        if let url = imagePath.flatMap(desktop.resolveDepthAssetURL),
+                           let image = NSImage(contentsOf: url) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(height: 75)
+                                .frame(maxWidth: .infinity)
+                                .clipped()
+                                .accessibilityHidden(true)
+                        }
+                        Text(preset.name).font(.caption.weight(.semibold))
+                        Menu("Apply Scene") {
+                            Button("Whole Mac") { model.applyScenePreset(preset.id) }
+                            ForEach(desktop.connectedDisplays, id: \.uuid) { display in
+                                Button(display.name) { model.applyScenePreset(preset, to: display.uuid) }
+                                    .disabled(desktop.depth.arrangement != .independent)
+                            }
+                        }
+                    }
+                }
+            }
+            if desktop.depth.arrangement != .independent {
+                Text("Choose Independent in Displays to apply a scene to one monitor.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
     }
 
     private var sceneSwitcherStrip: some View {

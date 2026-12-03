@@ -27,6 +27,7 @@ public final class WidgetLayoutEditorController {
         }
     }
 
+    public var onSelection: ((String) -> Void)?
     public var onChange: ((String, WidgetGeometry) -> Void)?
     public var onHide: ((String) -> Void)?
     public var onExit: (() -> Void)?
@@ -41,6 +42,7 @@ public final class WidgetLayoutEditorController {
         window = WidgetLayoutEditorWindow(contentRect: workArea)
         overlay = WidgetLayoutEditorView(frame: CGRect(origin: .zero, size: workArea.size))
         window.contentView = overlay
+        overlay.onSelection = { [weak self] id in self?.onSelection?(id) }
         overlay.onChange = { [weak self] id, geometry in self?.onChange?(id, geometry) }
         overlay.onHide = { [weak self] id in self?.onHide?(id) }
         overlay.onExit = { [weak self] in self?.onExit?() }
@@ -67,6 +69,7 @@ public final class WidgetLayoutEditorController {
     public var currentSelection: String? { overlay.selectedID }
 
     public func select(id: String?) {
+        guard id == nil || overlay.items.contains(where: { $0.id == id }) else { return }
         overlay.selectedID = id
         overlay.needsDisplay = true
     }
@@ -128,8 +131,12 @@ private final class WidgetLayoutEditorView: NSView {
     var externalSnapFrames: [CGRect] = [] {
         didSet { needsDisplay = true }
     }
+    var onSelection: ((String) -> Void)?
     var selectedID: String? {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            if let selectedID, selectedID != oldValue { onSelection?(selectedID) }
+        }
     }
     var onChange: ((String, WidgetGeometry) -> Void)?
     var onHide: ((String) -> Void)?

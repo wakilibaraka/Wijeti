@@ -8,7 +8,8 @@ final class NativeWidgetTests: XCTestCase {
         "WeatherNow.widget", "NowPlaying.widget", "DigitalClock.widget",
         "liquid-glass-calendar.widget", "BatteryAndCpuRam.widget", "DiskLoad.widget",
         "DayProgress.widget", "SongLyrics.widget", "CryptoTicker.widget",
-        "QuoteOfTheDay.widget", "Magic8Ball.widget"
+        "QuoteOfTheDay.widget", "Magic8Ball.widget",
+        "FlipClock.widget", "PhotoFrame.widget", "SystemTelemetry.widget"
     ]
 
     // MARK: - Routing
@@ -115,6 +116,14 @@ final class NativeWidgetTests: XCTestCase {
                 XCTAssertEqual(text, "Stay hungry")
             case (.magic8Ball, .magic8Ball(let answer)):
                 XCTAssertEqual(answer, "Yes")
+            case (.flipClock, .flipClock(let hours, let minutes, _, _)):
+                XCTAssertEqual(hours.count, 2)
+                XCTAssertEqual(minutes.count, 2)
+            case (.photo, .photo(let path, let caption)):
+                XCTAssertNil(path, "no source was configured")
+                XCTAssertEqual(caption, "")
+            case (.systemTelemetry, .systemTelemetry(_, _, _, _, _, _, _, _, _, _, _, _)):
+                break
             default:
                 XCTFail("\(kind) returned \(content) — the wrong card for its kind")
             }

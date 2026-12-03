@@ -1,4 +1,5 @@
 import AppKit
+import CoreLocation
 import IOKit.ps
 import SwiftUI
 import WijetiCore
@@ -10,32 +11,59 @@ public struct NativeWidgetCardView: View {
     let kind: NativeWidgetKind
     let content: NativeWidgetContent
     let style: NativeWidgetStyle
+    let fontChoice: String?
+    let isBorderless: Bool
 
-    public init(kind: NativeWidgetKind, content: NativeWidgetContent, style: NativeWidgetStyle) {
+    public init(kind: NativeWidgetKind, content: NativeWidgetContent, style: NativeWidgetStyle, fontChoice: String? = nil, isBorderless: Bool = false) {
         self.kind = kind
         self.content = content
         self.style = style
+        self.fontChoice = fontChoice
+        self.isBorderless = isBorderless
+    }
+
+    private func font(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        let selected: Font.Design
+        switch fontChoice {
+        case "Rounded": selected = .rounded
+        case "Monospaced": selected = .monospaced
+        case "Serif": selected = .serif
+        default: selected = design
+        }
+        return .system(size: size, weight: weight, design: selected)
     }
 
     private var accent: Color { Color(wijetiHex: style.accentHex) }
     private var primary: Color { style.isDark ? .white.opacity(0.94) : .black.opacity(0.86) }
     private var secondary: Color { style.isDark ? .white.opacity(0.62) : .black.opacity(0.55) }
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous)
+    }
+
+    /// A Photo Frame is a frame, not a card: the picture goes edge to edge and every other kind is
+    /// inset. One flag here keeps the surface, clipping and border shared.
+    private var fillsCard: Bool {
+        if case .photo = content { return true }
+        return false
+    }
+
     public var body: some View {
         cardContent
-            .padding(14)
+            .padding(fillsCard ? 0 : 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(surface)
-            .clipShape(RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous))
+            .clipShape(shape)
             .overlay(
-                RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous)
-                    .strokeBorder(accent.opacity(0.22), lineWidth: 1)
+                shape.strokeBorder(accent.opacity(isBorderless ? 0 : (fillsCard ? 0.12 : 0.22)), lineWidth: 1)
             )
     }
 
     @ViewBuilder
     private var surface: some View {
-        if style.usesBlur {
+        if isBorderless {
+            Color.clear
+        } else if style.usesBlur {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
                 Color(wijetiHex: style.surfaceHex).opacity(0.55)
@@ -50,81 +78,267 @@ public struct NativeWidgetCardView: View {
         switch content {
         case let .weather(city, temperature, condition, range):
             VStack(alignment: .leading, spacing: 4) {
-                Text(city).font(.system(size: 12, weight: .semibold)).foregroundStyle(secondary)
-                Text(temperature).font(.system(size: 40, weight: .light, design: .rounded)).foregroundStyle(primary)
-                Text(condition).font(.system(size: 12)).foregroundStyle(accent)
-                Text(range).font(.system(size: 10)).foregroundStyle(secondary)
+                Text(city).font(font(size: 12, weight: .semibold)).foregroundStyle(secondary)
+                Text(temperature).font(font(size: 40, weight: .light, design: .rounded)).foregroundStyle(primary)
+                Text(condition).font(font(size: 12)).foregroundStyle(accent)
+                Text(range).font(font(size: 10)).foregroundStyle(secondary)
             }
         case let .nowPlaying(title, artist, isPlaying):
             HStack(spacing: 12) {
                 Circle().fill(accent.opacity(0.85)).frame(width: 34, height: 34)
                     .overlay(Image(systemName: isPlaying ? "play.fill" : "pause.fill")
-                        .font(.system(size: 12, weight: .bold)).foregroundStyle(.black.opacity(0.7)))
+                        .font(font(size: 12, weight: .bold)).foregroundStyle(.black.opacity(0.7)))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(primary).lineLimit(1)
-                    Text(artist).font(.system(size: 11)).foregroundStyle(secondary).lineLimit(1)
+                    Text(title).font(font(size: 13, weight: .semibold)).foregroundStyle(primary).lineLimit(1)
+                    Text(artist).font(font(size: 11)).foregroundStyle(secondary).lineLimit(1)
                 }
             }
         case let .clock(time, date):
             VStack(alignment: .leading, spacing: 2) {
-                Text(time).font(.system(size: 38, weight: .semibold, design: .rounded)).foregroundStyle(primary)
-                Text(date).font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
+                Text(time).font(font(size: 38, weight: .semibold, design: .rounded)).foregroundStyle(primary)
+                Text(date).font(font(size: 11, weight: .medium)).foregroundStyle(accent)
             }
         case let .calendar(day, weekday, nextEvent, nextTime):
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 0) {
                     Text(String(weekday.prefix(3)).uppercased())
-                        .font(.system(size: 9, weight: .bold)).foregroundStyle(accent)
-                    Text(day).font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(primary)
+                        .font(font(size: 9, weight: .bold)).foregroundStyle(accent)
+                    Text(day).font(font(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(primary)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(nextEvent).font(.system(size: 11, weight: .semibold)).foregroundStyle(primary).lineLimit(2)
+                    Text(nextEvent).font(font(size: 11, weight: .semibold)).foregroundStyle(primary).lineLimit(2)
                     if !nextTime.isEmpty {
-                        Text(nextTime).font(.system(size: 10)).foregroundStyle(secondary)
+                        Text(nextTime).font(font(size: 10)).foregroundStyle(secondary)
                     }
                 }
             }
         case let .battery(percent, cpu, level):
             VStack(alignment: .leading, spacing: 6) {
-                Text(percent).font(.system(size: 24, weight: .semibold, design: .rounded)).foregroundStyle(primary)
+                Text(percent).font(font(size: 24, weight: .semibold, design: .rounded)).foregroundStyle(primary)
                 ProgressView(value: level).tint(accent).frame(width: 120)
-                Text("CPU \(cpu)").font(.system(size: 10)).foregroundStyle(secondary)
+                Text("CPU \(cpu)").font(font(size: 10)).foregroundStyle(secondary)
             }
         case let .disk(free, load):
             VStack(alignment: .leading, spacing: 4) {
-                Text(free).font(.system(size: 15, weight: .semibold)).foregroundStyle(primary)
-                Text(load).font(.system(size: 10)).foregroundStyle(secondary)
+                Text(free).font(font(size: 15, weight: .semibold)).foregroundStyle(primary)
+                Text(load).font(font(size: 10)).foregroundStyle(secondary)
             }
         case let .dayProgress(percent, fraction, caption):
             VStack(alignment: .leading, spacing: 6) {
-                Text(percent).font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(primary)
+                Text(percent).font(font(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(primary)
                 ProgressView(value: fraction).tint(accent).frame(width: 150)
-                Text(caption).font(.system(size: 10)).foregroundStyle(secondary)
+                Text(caption).font(font(size: 10)).foregroundStyle(secondary)
             }
         case let .lyrics(line, artist):
             VStack(alignment: .leading, spacing: 4) {
-                Text(line).font(.system(size: 13, weight: .medium)).italic().foregroundStyle(primary).lineLimit(2)
-                Text(artist).font(.system(size: 10)).foregroundStyle(secondary)
+                Text(line).font(font(size: 13, weight: .medium)).italic().foregroundStyle(primary).lineLimit(2)
+                Text(artist).font(font(size: 10)).foregroundStyle(secondary)
             }
         case let .crypto(price, caption):
             VStack(alignment: .leading, spacing: 2) {
-                Text(price).font(.system(size: 22, weight: .semibold, design: .monospaced)).foregroundStyle(accent)
-                Text(caption).font(.system(size: 10)).foregroundStyle(secondary)
+                Text(price).font(font(size: 22, weight: .semibold, design: .monospaced)).foregroundStyle(accent)
+                Text(caption).font(font(size: 10)).foregroundStyle(secondary)
             }
         case let .quote(text, caption):
             VStack(alignment: .leading, spacing: 6) {
-                Text("“\(text)”").font(.system(size: 12, weight: .medium, design: .serif))
+                Text("“\(text)”").font(font(size: 12, weight: .medium, design: .serif))
                     .foregroundStyle(primary).lineLimit(4)
-                Text(caption).font(.system(size: 9)).foregroundStyle(secondary)
+                Text(caption).font(font(size: 9)).foregroundStyle(secondary)
             }
         case let .magic8Ball(answer):
             VStack(spacing: 6) {
                 Circle().fill(Color.black).frame(width: 70, height: 70)
                     .overlay(Circle().fill(accent.opacity(0.35)).frame(width: 26, height: 26))
-                Text(answer).font(.system(size: 10, weight: .medium)).foregroundStyle(primary)
+                Text(answer).font(font(size: 10, weight: .medium)).foregroundStyle(primary)
                     .multilineTextAlignment(.center).lineLimit(3)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        case let .flipClock(hours, minutes, date, meridiem):
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 5) {
+                    flipTile(hours)
+                    Text(":")
+                        .font(font(size: 26, weight: .semibold, design: .rounded))
+                        .foregroundStyle(secondary)
+                    flipTile(minutes)
+                    if !meridiem.isEmpty {
+                        Text(meridiem)
+                            .font(font(size: 10, weight: .semibold))
+                            .foregroundStyle(secondary)
+                            .padding(.leading, 2)
+                    }
+                }
+                Text(date)
+                    .font(font(size: 11, weight: .medium))
+                    .foregroundStyle(accent)
+            }
+
+        case let .photo(path, caption):
+            photoFrame(path: path, caption: caption)
+
+        case let .systemTelemetry(ram, ramFraction, ramLevel, topApps, cpu, disk,
+                                  diskUsedFraction, diskLevel, network, thermal, thermalLevel, fan):
+            telemetryCard(
+                ram: ram, ramFraction: ramFraction, ramLevel: ramLevel, topApps: topApps,
+                cpu: cpu, disk: disk, diskUsedFraction: diskUsedFraction, diskLevel: diskLevel,
+                network: network, thermal: thermal, thermalLevel: thermalLevel, fan: fan
+            )
+        }
+    }
+
+    // MARK: - Flip Clock
+
+    /// One split-flap tile: the seam across the middle is what makes the digits read as a flap
+    /// rather than a number in a box. The numeric transition makes the change of minute a flip.
+    private func flipTile(_ text: String) -> some View {
+        Text(text)
+            .font(font(size: 32, weight: .semibold, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(primary)
+            .contentTransition(.numericText())
+            .frame(width: 70, height: 52)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                Rectangle().fill(Color.black.opacity(0.45)).frame(height: 1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(accent.opacity(0.18), lineWidth: 1)
+            )
+            .animation(.snappy(duration: 0.28), value: text)
+    }
+
+    // MARK: - Photo Frame
+
+    @ViewBuilder
+    private func photoFrame(path: String?, caption: String) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            if let path, let image = NSImage(contentsOfFile: path) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                VStack(spacing: 6) {
+                    Image(systemName: "photo")
+                        .font(font(size: 22, weight: .light))
+                    Text("Choose a photo")
+                        .font(font(size: 10))
+                }
+                .foregroundStyle(secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            if !caption.isEmpty {
+                Text(caption)
+                    .font(font(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        LinearGradient(
+                            colors: [.black.opacity(0), .black.opacity(0.55)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - System Telemetry
+
+    /// The worst of the three rows, so one badge can speak for the card.
+    private func worstLevel(
+        _ ram: WidgetStressLevel, _ disk: WidgetStressLevel, _ thermal: WidgetStressLevel
+    ) -> WidgetStressLevel {
+        max(ram, max(disk, thermal))
+    }
+
+    @ViewBuilder
+    private func telemetryCard(
+        ram: String, ramFraction: Double, ramLevel: WidgetStressLevel,
+        topApps: [String], cpu: String,
+        disk: String, diskUsedFraction: Double, diskLevel: WidgetStressLevel,
+        network: String, thermal: String, thermalLevel: WidgetStressLevel, fan: String?
+    ) -> some View {
+        let worst = worstLevel(ramLevel, diskLevel, thermalLevel)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Text("SYSTEM")
+                    .font(font(size: 9, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(secondary)
+                Spacer(minLength: 4)
+                if worst != .normal {
+                    Circle()
+                        .fill(tint(for: worst))
+                        .frame(width: 6, height: 6)
+                }
+            }
+
+            telemetryRow(label: "RAM", value: ram, level: ramLevel)
+            ProgressView(value: ramFraction)
+                .tint(tint(for: ramLevel))
+                .frame(height: 3)
+
+            ForEach(topApps, id: \.self) { app in
+                Text(app)
+                    .font(font(size: 9.5))
+                    .foregroundStyle(secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Divider().overlay(accent.opacity(0.15))
+
+            HStack(spacing: 12) {
+                telemetryRow(label: "CPU", value: cpu, level: .normal)
+                telemetryRow(label: "SSD", value: disk, level: diskLevel)
+            }
+            ProgressView(value: diskUsedFraction)
+                .tint(tint(for: diskLevel))
+                .frame(height: 3)
+
+            Text(network)
+                .font(font(size: 9.5, design: .monospaced))
+                .foregroundStyle(secondary)
+                .lineLimit(1)
+
+            HStack(spacing: 8) {
+                telemetryRow(label: "Thermal", value: thermal, level: thermalLevel)
+                Spacer(minLength: 4)
+                if let fan {
+                    Text(fan)
+                        .font(font(size: 9.5))
+                        .foregroundStyle(secondary)
+                        .monospacedDigit()
+                }
+            }
+        }
+    }
+
+    private func telemetryRow(label: String, value: String, level: WidgetStressLevel) -> some View {
+        HStack(spacing: 5) {
+            Text(label)
+                .font(font(size: 9.5, weight: .medium))
+                .foregroundStyle(secondary)
+            Text(value)
+                .font(font(size: 11, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tint(for: level))
+        }
+    }
+
+    /// Amber and red are the whole warning language: the number keeps its place, only its colour
+    /// changes, so a glance down the rail still reads as a row of numbers.
+    private func tint(for level: WidgetStressLevel) -> Color {
+        switch level {
+        case .normal: return primary
+        case .warning: return Color(red: 0.98, green: 0.68, blue: 0.28)
+        case .critical: return Color(red: 0.96, green: 0.36, blue: 0.34)
         }
     }
 }
@@ -149,17 +363,14 @@ public struct NativeWidgetCanvasView: View {
     public var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(Array(placements.enumerated()), id: \.offset) { _, placement in
-                let geometry = geometries[placement.kind.rawValue]
+            ForEach(placements, id: \.id) { placement in
+                let geometry = geometries[placement.id]
                 let width = geometry?.width ?? placement.width
                 let height = geometry?.height ?? placement.height
                 let x = geometry?.x ?? placement.x
                 let y = geometry?.y ?? placement.y
-                NativeWidgetCardView(
-                    kind: placement.kind,
-                    content: NativeWidgetModel.content(for: placement.kind, data: data, at: date),
-                    style: .style(for: placement.kind)
-                )
+                card(for: placement)
+                .opacity(min(1, max(0.1, placement.instance?.style?.opacity ?? 1)))
                 .frame(width: width, height: height)
                 .scaleEffect(geometry?.contentScale ?? 1, anchor: .topLeading)
                 .offset(x: x, y: y)
@@ -167,6 +378,85 @@ public struct NativeWidgetCanvasView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+    private func card(for placement: NativeWidgetPlacement) -> some View {
+        let instance = placement.instance
+        var style = NativeWidgetStyle.style(for: placement.kind)
+        if let accent = instance?.style?.accentHex { style.accentHex = accent }
+        switch instance?.style?.surface {
+        case .borderless:
+            style.surfaceHex = "#000000"
+            style.usesBlur = false
+        case .frosted:
+            style.usesBlur = true
+        case .obsidian:
+            style.surfaceHex = "#15151B"
+            style.usesBlur = false
+            style.isDark = true
+        case nil:
+            break
+        }
+        var cardData = data
+        if placement.kind == .photo, instance?.photoSource != nil || instance?.refreshInterval != nil {
+            let interval = instance?.refreshInterval ?? PhotoFrameProvider.slideshowInterval
+            let photo = PhotoFrameProvider.resolve(
+                source: instance?.photoSource ?? PhotoFrameProvider.configuredSource(),
+                at: date, interval: min(120, max(1, interval))
+            )
+            cardData.photoPath = photo?.path
+            cardData.photoCaption = photo?.caption
+        }
+        let content = NativeWidgetModel.content(for: placement.kind, data: cardData, at: date,
+                                                use24Hour: instance?.use24Hour)
+        return Group {
+            if placement.kind == .weather,
+               let city = instance?.city?.trimmingCharacters(in: .whitespacesAndNewlines), !city.isEmpty {
+                InstanceWeatherCard(city: city, interval: instance?.refreshInterval ?? 1800,
+                                    style: style, visualStyle: instance?.style)
+            } else {
+                NativeWidgetCardView(kind: placement.kind, content: content, style: style,
+                                     fontChoice: instance?.style?.font,
+                                     isBorderless: instance?.style?.surface == .borderless)
+            }
+        }
+    }
+
+}
+
+private struct InstanceWeatherCard: View {
+    let city: String
+    let interval: TimeInterval
+    let style: NativeWidgetStyle
+    let visualStyle: WidgetVisualStyle?
+    @State private var temperature: Double?
+
+    var body: some View {
+        var data = NativeWidgetData()
+        data.cityName = city
+        data.temperatureCelsius = temperature
+        return NativeWidgetCardView(kind: .weather, content: NativeWidgetModel.content(for: .weather, data: data, at: Date()),
+                                    style: style, fontChoice: visualStyle?.font,
+                                    isBorderless: visualStyle?.surface == .borderless)
+            .task(id: "\(city)|\(interval)") {
+                temperature = nil
+                let geocoder = CLGeocoder()
+                let delay = interval.isFinite ? min(3600, max(300, interval)) : 1800
+                var url: URL?
+                while !Task.isCancelled {
+                    if url == nil,
+                       let location = (try? await geocoder.geocodeAddressString(city))?.first?.location {
+                        url = MenuBarWeatherProvider.temperatureURL(
+                            latitude: String(location.coordinate.latitude), longitude: String(location.coordinate.longitude)
+                        )
+                    }
+                    if let url {
+                        let result = try? await URLSession.shared.data(from: url)
+                        guard !Task.isCancelled else { return }
+                        temperature = MenuBarWeatherProvider.temperature(from: result?.0)
+                    }
+                    try? await Task.sleep(for: .seconds(delay))
+                }
+            }
     }
 }
 
@@ -176,6 +466,11 @@ public final class NativeWidgetCanvasController {
     public let view: NSView
     private let bridge: BridgeHost
     private var timer: Timer?
+    private var floatingWindow: DesktopWindow?
+    var onFloatingFrame: (() -> CGRect?)?
+    var floatingAlpha: CGFloat = 1 {
+        didSet { floatingWindow?.alphaValue = floatingAlpha }
+    }
     /// Where the cards ended up, in canvas points from the work area's top-left. The coordinator
     /// publishes these to the bridge; the layout tests pin the same values.
     public private(set) var placements: [NativeWidgetPlacement] = []
@@ -185,7 +480,9 @@ public final class NativeWidgetCanvasController {
     private let hosting: NSHostingView<NativeWidgetCanvasView>
     private var data: NativeWidgetData
     private var date: Date
-    private(set) public var kinds: [NativeWidgetKind] = []
+    private(set) var sourceWidgetIDs: Set<String> = []
+    private(set) public var instances: [WidgetInstance] = []
+    public var kinds: [NativeWidgetKind] { instances.map(\.kind) }
     /// Persisted frames for the kinds on this canvas, applied over the layout defaults.
     public private(set) var geometries: [String: WidgetGeometry] = [:]
 
@@ -193,10 +490,10 @@ public final class NativeWidgetCanvasController {
     public var frames: [String: CGRect] {
         var result: [String: CGRect] = [:]
         for placement in placements {
-            if let geometry = geometries[placement.kind.rawValue] {
-                result[placement.kind.rawValue] = geometry.frame
+            if let geometry = geometries[placement.id] {
+                result[placement.id] = geometry.frame
             } else {
-                result[placement.kind.rawValue] = CGRect(
+                result[placement.id] = CGRect(
                     x: placement.x, y: placement.y,
                     width: placement.width, height: placement.height
                 )
@@ -216,12 +513,14 @@ public final class NativeWidgetCanvasController {
     }
 
     public func present(
-        _ kinds: [NativeWidgetKind],
+        _ instances: [WidgetInstance],
+        sourceWidgetIDs: Set<String> = [],
         canvas explicitCanvas: NativeWidgetSize? = nil,
         overlap: WidgetOverlap = .spread,
         geometries: [String: WidgetGeometry] = [:]
     ) {
-        self.kinds = kinds
+        self.instances = instances
+        self.sourceWidgetIDs = sourceWidgetIDs
         self.geometries = geometries
         let bounds = view.bounds.size
         let size = explicitCanvas ?? NativeWidgetSize(
@@ -229,7 +528,12 @@ public final class NativeWidgetCanvasController {
             height: bounds.height > 0 ? Double(bounds.height) : 900
         )
         canvas = size
-        placements = NativeWidgetLayout.placements(for: kinds, canvas: size, overlap: overlap)
+        placements = zip(NativeWidgetLayout.placements(for: kinds, canvas: size, overlap: overlap), instances)
+            .map { placement, instance in
+                var placement = placement
+                placement.instance = instance
+                return placement
+            }
         date = Date()
         data = Self.liveData(from: bridge)
         refresh()
@@ -258,8 +562,31 @@ public final class NativeWidgetCanvasController {
 
     private func refresh() {
         hosting.rootView = NativeWidgetCanvasView(
-            placements: placements, data: data, date: date, geometries: geometries
+            placements: placements.filter { $0.instance?.isFloatingAboveWindows != true },
+            data: data, date: date, geometries: geometries
         )
+        updateFloatingWindow()
+    }
+
+    func updateFloatingWindow() {
+        let floating = placements.filter { $0.instance?.isFloatingAboveWindows == true }
+        guard !floating.isEmpty, let frame = onFloatingFrame?() else {
+            floatingWindow?.close()
+            floatingWindow = nil
+            return
+        }
+        let root = NativeWidgetCanvasView(placements: floating, data: data, date: date, geometries: geometries)
+        if let window = floatingWindow, let view = window.contentView as? NSHostingView<NativeWidgetCanvasView> {
+            if window.frame != frame { window.setFrame(frame, display: true) }
+            view.rootView = root
+        } else {
+            let window = DesktopWindow(frame: frame)
+            window.apply(type: .floating)
+            window.alphaValue = floatingAlpha
+            window.contentView = NSHostingView(rootView: root)
+            window.orderFrontRegardless()
+            floatingWindow = window
+        }
     }
 
     /// Card content is drawn from the bridge block KatiKati publishes; host metrics are measured
@@ -271,11 +598,19 @@ public final class NativeWidgetCanvasController {
             nextEvent: shared?.calendarEvents.first,
             batteryLevel: batteryLevel(),
             cpuLoad: cpuLoad(),
-            diskFreeGigabytes: diskFreeGigabytes()
+            diskFreeGigabytes: diskFreeGigabytes(),
+            telemetry: telemetry.read(),
+            photo: PhotoFrameProvider.resolve()
         )
     }
 
+    /// One reader per process: the network rate is a delta between two calls, so a fresh provider
+    /// on every tick would never have a previous sample to subtract.
+    private static let telemetry = SystemTelemetryProvider()
+
     public func stop() {
+        floatingWindow?.close()
+        floatingWindow = nil
         timer?.invalidate()
         timer = nil
     }

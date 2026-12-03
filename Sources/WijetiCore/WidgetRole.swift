@@ -46,8 +46,13 @@ public enum WidgetRoleResolver {
         case .nowPlaying: return .nowPlaying
         case .calendar: return .calendar
         case .weather: return .weather
-        case .battery, .diskLoad, .dayProgress, .lyrics, .crypto, .quote, .magic8Ball:
+        case .battery, .diskLoad, .dayProgress, .lyrics, .crypto, .quote, .magic8Ball,
+             .systemTelemetry:
             return .system
+        // A desktop flip clock and a photo frame are not the Depth Clock: nothing owns them, so
+        // several may sit side by side without the role policy fighting them.
+        case .flipClock, .photo:
+            return .other
         }
     }
 

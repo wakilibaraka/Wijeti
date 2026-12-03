@@ -16,6 +16,13 @@ public struct RolePolicyWidget: Equatable, Sendable {
 /// Pure and idempotent: it always describes the state the desktop *should* be in, and the caller
 /// remembers what it already hid so a re-enabled widget is not fought on every poll.
 public enum WidgetRolePolicy {
+    public static func duplicable(kind: NativeWidgetKind) -> Bool {
+        switch kind {
+        case .weather, .flipClock, .photo, .crypto, .calendar: return true
+        default: return false
+        }
+    }
+
     public struct Decision: Equatable, Sendable {
         public var id: String
         public var role: WidgetRole

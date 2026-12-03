@@ -133,6 +133,33 @@
     "source": "KatiKati"
   },
   {
+    "id": "FlipClock.widget",
+    "title": "Flip Clock",
+    "category": "Clock",
+    "description": "A split-flap mechanical clock with a date strip, drawn natively at any size.",
+    "entry": "index.jsx",
+    "source": "Wijeti",
+    "role": "other"
+  },
+  {
+    "id": "PhotoFrame.widget",
+    "title": "Photo Frame",
+    "category": "Media",
+    "description": "One picture or a folder slideshow, edge to edge in a rounded frame with an optional caption.",
+    "entry": "index.jsx",
+    "source": "Wijeti",
+    "role": "other"
+  },
+  {
+    "id": "SystemTelemetry.widget",
+    "title": "System Telemetry",
+    "category": "System",
+    "description": "RAM with the heaviest apps, CPU, SSD free space, live network speed and thermal pressure, tinted amber or red past the threshold.",
+    "entry": "index.jsx",
+    "source": "Wijeti",
+    "role": "system"
+  },
+  {
     "id": "KatiKatiStorageGlance.widget",
     "title": "Storage Glance",
     "category": "System",

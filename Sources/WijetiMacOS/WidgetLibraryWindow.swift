@@ -420,6 +420,25 @@ public final class WidgetLibraryModel: ObservableObject {
     @Published public var inspectorVisible = true
     @Published public var inspectorTab: StudioInspectorTab = .clock
     @Published public var widgetAnchor = "top-right"
+    @Published var selectedWidgetInstanceID: String?
+
+    var widgetInstances: [WidgetInstance] { host.coordinator.editableInstances }
+
+    func selectWidgetInstance(_ id: String) {
+        selectedWidgetInstanceID = id
+        inspectorTab = .widget
+        inspectorVisible = true
+        host.coordinator.selectInstance(id)
+    }
+
+    func saveWidgetInstance(_ instance: WidgetInstance) {
+        if host.coordinator.saveInstance(instance) {
+            selectWidgetInstance(instance.id)
+        } else {
+            status = "Could not save widget settings."
+        }
+    }
+
     private let host: HostApp
     private let presetsDirectory: URL
     /// The folder the catalog is actually read from. Normally the app's own presets folder,
@@ -486,6 +505,9 @@ public final class WidgetLibraryModel: ObservableObject {
         // the render the user actually sees — which is how the library came up as
         // "0 widgets bundled" and only filled in after some later action triggered a reload.
         loadCatalog()
+        host.coordinator.onSelectInstance = { [weak self] id in
+            self?.selectWidgetInstance(id)
+        }
     }
 
     /// Reads `Catalog.json` and records why it was empty, if it was.
@@ -655,6 +677,12 @@ public final class WidgetLibraryModel: ObservableObject {
         status = "Switched to “\(scene.name)”"
     }
 
+    func applyScenePreset(_ preset: WholeMacScenePreset, to displayUUID: String) {
+        if host.applyScenePreset(preset, to: displayUUID) {
+            status = "Switched monitor to “\(preset.name)”"
+        }
+    }
+
     public func saveCurrentScenePreset() {
         let packName = desktopPicture.activeDepthPack()?.name.split(separator: " ").first.map(String.init) ?? "Scene"
         let mins = desktopPicture.depth.scrubberMinutes ?? 559
@@ -741,6 +769,7 @@ public final class WidgetLibraryModel: ObservableObject {
     }
 
     public func selectCommunityWidget(_ widget: CommunityWidget) {
+        selectedWidgetInstanceID = nil
         selectedCommunityWidget = widget
         inspectorTab = .widget
         inspectorVisible = true
@@ -788,6 +817,7 @@ public final class WidgetLibraryModel: ObservableObject {
         }
         inspectorTab = .widget
         selectedCustomFolder = nil
+        selectedWidgetInstanceID = nil
         selectedPreset = preset
         beginPreview()
         previewController.show(preset, from: libraryDirectory)

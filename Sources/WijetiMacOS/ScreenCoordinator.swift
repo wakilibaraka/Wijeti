@@ -75,6 +75,31 @@ public final class ScreenCoordinator {
     /// Called when the editor's Hide button is used; HostApp owns the settings message.
     public var onHideWidget: ((String) -> Void)?
 
+    var isDepthSceneActiveOnDisplay: (String) -> Bool = { _ in false }
+    var isMusicDockVisibleOnDisplay: (String) -> Bool = { _ in false }
+    var onSelectInstance: ((String) -> Void)?
+
+    @MainActor
+    var editableInstances: [WidgetInstance] {
+        let ids = Set(nativeCanvases.values.flatMap { $0.controller.placements.map(\.id) })
+        let visibleSources = Set(nativeCanvases.values.flatMap { $0.controller.sourceWidgetIDs })
+        return layoutStore.document.instances.values
+            .filter { ids.contains($0.id) || ($0.isHidden == true && visibleSources.contains($0.sourceWidgetID)) }
+            .sorted { $0.id < $1.id }
+    }
+
+    @MainActor
+    func saveInstance(_ instance: WidgetInstance) -> Bool {
+        guard layoutStore.saveInstance(instance) else { return false }
+        if let state = lastState { applyNative(state: state) }
+        return true
+    }
+
+    @MainActor
+    func selectInstance(_ id: String) {
+        for editor in editors.values { editor.select(id: id) }
+    }
+
     /// Whether a Depth Scene is on, so the clock band and the Music Dock band are protected.
     public var isDepthSceneActive: () -> Bool = { false }
     /// Whether the frosted Music Dock is visible; it owns the `nowPlaying` role when it is.
@@ -185,20 +210,40 @@ public final class ScreenCoordinator {
 
         for (index, screen) in screens.enumerated() {
             let screenID = index + 1
+            let uuid = ScreenIdentity.uuid(for: screen)
+            var singleRoles: Set<NativeWidgetKind> = []
             for layer in WidgetLayer.allCases {
                 let key = "\(screenID)-\(layer.rawValue)"
                 let name = WidgetLayerName(rawValue: layer.rawValue) ?? .foreground
-                let plan = NativeRenderPlan.plan(
+                let plan = NativeRenderPlan.instancePlan(
                     widgets: state.widgets.values.map { (id: $0.id, path: $0.filePath) },
                     settings: { state.settings(for: $0) },
                     screen: screenID,
                     layer: name
                 )
                 switch plan {
-                case .native(let kinds):
+                case .native(let sources):
+                    let instances = sources.flatMap { source -> [WidgetInstance] in
+                        self.layoutStore.register(source)
+                        return self.layoutStore.document.instances.values
+                            .filter { $0.sourceWidgetID == source.sourceWidgetID && $0.isHidden != true }
+                            .sorted { first, second in
+                                if first.id == source.id { return second.id != source.id }
+                                if second.id == source.id { return false }
+                                return first.id < second.id
+                            }
+                    }.filter { instance in
+                        switch instance.kind {
+                        case .digitalClock:
+                            return !self.isDepthSceneActiveOnDisplay(uuid) && singleRoles.insert(instance.kind).inserted
+                        case .nowPlaying:
+                            return !self.isMusicDockVisibleOnDisplay(uuid) && singleRoles.insert(instance.kind).inserted
+                        default:
+                            return true
+                        }
+                    }
                     webOwned.insert(key)
                     let area = workArea(for: screen)
-                    let uuid = ScreenIdentity.uuid(for: screen)
                     let canvas = NativeWidgetSize(width: Double(area.width), height: Double(area.height))
                     if let existing = nativeCanvases[key] {
                         let moved = existing.window.frame != area
@@ -206,10 +251,11 @@ public final class ScreenCoordinator {
                             existing.window.setFrame(area, display: true)
                             existing.controller.view.frame = CGRect(origin: .zero, size: area.size)
                         }
-                        if moved || existing.controller.kinds != kinds || policyChanged {
+                        if moved || existing.controller.instances != instances
+                            || existing.controller.sourceWidgetIDs != Set(sources.map(\.sourceWidgetID)) || policyChanged {
                             existing.controller.present(
-                                kinds, canvas: canvas, overlap: placement.overlap,
-                                geometries: geometries(for: kinds, display: uuid)
+                                instances, sourceWidgetIDs: Set(sources.map(\.sourceWidgetID)),
+                                canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid)
                             )
                             NSLog("native: relaid layer %@ work=%dx%d window=%dx%d %@", key,
                                   Int(area.width), Int(area.height),
@@ -224,8 +270,10 @@ public final class ScreenCoordinator {
                     let controller = NativeWidgetCanvasController()
                     controller.view.autoresizingMask = [.width, .height]
                     controller.view.frame = CGRect(origin: .zero, size: area.size)
-                    controller.present(kinds, canvas: canvas, overlap: placement.overlap,
-                                       geometries: geometries(for: kinds, display: uuid))
+                    controller.present(instances, sourceWidgetIDs: Set(sources.map(\.sourceWidgetID)),
+                                       canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid))
+                    controller.onFloatingFrame = { [weak window] in window?.frame }
+                    controller.updateFloatingWindow()
                     window.contentView = controller.view
                     window.orderFrontRegardless()
                     wanted[key] = (window, controller)
@@ -322,11 +370,11 @@ public final class ScreenCoordinator {
     }
 
     /// Stored geometry for exactly the kinds on a canvas, keyed by kind id.
-    private func geometries(for kinds: [NativeWidgetKind], display: String) -> [String: WidgetGeometry] {
+    private func geometries(for ids: [String], display: String) -> [String: WidgetGeometry] {
         var result: [String: WidgetGeometry] = [:]
-        for kind in kinds {
-            if let geometry = layoutStore.geometry(for: kind.rawValue, display: display) {
-                result[kind.rawValue] = geometry
+        for id in ids {
+            if let geometry = layoutStore.geometry(for: id, display: display) {
+                result[id] = geometry
             }
         }
         return result
@@ -450,18 +498,18 @@ public final class ScreenCoordinator {
     @MainActor
     private func solveLayouts() {
         guard let state = lastState else { return }
-        let depthActive = isDepthSceneActive()
         for (index, screen) in NSScreen.screens.enumerated() {
             let area = workArea(for: screen)
             let local = CGRect(origin: .zero, size: area.size)
             let uuid = ScreenIdentity.uuid(for: screen)
+            let depthActive = isDepthSceneActiveOnDisplay(uuid)
             var candidates: [LayoutCandidate] = []
 
             for layer in WidgetLayer.allCases {
                 let key = "\(index + 1)-\(layer.rawValue)"
                 guard let canvas = nativeCanvases[key] else { continue }
                 for placement in canvas.controller.placements {
-                    let id = placement.kind.rawValue
+                    let id = placement.id
                     let frame = canvas.controller.frames[id]
                         ?? CGRect(x: placement.x, y: placement.y,
                                   width: placement.width, height: placement.height)
@@ -528,7 +576,7 @@ public final class ScreenCoordinator {
                 let key = "\(index + 1)-\(layer.rawValue)"
                 guard let canvas = nativeCanvases[key] else { continue }
                 canvas.controller.setGeometries(
-                    geometries(for: canvas.controller.kinds, display: uuid)
+                    geometries(for: canvas.controller.placements.map(\.id), display: uuid)
                 )
             }
         }
@@ -697,7 +745,7 @@ public final class ScreenCoordinator {
                   screenID >= 1, screenID <= screens.count else { continue }
             let area = workArea(for: screens[screenID - 1])
             for card in entry.controller.placements {
-                let id = card.kind.rawValue
+                let id = card.id
                 // The editor's frames, not the preset default: a moved or resized card has to be
                 // reported where it is drawn, or the dock warning judges the wrong rectangle.
                 let stored = entry.controller.frames[id]
@@ -817,13 +865,17 @@ public final class ScreenCoordinator {
     public func setCalmDesktop(_ enabled: Bool) {
         guard enabled != isCalmDesktop else { return }
         isCalmDesktop = enabled
-        applyCalmAlpha()
+        MainActor.assumeIsolated { applyCalmAlpha() }
     }
 
+    @MainActor
     private func applyCalmAlpha() {
         let alpha: CGFloat = isCalmDesktop && !editingLayout ? 0.55 : 1
         for entry in windows.values { entry.window.alphaValue = alpha }
-        for entry in nativeCanvases.values { entry.window.alphaValue = alpha }
+        for entry in nativeCanvases.values {
+            entry.window.alphaValue = alpha
+            entry.controller.floatingAlpha = alpha
+        }
     }
 
     /// Locks or unlocks every widget currently laid out natively.
@@ -836,12 +888,12 @@ public final class ScreenCoordinator {
             let uuid = ScreenIdentity.uuid(for: screens[screenIndex - 1])
             var geometries = canvas.controller.geometries
             for placement in canvas.controller.placements {
-                var geometry = geometries[placement.kind.rawValue]
+                var geometry = geometries[placement.id]
                     ?? WidgetGeometry(frame: CGRect(x: placement.x, y: placement.y,
                                                     width: placement.width, height: placement.height))
                 geometry.isLocked = locked
-                geometries[placement.kind.rawValue] = geometry
-                layoutStore.set(geometry, for: placement.kind.rawValue, display: uuid,
+                geometries[placement.id] = geometry
+                layoutStore.set(geometry, for: placement.id, display: uuid,
                                 displayFrame: screens[screenIndex - 1].frame)
             }
             canvas.controller.setGeometries(geometries)
@@ -867,7 +919,7 @@ public final class ScreenCoordinator {
         for canvas in nativeCanvases.values {
             for placement in canvas.controller.placements {
                 any = true
-                if canvas.controller.geometries[placement.kind.rawValue]?.isLocked != true { return false }
+                if canvas.controller.geometries[placement.id]?.isLocked != true { return false }
             }
         }
         return any
@@ -932,7 +984,19 @@ public final class ScreenCoordinator {
             editor.onChange = { [weak self] id, geometry in
                 self?.persist(geometry, for: id, display: uuid, screen: screen, screenIndex: index + 1)
             }
-            editor.onHide = { [weak self] id in self?.onHideWidget?(id) }
+            editor.onHide = { [weak self] id in
+                guard let self else { return }
+                if var instance = self.layoutStore.document.instances[id] {
+                    instance.isHidden = true
+                    _ = self.saveInstance(instance)
+                } else {
+                    self.onHideWidget?(id)
+                }
+            }
+            editor.onSelection = { [weak self] id in
+                guard let self, self.layoutStore.document.instances[id] != nil else { return }
+                self.onSelectInstance?(id)
+            }
             editor.onExit = { [weak self] in self?.setEditingLayout(false) }
             let cached = cachedWebFrames(screenIndex: index + 1)
             let items = editorItems(screenIndex: index + 1, screen: screen, webFrames: cached, area: area)
@@ -1002,13 +1066,13 @@ public final class ScreenCoordinator {
             if let canvas = nativeCanvases[key] {
                 let frames = canvas.controller.frames
                 for placement in canvas.controller.placements {
-                    let id = placement.kind.rawValue
+                    let id = placement.id
                     let defaultFrame = CGRect(x: placement.x, y: placement.y,
                                               width: placement.width, height: placement.height)
                     let frame = frames[id] ?? defaultFrame
                     let geometry = canvas.controller.geometries[id] ?? WidgetGeometry(frame: defaultFrame)
                     itemsByID[id] = WidgetLayoutEditorController.Item(
-                        id: id, title: id, frame: frame, defaultFrame: defaultFrame,
+                        id: id, title: placement.kind.rawValue, frame: frame, defaultFrame: defaultFrame,
                         geometry: geometry, isWeb: false
                     )
                 }
@@ -1220,7 +1284,7 @@ public final class ScreenCoordinator {
         for layer in WidgetLayer.allCases {
             let key = "\(screenIndex)-\(layer.rawValue)"
             if let canvas = nativeCanvases[key],
-               canvas.controller.kinds.contains(where: { $0.rawValue == id }) {
+               canvas.controller.placements.contains(where: { $0.id == id }) {
                 var geometries = canvas.controller.geometries
                 geometries[id] = geometry
                 canvas.controller.setGeometries(geometries)
@@ -1252,7 +1316,7 @@ public final class ScreenCoordinator {
             guard let index = NSScreen.screens.firstIndex(of: screen) else { return }
             let key = "\(index + 1)-\(layer.rawValue)"
             if let canvas = nativeCanvases[key],
-               canvas.controller.kinds.contains(where: { $0.rawValue == id }) {
+               canvas.controller.placements.contains(where: { $0.id == id }) {
                 var geometries = canvas.controller.geometries
                 geometries.removeValue(forKey: id)
                 canvas.controller.setGeometries(geometries)
@@ -1290,17 +1354,19 @@ public final class ScreenCoordinator {
                   screenID >= 1, screenID <= screens.count else { continue }
             let area = workArea(for: screens[screenID - 1])
             for card in entry.controller.placements {
+                let frame = entry.controller.frames[card.id]
+                    ?? CGRect(x: card.x, y: card.y, width: card.width, height: card.height)
                 publications.append(WidgetPublication(
-                    id: card.kind.rawValue,
+                    id: card.id,
                     title: card.kind.rawValue,
                     screens: [screenID],
                     inBackground: key.hasSuffix(WidgetLayer.background.rawValue),
                     frame: WidgetSlot(
-                        x: area.minX + card.x,
+                        x: area.minX + frame.minX,
                         // Placements are top-left based; the bridge is Cocoa bottom-left.
-                        y: area.maxY - card.y - card.height,
-                        width: card.width,
-                        height: card.height
+                        y: area.maxY - frame.maxY,
+                        width: frame.width,
+                        height: frame.height
                     )
                 ))
             }
@@ -1406,7 +1472,7 @@ public final class ScreenCoordinator {
             entry.window.close()
         }
         windows = wanted
-        applyCalmAlpha()
+        MainActor.assumeIsolated { applyCalmAlpha() }
         NSLog(
             "screens synced: %d window(s) across %d screen(s) work=%dx%d %@",
             wanted.count,

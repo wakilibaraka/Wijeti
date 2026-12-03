@@ -149,6 +149,12 @@ public final class HostApp {
         coordinator.isDepthSceneActive = { [weak depthWallpaper] in
             MainActor.assumeIsolated { depthWallpaper?.settings.isEnabled ?? false }
         }
+        coordinator.isDepthSceneActiveOnDisplay = { [weak depthWallpaper] uuid in
+            MainActor.assumeIsolated { depthWallpaper?.settings.isEnabled(onDisplay: uuid) ?? false }
+        }
+        coordinator.isMusicDockVisibleOnDisplay = { [weak depthWallpaper] uuid in
+            MainActor.assumeIsolated { depthWallpaper?.isMusicDockVisible(onDisplay: uuid) ?? false }
+        }
         coordinator.isMusicDockVisible = { [weak depthWallpaper] in
             MainActor.assumeIsolated {
                 guard let settings = depthWallpaper?.settings else { return false }
@@ -336,6 +342,17 @@ public final class HostApp {
             if !settings.isEnabled { settings.isEnabled = true }
         }, animated: true)
         rememberActiveScenePreset(preset.id)
+    }
+
+    @MainActor
+    @discardableResult
+    public func applyScenePreset(_ preset: WholeMacScenePreset, to displayUUID: String) -> Bool {
+        guard depthWallpaper.settings.arrangement == .independent,
+              NSScreen.screens.contains(where: { WallpaperEngine.displayUUID(for: $0) == displayUUID }) else { return false }
+        depthWallpaper.update({
+            $0.apply(preset, toDisplay: displayUUID)
+        }, animated: true)
+        return true
     }
 
     /// Records which preset is active so the Studio tile and the popover agree on the ring.

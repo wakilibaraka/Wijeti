@@ -3,6 +3,7 @@ import AppKit
 public enum DesktopWindowType {
     case background
     case foreground
+    case floating
 }
 
 /// A borderless, transparent, screen-filling window pinned to the desktop level.
@@ -38,10 +39,12 @@ public final class DesktopWindow: NSWindow {
         switch newType {
         case .foreground:
             level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.normalWindow)) - 1)
+        case .floating:
+            level = .floating
         case .background:
             level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
         }
-        ignoresMouseEvents = newType == .background
+        ignoresMouseEvents = newType != .foreground
         acceptsMouseMoved = newType == .foreground
     }
 

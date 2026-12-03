@@ -168,6 +168,8 @@ public struct WidgetLayoutDocument: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var displays: [String: WidgetDisplayLayout]
     public var fallback: WidgetDisplayLayout
+    public var instances: [String: WidgetInstance] = [:]
+    public var migratedNativeKinds: Set<NativeWidgetKind> = []
 
     public init(
         schemaVersion: Int = WidgetLayoutDocument.currentSchemaVersion,
@@ -184,6 +186,8 @@ public struct WidgetLayoutDocument: Codable, Equatable, Sendable {
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
         displays = try c.decodeIfPresent([String: WidgetDisplayLayout].self, forKey: .displays) ?? [:]
         fallback = try c.decodeIfPresent(WidgetDisplayLayout.self, forKey: .fallback) ?? WidgetDisplayLayout()
+        instances = (try? c.decodeIfPresent([String: WidgetInstance].self, forKey: .instances)) ?? [:]
+        migratedNativeKinds = (try? c.decodeIfPresent(Set<NativeWidgetKind>.self, forKey: .migratedNativeKinds)) ?? []
     }
 
     public func geometry(for widgetID: String, display: String) -> WidgetGeometry? {
@@ -245,6 +249,35 @@ public final class WidgetLayoutStore {
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Wijeti", isDirectory: true)
             .appendingPathComponent("widget-layout.json")
+    }
+
+    public func register(_ instance: WidgetInstance) {
+        guard document.instances[instance.id] == nil else { return }
+        let previous = document
+        document.instances[instance.id] = instance
+        if document.migratedNativeKinds.insert(instance.kind).inserted {
+            let legacyID = instance.kind.rawValue
+            for key in Array(document.displays.keys) {
+                if let geometry = document.displays[key]?.widgets.removeValue(forKey: legacyID) {
+                    document.displays[key]?.widgets[instance.id] = geometry
+                }
+            }
+            if let geometry = document.fallback.widgets.removeValue(forKey: legacyID) {
+                document.fallback.widgets[instance.id] = geometry
+            }
+        }
+        if !save() { document = previous }
+    }
+
+    @discardableResult
+    public func saveInstance(_ instance: WidgetInstance) -> Bool {
+        let previous = document
+        document.instances[instance.id] = instance
+        guard save() else {
+            document = previous
+            return false
+        }
+        return true
     }
 
     public func geometry(for widgetID: String, display: String) -> WidgetGeometry? {

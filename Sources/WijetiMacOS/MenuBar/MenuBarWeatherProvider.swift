@@ -39,6 +39,19 @@ final class MenuBarWeatherProvider {
 
     var celsius: Double? { reading?.celsius }
 
+    static func temperatureURL(latitude: String, longitude: String) -> URL? {
+        guard let lat = Double(latitude), (-90...90).contains(lat),
+              let lon = Double(longitude), (-180...180).contains(lon) else { return nil }
+        return URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m")
+    }
+
+    static func temperature(from data: Data?) -> Double? {
+        guard let data,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let current = root["current"] as? [String: Any] else { return nil }
+        return current["temperature_2m"] as? Double
+    }
+
     /// Fetches when the cache is older than 30 minutes. Safe to call on every status refresh.
     func refreshIfNeeded(force: Bool = false) {
         if !force, let reading, Date().timeIntervalSince(reading.fetchedAt) < Self.refreshInterval {
@@ -47,9 +60,7 @@ final class MenuBarWeatherProvider {
         guard !inFlight,
               let latitude = defaults.string(forKey: Key.latitude), !latitude.isEmpty,
               let longitude = defaults.string(forKey: Key.longitude), !longitude.isEmpty,
-              let url = URL(string:
-                "https://api.open-meteo.com/v1/forecast?latitude=\(latitude)&longitude=\(longitude)&current=temperature_2m"
-              )
+              let url = Self.temperatureURL(latitude: latitude, longitude: longitude)
         else {
             if reading != nil {
                 reading = nil
@@ -60,12 +71,7 @@ final class MenuBarWeatherProvider {
 
         inFlight = true
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            var celsius: Double?
-            if let data,
-               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let current = root["current"] as? [String: Any] {
-                celsius = current["temperature_2m"] as? Double
-            }
+            let celsius = Self.temperature(from: data)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight = false

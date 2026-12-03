@@ -314,15 +314,7 @@ final class DesktopPictureModel: ObservableObject {
     /// `activeDepthPhase()` answers for the active scene, which is right everywhere except the
     /// Independent arrangement — the one place a display can disagree with the rest.
     func depthPhase(forDisplayUUID uuid: String) -> DepthScenePhase? {
-        let packID = depth.packID(forDisplayUUID: uuid)
-        let resolved = depthPacks.first { $0.id == packID } ?? depthPacks.first
-        return resolved?.resolvedPhase(
-            at: Date(),
-            overridePhase: depth.phaseOverride,
-            overrideMinutes: depth.scrubberMinutes,
-            latitude: depth.latitude,
-            longitude: depth.longitude
-        )
+        host.depthWallpaper.activePhase(forDisplayUUID: uuid)
     }
 
     func depthImage(forDisplayUUID uuid: String) -> NSImage? {
@@ -344,6 +336,7 @@ final class DesktopPictureModel: ObservableObject {
                 settings.displaySceneAssignments[displayUUID] = packID
             } else {
                 settings.displaySceneAssignments.removeValue(forKey: displayUUID)
+                settings.clearPreset(forDisplay: displayUUID)
             }
         }, animated: true)
     }
@@ -1665,7 +1658,7 @@ private struct DepthScenesCard: View {
             note: "Base wallpaper → customizable Depth Clock → foreground subject cutout → companion HUD and pinned Music Dock. Turning this on turns Video and Still wallpaper off."
         ) {
             Toggle("Depth wallpaper & companion suite", isOn: Binding(
-                get: { model.depth.isEnabled },
+                get: { model.depth.hasActiveDisplays },
                 set: { model.setDepthEnabled($0) }
             ))
 
@@ -1685,7 +1678,7 @@ private struct DepthScenesCard: View {
                 ForEach(model.connectedDisplays, id: \.uuid) { display in
                     SettingsPickerRow(title: display.name) {
                         Picker(display.name, selection: Binding(
-                            get: { model.depth.displaySceneAssignments[display.uuid] ?? "__default__" },
+                            get: { model.depth.displaySceneAssignments[display.uuid] ?? model.depth.preset(forDisplayUUID: display.uuid)?.packId ?? "__default__" },
                             set: { value in
                                 model.setDisplaySceneAssignment(
                                     displayUUID: display.uuid,

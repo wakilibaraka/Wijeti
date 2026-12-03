@@ -384,7 +384,7 @@ struct DisplaysTopologyStageView: View {
     /// Set while a scene is being dragged over a display, for the drop outline.
     @State private var dropTarget: String?
 
-    private var isDepthActive: Bool { desktop.depth.isEnabled }
+    private var isDepthActive: Bool { desktop.depth.hasActiveDisplays }
 
     /// The arrangement the *active* engine is using. The picker used to write the video settings
     /// whatever was on screen, so with a Depth scene up it changed nothing.
@@ -425,6 +425,11 @@ struct DisplaysTopologyStageView: View {
         // Independent is the only arrangement where a display can show its own scene; the shared
         // ones paint the active scene everywhere, sliced or repeated.
         if arrangement == .independent, realDisplayIDs.contains(displayID) {
+            guard desktop.depth.isEnabled(onDisplay: displayID) else {
+                return NSScreen.screens.first { WallpaperEngine.displayUUID(for: $0) == displayID }
+                    .flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
+                    .flatMap(NSImage.init(contentsOf:))
+            }
             return desktop.depthImage(forDisplayUUID: displayID)
         }
         return desktop.activeDepthPhase()

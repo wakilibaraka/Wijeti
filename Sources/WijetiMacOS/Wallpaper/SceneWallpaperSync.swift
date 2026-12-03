@@ -90,8 +90,16 @@ final class SceneWallpaperSync {
             return
         }
 
+        let currentScenes = depth.sceneBaseURLs()
+        for uuid in Array(painted.keys) where currentScenes[uuid] == nil {
+            if let screen = Self.screen(forDisplayUUID: uuid),
+               let url = capture.urls(forDisplayUUID: uuid) {
+                setDesktopPicture(url, on: screen)
+            }
+            painted.removeValue(forKey: uuid)
+        }
         var changed = 0
-        for (uuid, url) in depth.sceneBaseURLs() {
+        for (uuid, url) in currentScenes {
             guard painted[uuid] != url.path else { continue }
             guard let screen = Self.screen(forDisplayUUID: uuid) else { continue }
             // Capture before painting: after the paint this display reports our own file, and

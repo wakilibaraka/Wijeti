@@ -506,6 +506,8 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
     /// Per-display scene override (`displayUUID -> packID`). Displays absent here use `activePackID`.
     /// Honoured in the `.independent` arrangement; the shared arrangements use one scene everywhere.
     public var displaySceneAssignments: [String: String]
+    public private(set) var displayPresets: [String: WholeMacScenePreset] = [:]
+    public var locallyEnabledDisplays: Set<String> = []
     /// How the scene spans connected displays. Depth used to have no answer to this, so the
     /// Displays picker wrote the video settings and changed nothing on screen.
     public var arrangement: DisplayArrangement
@@ -546,7 +548,7 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case isEnabled, activePackID, displaySceneAssignments, arrangement, phaseOverride
-        case scrubberMinutes, clockStyle, companions, latitude, longitude, customPacks
+        case scrubberMinutes, clockStyle, companions, latitude, longitude, customPacks, displayPresets, locallyEnabledDisplays
     }
 
     public init(from decoder: Decoder) throws {
@@ -554,6 +556,8 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
         isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
         activePackID = try c.decodeIfPresent(String.self, forKey: .activePackID) ?? Self.defaultPackID
         displaySceneAssignments = try c.decodeIfPresent([String: String].self, forKey: .displaySceneAssignments) ?? [:]
+        displayPresets = try c.decodeIfPresent([String: WholeMacScenePreset].self, forKey: .displayPresets) ?? [:]
+        locallyEnabledDisplays = try c.decodeIfPresent(Set<String>.self, forKey: .locallyEnabledDisplays) ?? []
         // Decoded as a string first: `decodeIfPresent` only tolerates a *missing* key, and an
         // unknown name in a hand-edited file must not cost the whole settings file.
         arrangement = (try c.decodeIfPresent(String.self, forKey: .arrangement))
@@ -567,6 +571,29 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
         customPacks = try c.decodeIfPresent([DepthScenePack].self, forKey: .customPacks) ?? []
     }
 
+    public var hasActiveDisplays: Bool {
+        isEnabled || (arrangement == .independent && !locallyEnabledDisplays.isEmpty)
+    }
+
+    public func preset(forDisplayUUID uuid: String) -> WholeMacScenePreset? {
+        arrangement == .independent ? displayPresets[uuid] : nil
+    }
+
+    public func isEnabled(onDisplay uuid: String) -> Bool {
+        isEnabled || (arrangement == .independent && locallyEnabledDisplays.contains(uuid))
+    }
+
+    public mutating func apply(_ preset: WholeMacScenePreset, toDisplay uuid: String) {
+        displaySceneAssignments.removeValue(forKey: uuid)
+        displayPresets[uuid] = preset
+        locallyEnabledDisplays.insert(uuid)
+    }
+
+    public mutating func clearPreset(forDisplay uuid: String) {
+        displayPresets.removeValue(forKey: uuid)
+        locallyEnabledDisplays.remove(uuid)
+    }
+
     /// Which scene a display shows.
     ///
     /// Only `.independent` honours per-display assignments: cloned, mirrored and spanned are one
@@ -575,7 +602,7 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
     public func packID(forDisplayUUID uuid: String, arrangement: DisplayArrangement? = nil) -> String {
         switch arrangement ?? self.arrangement {
         case .independent:
-            return displaySceneAssignments[uuid] ?? activePackID
+            return displaySceneAssignments[uuid] ?? displayPresets[uuid]?.packId ?? activePackID
         case .cloned, .mirrored, .spanned:
             return activePackID
         }

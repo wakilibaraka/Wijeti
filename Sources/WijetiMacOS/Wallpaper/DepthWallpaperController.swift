@@ -55,7 +55,7 @@ final class DepthWallpaperController {
 
     func start() {
         installObservers()
-        if settings.isEnabled {
+        if settings.hasActiveDisplays {
             rebuildAll(animated: false)
             startMediaPolling()
         }
@@ -74,10 +74,11 @@ final class DepthWallpaperController {
         NSLog("depth wallpaper: stopped")
     }
 
-    var isEnabled: Bool { settings.isEnabled }
+    var isEnabled: Bool { settings.hasActiveDisplays }
 
     func setEnabled(_ enabled: Bool) {
-        guard settings.isEnabled != enabled else { return }
+        guard settings.isEnabled != enabled || (!enabled && !settings.locallyEnabledDisplays.isEmpty) else { return }
+        if !enabled { settings.locallyEnabledDisplays.removeAll() }
         settings.isEnabled = enabled
         persist()
         if enabled {
@@ -96,8 +97,15 @@ final class DepthWallpaperController {
     func update(_ mutate: (inout DepthWallpaperSettings) -> Void, animated: Bool = false) {
         mutate(&settings)
         persist()
-        if settings.isEnabled {
+        if settings.hasActiveDisplays {
             rebuildAll(animated: animated)
+            if mediaTimer == nil { startMediaPolling() }
+        } else {
+            teardownWindows()
+            transitionTimer?.invalidate()
+            transitionTimer = nil
+            mediaTimer?.invalidate()
+            mediaTimer = nil
         }
         notifyChange()
     }
@@ -114,10 +122,11 @@ final class DepthWallpaperController {
 
     func activePhase(forDisplayUUID uuid: String, at date: Date = Date()) -> DepthScenePhase? {
         guard let pack = pack(forID: settings.packID(forDisplayUUID: uuid)) else { return nil }
+        let preset = settings.preset(forDisplayUUID: uuid)
         return pack.resolvedPhase(
             at: date,
-            overridePhase: settings.phaseOverride,
-            overrideMinutes: settings.scrubberMinutes,
+            overridePhase: preset.map { DepthPhaseKind(rawValue: $0.phaseMode) } ?? settings.phaseOverride,
+            overrideMinutes: preset?.minutes ?? settings.scrubberMinutes,
             latitude: settings.latitude,
             longitude: settings.longitude
         )
@@ -154,6 +163,7 @@ final class DepthWallpaperController {
         var result: [String: URL] = [:]
         for screen in NSScreen.screens {
             guard let uuid = WallpaperEngine.displayUUID(for: screen),
+                  settings.isEnabled(onDisplay: uuid),
                   let url = sceneBaseURL(forDisplayUUID: uuid, at: date) else { continue }
             result[uuid] = url
         }
@@ -162,7 +172,7 @@ final class DepthWallpaperController {
 
     /// Bounding rects (Depth Clock + Music Dock) in display-local top-left coords for snap guides.
     func snapFrames(forDisplayUUID uuid: String) -> [CGRect] {
-        guard settings.isEnabled else { return [] }
+        guard settings.isEnabled(onDisplay: uuid) else { return [] }
         var rects: [CGRect] = []
         if let surface = surfaces[uuid] {
             rects.append(surface.clockFrameInDisplayTopLeft)
@@ -312,6 +322,9 @@ final class DepthWallpaperController {
         customPackStore.deletePack(id: id)
         update { s in
             s.customPacks.removeAll { $0.id == id }
+            for (uuid, preset) in s.displayPresets where preset.packId == id {
+                s.clearPreset(forDisplay: uuid)
+            }
             if s.activePackID == id {
                 s.activePackID = DepthWallpaperSettings.defaultPackID
             }
@@ -325,7 +338,7 @@ final class DepthWallpaperController {
 
     private func rebuildAll(animated: Bool) {
         let screens = NSScreen.screens
-        let activeUUIDs = Set(screens.compactMap(WallpaperEngine.displayUUID(for:)))
+        let activeUUIDs = Set(screens.compactMap(WallpaperEngine.displayUUID(for:)).filter { settings.isEnabled(onDisplay: $0) })
 
         for (uuid, surface) in surfaces where !activeUUIDs.contains(uuid) {
             surface.teardown()
@@ -350,7 +363,8 @@ final class DepthWallpaperController {
             }
         }
         for screen in screens {
-            guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
+            guard let uuid = WallpaperEngine.displayUUID(for: screen), activeUUIDs.contains(uuid) else { continue }
+            let preset = settings.preset(forDisplayUUID: uuid)
             let surface = surfaces[uuid] ?? DepthWallpaperSurface(screen: screen, displayID: uuid)
             surfaces[uuid] = surface
 
@@ -364,8 +378,8 @@ final class DepthWallpaperController {
                     baseURL: baseURL,
                     maskURL: maskURL,
                     clockTint: phase.clockTint,
-                    style: settings.clockStyle,
-                    scrubberMinutes: settings.scrubberMinutes,
+                    style: preset?.clock ?? settings.clockStyle,
+                    scrubberMinutes: preset?.minutes ?? settings.scrubberMinutes,
                     animated: animated,
                     slice: slice
                 )
@@ -379,8 +393,14 @@ final class DepthWallpaperController {
               surfaces.count, settings.arrangement.rawValue)
     }
 
+    func isMusicDockVisible(onDisplay uuid: String) -> Bool {
+        guard settings.companions.showMusicDock, settings.isEnabled(onDisplay: uuid) else { return false }
+        return settings.companions.displayPolicy == .allDisplays
+            || (NSScreen.main ?? NSScreen.screens.first).flatMap(WallpaperEngine.displayUUID(for:)) == uuid
+    }
+
     private func refreshCompanions() {
-        guard settings.isEnabled else { return }
+        guard settings.hasActiveDisplays else { return }
         let screens = NSScreen.screens
         let mainUUID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
         let snapshot = buildCompanionSnapshot()
@@ -388,7 +408,8 @@ final class DepthWallpaperController {
 
         for screen in screens {
             guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
-            let wantsCompanion = settings.companions.displayPolicy == .allDisplays || uuid == mainUUID
+            let wantsCompanion = settings.isEnabled(onDisplay: uuid)
+                && (settings.companions.displayPolicy == .allDisplays || uuid == mainUUID)
 
             if wantsCompanion {
                 let comp = companionWindows[uuid] ?? DepthCompanionWindow(screen: screen, displayID: uuid)
@@ -397,7 +418,9 @@ final class DepthWallpaperController {
 
                 let dock = musicDockWindows[uuid] ?? makeMusicDock(for: screen, uuid: uuid)
                 musicDockWindows[uuid] = dock
-                dock.update(settings: settings.companions, liveTrack: liveTrack)
+                var companions = settings.companions
+                if let preset = settings.preset(forDisplayUUID: uuid) { companions.musicDockTheme = preset.dockTheme }
+                dock.update(settings: companions, liveTrack: liveTrack)
             } else {
                 companionWindows[uuid]?.teardown()
                 companionWindows.removeValue(forKey: uuid)
@@ -468,11 +491,12 @@ final class DepthWallpaperController {
 
     private func armTransitionTimer(from now: Date) {
         transitionTimer?.invalidate()
-        guard settings.isEnabled, settings.phaseOverride == nil, settings.scrubberMinutes == nil else { return }
+        guard settings.hasActiveDisplays, settings.phaseOverride == nil, settings.scrubberMinutes == nil else { return }
 
         var earliest: Date?
         for screen in NSScreen.screens {
             guard let uuid = WallpaperEngine.displayUUID(for: screen),
+                  settings.isEnabled(onDisplay: uuid), settings.preset(forDisplayUUID: uuid) == nil,
                   let pack = pack(forID: settings.packID(forDisplayUUID: uuid)),
                   let next = pack.nextTransitionDate(after: now, latitude: settings.latitude, longitude: settings.longitude)
             else { continue }
@@ -492,7 +516,7 @@ final class DepthWallpaperController {
         _ = nowPlayingProbe.track(maxAge: 0)
         mediaTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.settings.isEnabled else { return }
+                guard let self, self.settings.hasActiveDisplays else { return }
                 _ = self.nowPlayingProbe.track(maxAge: 1.8)
                 self.refreshCompanions()
             }
@@ -506,7 +530,7 @@ final class DepthWallpaperController {
         observers = [
             nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, self.settings.isEnabled else { return }
+                    guard let self, self.settings.hasActiveDisplays else { return }
                     self.rebuildAll(animated: false)
                 }
             },
@@ -516,7 +540,7 @@ final class DepthWallpaperController {
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, self.settings.isEnabled else { return }
+                    guard let self, self.settings.hasActiveDisplays else { return }
                     self.rebuildAll(animated: true)
                 }
             },

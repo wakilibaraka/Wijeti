@@ -17,6 +17,12 @@ public enum NativeWidgetKind: String, CaseIterable, Codable, Sendable {
     case crypto
     case quote
     case magic8Ball
+    /// A split-flap mechanical clock. Distinct from `digitalClock`, which belongs to Depth.
+    case flipClock
+    /// A single picture or a folder slideshow, framed without a card.
+    case photo
+    /// CPU, RAM, heaviest apps, storage, network and thermals in one readout.
+    case systemTelemetry
 }
 
 /// Which preset id renders natively.
@@ -33,7 +39,10 @@ public enum NativeWidgetRouting {
         "SongLyrics.widget": .lyrics,
         "CryptoTicker.widget": .crypto,
         "QuoteOfTheDay.widget": .quote,
-        "Magic8Ball.widget": .magic8Ball
+        "Magic8Ball.widget": .magic8Ball,
+        "FlipClock.widget": .flipClock,
+        "PhotoFrame.widget": .photo,
+        "SystemTelemetry.widget": .systemTelemetry
     ]
 
     /// The kind for a preset id or an installed widget id, tolerating the suffixes and paths the
@@ -110,6 +119,14 @@ public struct NativeWidgetStyle: Equatable, Sendable {
             return .init(accentHex: "#9AA7B8", surfaceHex: "#111417", cornerRadius: 18, usesBlur: true, isDark: true)
         case .magic8Ball:
             return .init(accentHex: "#8E7CFF", surfaceHex: "#07060C", cornerRadius: 999, usesBlur: false, isDark: true)
+        case .flipClock:
+            // Warm paper tiles on near-black: the mechanism reads, not the card.
+            return .init(accentHex: "#E8E3D9", surfaceHex: "#121214", cornerRadius: 16, usesBlur: false, isDark: true)
+        case .photo:
+            // A frame, not a card: the picture supplies the colour.
+            return .init(accentHex: "#C9A27E", surfaceHex: "#0B0B0D", cornerRadius: 22, usesBlur: false, isDark: true)
+        case .systemTelemetry:
+            return .init(accentHex: "#62D6C4", surfaceHex: "#0A1416", cornerRadius: 18, usesBlur: true, isDark: true)
         }
     }
 }
@@ -134,6 +151,16 @@ public struct NativeWidgetData: Equatable, Sendable {
     public var eightBallAnswer: String?
     public var lyricLine: String?
     public var cryptoPrice: String?
+    /// The picture a Photo Frame draws, already resolved from a file or a folder slideshow.
+    public var photoPath: String?
+    public var photoCaption: String?
+    public var ramUsedFraction: Double?
+    public var topMemoryApps: [TopMemoryApp]
+    public var diskTotalGigabytes: Double?
+    public var networkDownBytesPerSecond: Double?
+    public var networkUpBytesPerSecond: Double?
+    public var thermalPressure: ThermalPressure
+    public var fanRPM: Double?
 
     public init(
         cityName: String? = nil,
@@ -153,7 +180,16 @@ public struct NativeWidgetData: Equatable, Sendable {
         quote: String? = nil,
         eightBallAnswer: String? = nil,
         lyricLine: String? = nil,
-        cryptoPrice: String? = nil
+        cryptoPrice: String? = nil,
+        photoPath: String? = nil,
+        photoCaption: String? = nil,
+        ramUsedFraction: Double? = nil,
+        topMemoryApps: [TopMemoryApp] = [],
+        diskTotalGigabytes: Double? = nil,
+        networkDownBytesPerSecond: Double? = nil,
+        networkUpBytesPerSecond: Double? = nil,
+        thermalPressure: ThermalPressure = .unknown,
+        fanRPM: Double? = nil
     ) {
         self.cityName = cityName
         self.temperatureCelsius = temperatureCelsius
@@ -173,6 +209,15 @@ public struct NativeWidgetData: Equatable, Sendable {
         self.eightBallAnswer = eightBallAnswer
         self.lyricLine = lyricLine
         self.cryptoPrice = cryptoPrice
+        self.photoPath = photoPath
+        self.photoCaption = photoCaption
+        self.ramUsedFraction = ramUsedFraction
+        self.topMemoryApps = topMemoryApps
+        self.diskTotalGigabytes = diskTotalGigabytes
+        self.networkDownBytesPerSecond = networkDownBytesPerSecond
+        self.networkUpBytesPerSecond = networkUpBytesPerSecond
+        self.thermalPressure = thermalPressure
+        self.fanRPM = fanRPM
     }
 
     /// The ambient block KatiKati publishes, plus what the host can measure locally.
@@ -181,7 +226,9 @@ public struct NativeWidgetData: Equatable, Sendable {
         nextEvent: CalendarEventSnapshot? = nil,
         batteryLevel: Double? = nil,
         cpuLoad: Double? = nil,
-        diskFreeGigabytes: Double? = nil
+        diskFreeGigabytes: Double? = nil,
+        telemetry: SystemTelemetryReading? = nil,
+        photo: (path: String, caption: String)? = nil
     ) -> NativeWidgetData {
         NativeWidgetData(
             cityName: shared?.weather?.place,
@@ -194,8 +241,17 @@ public struct NativeWidgetData: Equatable, Sendable {
             nextEventTitle: nextEvent?.title,
             nextEventStart: nextEvent.map { Date(timeIntervalSince1970: $0.start) },
             batteryLevel: batteryLevel,
-            cpuLoad: cpuLoad,
-            diskFreeGigabytes: diskFreeGigabytes
+            cpuLoad: telemetry?.cpuLoad ?? cpuLoad,
+            diskFreeGigabytes: telemetry?.diskFreeGigabytes ?? diskFreeGigabytes,
+            photoPath: photo?.path,
+            photoCaption: photo?.caption,
+            ramUsedFraction: telemetry?.ramUsedFraction,
+            topMemoryApps: telemetry?.topMemoryApps ?? [],
+            diskTotalGigabytes: telemetry?.diskTotalGigabytes,
+            networkDownBytesPerSecond: telemetry?.networkDownBytesPerSecond,
+            networkUpBytesPerSecond: telemetry?.networkUpBytesPerSecond,
+            thermalPressure: telemetry?.thermalPressure ?? .unknown,
+            fanRPM: telemetry?.fanRPM
         )
     }
 }
@@ -213,17 +269,34 @@ public enum NativeWidgetContent: Equatable, Sendable {
     case crypto(price: String, caption: String)
     case quote(text: String, caption: String)
     case magic8Ball(answer: String)
+    case flipClock(hours: String, minutes: String, date: String, meridiem: String)
+    case photo(path: String?, caption: String)
+    case systemTelemetry(
+        ram: String, ramFraction: Double, ramLevel: WidgetStressLevel,
+        topApps: [String], cpu: String,
+        disk: String, diskUsedFraction: Double, diskLevel: WidgetStressLevel,
+        network: String, thermal: String, thermalLevel: WidgetStressLevel, fan: String?
+    )
 }
 
 public enum NativeWidgetModel {
     public static let placeholder = "—"
 
     /// Deterministic for a given (kind, data, date), which is what makes it testable.
+    /// Whether this Mac's own clock convention is 24-hour. Read from the locale's `j` template, so
+    /// the flip clock agrees with the menu bar rather than always showing `14:05`.
+    public static var prefers24HourClock: Bool {
+        let template = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)
+            ?? "H"
+        return template.contains("H") || template.contains("k")
+    }
+
     public static func content(
         for kind: NativeWidgetKind,
         data: NativeWidgetData,
         at date: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        use24Hour: Bool? = nil
     ) -> NativeWidgetContent {
         switch kind {
         case .weather:
@@ -244,8 +317,13 @@ public enum NativeWidgetModel {
             )
 
         case .digitalClock:
+            let time = use24Hour.map { use24Hour in
+                let formatter = DateFormatter()
+                formatter.dateFormat = use24Hour ? "HH:mm" : "h:mm a"
+                return formatter.string(from: date)
+            } ?? date.formatted(.dateTime.hour().minute())
             return .clock(
-                time: date.formatted(.dateTime.hour().minute()),
+                time: time,
                 date: date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
             )
 
@@ -298,12 +376,68 @@ public enum NativeWidgetModel {
 
         case .magic8Ball:
             return .magic8Ball(answer: data.eightBallAnswer ?? "Ask again later")
+
+        case .flipClock:
+            let hour24 = use24Hour ?? prefers24HourClock
+            let rawHour = calendar.component(.hour, from: date)
+            var hour = rawHour
+            var meridiem = ""
+            if !hour24 {
+                meridiem = rawHour < 12 ? "AM" : "PM"
+                hour = rawHour % 12
+                if hour == 0 { hour = 12 }
+            }
+            return .flipClock(
+                hours: String(format: "%02d", hour),
+                minutes: String(format: "%02d", calendar.component(.minute, from: date)),
+                date: date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+                meridiem: meridiem
+            )
+
+        case .photo:
+            return .photo(path: data.photoPath, caption: data.photoCaption ?? "")
+
+        case .systemTelemetry:
+            let ramFraction = min(max(data.ramUsedFraction ?? 0, 0), 1)
+            let freeFraction: Double? = {
+                guard let free = data.diskFreeGigabytes,
+                      let total = data.diskTotalGigabytes, total > 0 else { return nil }
+                return min(max(free / total, 0), 1)
+            }()
+            let diskUsedFraction = freeFraction.map { min(max(1 - $0, 0), 1) } ?? 0
+            let topApps = data.topMemoryApps
+                .sorted { $0.bytes > $1.bytes }
+                .prefix(3)
+                .map { "\($0.name) · \(TelemetryFormat.bytes($0.bytes))" }
+            let diskText: String = {
+                guard let free = data.diskFreeGigabytes else { return TelemetryPlaceholder.missing }
+                return "\(TelemetryFormat.gigabytes(free)) free"
+            }()
+            return .systemTelemetry(
+                ram: TelemetryFormat.percent(data.ramUsedFraction),
+                ramFraction: ramFraction,
+                ramLevel: TelemetryThresholds.ramLevel(data.ramUsedFraction),
+                topApps: Array(topApps),
+                cpu: data.cpuLoad.map { TelemetryFormat.percent($0) } ?? TelemetryPlaceholder.missing,
+                disk: diskText,
+                diskUsedFraction: diskUsedFraction,
+                diskLevel: TelemetryThresholds.diskLevel(freeFraction: freeFraction),
+                network: TelemetryFormat.network(
+                    down: data.networkDownBytesPerSecond,
+                    up: data.networkUpBytesPerSecond
+                ),
+                thermal: data.thermalPressure.title,
+                thermalLevel: TelemetryThresholds.thermalLevel(data.thermalPressure),
+                fan: TelemetryFormat.fan(data.fanRPM)
+            )
         }
     }
 }
 
 /// One native card's frame, in canvas points.
 public struct NativeWidgetPlacement: Equatable, Sendable {
+    public var instance: WidgetInstance?
+    public var id: String { instance?.id ?? kind.rawValue }
     public var kind: NativeWidgetKind
     public var x: Double
     public var y: Double
@@ -349,6 +483,9 @@ public enum NativeWidgetLayout {
         case .crypto: return NativeWidgetSize(width: 200, height: 100)
         case .quote: return NativeWidgetSize(width: 320, height: 150)
         case .magic8Ball: return NativeWidgetSize(width: 160, height: 160)
+        case .flipClock: return NativeWidgetSize(width: 260, height: 150)
+        case .photo: return NativeWidgetSize(width: 320, height: 220)
+        case .systemTelemetry: return NativeWidgetSize(width: 280, height: 200)
         }
     }
 
@@ -445,26 +582,44 @@ public enum NativeRenderPlan: Equatable, Sendable {
         )
     }
 
-    /// The form the host uses: the server reports a flattened id plus the file it discovered.
     public static func plan(
         widgets: [(id: String, path: String?)],
         settings: (String) -> WidgetSettings,
         screen: Int,
         layer: WidgetLayerName
     ) -> NativeRenderPlan {
+        switch instancePlan(widgets: widgets, settings: settings, screen: screen, layer: layer) {
+        case .native(let items): return .native(kinds: items.map(\.kind))
+        case .web(let reason): return .web(reason: reason)
+        case .empty: return .empty
+        }
+    }
+
+    public enum InstancePlan {
+        case native([WidgetInstance])
+        case web(reason: String)
+        case empty
+    }
+
+    public static func instancePlan(
+        widgets: [(id: String, path: String?)],
+        settings: (String) -> WidgetSettings,
+        screen: Int,
+        layer: WidgetLayerName
+    ) -> InstancePlan {
         let visible = widgets.filter { widget in
             let s = settings(widget.id)
             return s.isVisible(onScreen: screen) && s.inBackground == (layer == .background)
         }
         guard !visible.isEmpty else { return .empty }
-        var kinds: [NativeWidgetKind] = []
+        var items: [WidgetInstance] = []
         for widget in visible.sorted(by: { $0.id < $1.id }) {
             guard let kind = NativeWidgetRouting.kind(for: widget.id, filePath: widget.path) else {
                 return .web(reason: widget.path ?? widget.id)
             }
-            kinds.append(kind)
+            items.append(WidgetInstance(kind: kind, sourceWidgetID: widget.id))
         }
-        return .native(kinds: kinds)
+        return .native(items)
     }
 }
 
