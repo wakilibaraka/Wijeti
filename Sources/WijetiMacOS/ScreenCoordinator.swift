@@ -368,34 +368,65 @@ public final class ScreenCoordinator {
     /// forever on a page that never reports.
     @MainActor
     private func autoSolveIfNeeded() {
-        guard !hasAutoSolved else { return }
-        // Each display reports separately, so solve a display as soon as its own frames are
-        // ready. A page mid-layout can report a 73×35 stub; skip those cards rather than let
-        // one unfinished page hold the whole desktop, and retry on the next poll.
-        var readyScreens: [Int] = []
-        for index in NSScreen.screens.indices where !autoSolvedScreens.contains(index) {
-            let keyPrefix = "\(index + 1)-"
-            let frames = webFrameCache
-                .filter { $0.key.hasPrefix(keyPrefix) }
-                .flatMap(\.value.values)
-            if frames.contains(where: { $0.width >= 80 && $0.height >= 36 }) {
-                readyScreens.append(index)
-            }
+        guard lastState != nil else { return }
+        // Solve a display when its *visible widget set* changes, not once per launch: enabling
+        // a widget afterwards must be arranged too. Each display reports frames separately, so
+        // wait for plausible rectangles before anything is written; a page mid-layout can
+        // report a 73×35 stub.
+        var changedScreens: [Int] = []
+        for index in NSScreen.screens.indices {
+            let screen = index + 1
+            let signature = widgetSignature(screen: screen)
+            guard signature != solvedWidgetSignatures[index] else { continue }
+            let webIDs = visibleWebWidgetIDs(screen: screen)
+            guard framesReady(screen: screen, ids: webIDs) else { continue }
+            changedScreens.append(screen)
+            solvedWidgetSignatures[index] = signature
         }
-        guard !readyScreens.isEmpty else {
-            autoSolveAttempts += 1
-            if autoSolveAttempts == 1 { NSLog("layout: waiting for web pages to paint") }
-            if autoSolveAttempts > 30 { hasAutoSolved = true }
-            return
-        }
-        for index in readyScreens { autoSolvedScreens.insert(index) }
-        if autoSolvedScreens.count >= NSScreen.screens.count { hasAutoSolved = true }
-        NSLog("layout: arranging screen(s) %@", readyScreens.map { String($0 + 1) }.joined(separator: ","))
+        guard !changedScreens.isEmpty else { return }
+        NSLog("layout: widget set changed on screen(s) %@ — arranging",
+              changedScreens.map(String.init).joined(separator: ","))
         solveLayouts()
     }
 
-    private var autoSolveAttempts = 0
-    private var autoSolvedScreens: Set<Int> = []
+    /// Every visible widget on one display: native kinds plus web ids. Sorted so the same set
+    /// always produces the same signature.
+    @MainActor
+    private func widgetSignature(screen: Int) -> String {
+        guard let state = lastState else { return "" }
+        // Read the server's own visibility rule, not the windows: a native card added to a
+        // mixed web layer has no canvas of its own, and would otherwise not change the set.
+        return state.widgets.keys
+            .filter { state.settings(for: $0).isVisible(onScreen: screen) }
+            .sorted()
+            .joined(separator: ",")
+    }
+
+    @MainActor
+    private func visibleWebWidgetIDs(screen: Int) -> [String] {
+        guard let state = lastState else { return [] }
+        return WidgetLayer.allCases.flatMap {
+            webWidgetIDs(state: state, screen: screen, layer: $0)
+        }
+    }
+
+    /// A web widget is ready once its page reported a real rectangle. No web widgets means the
+    /// native-only canvas is ready immediately.
+    @MainActor
+    private func framesReady(screen: Int, ids: [String]) -> Bool {
+        guard !ids.isEmpty else { return true }
+        var frames: [String: CGRect] = [:]
+        for (key, value) in webFrameCache where key.hasPrefix("\(screen)-") {
+            frames.merge(value) { current, _ in current }
+        }
+        return ids.allSatisfy { id in
+            guard let frame = frames[id] else { return false }
+            return frame.width >= 80 && frame.height >= 36
+        }
+    }
+
+    /// Last arranged widget set per display index. A change, not a timer, triggers a new pass.
+    private var solvedWidgetSignatures: [Int: String] = [:]
 
     /// The Auto-Arrange action: captures current frames, then moves every conflict clear.
     @MainActor
@@ -635,15 +666,21 @@ public final class ScreenCoordinator {
     static func overlapWarning(pairs: Int, example: String, underDock: [String]) -> String {
         var parts: [String] = []
         if pairs > 0 {
-            parts.append("\(pairs) widget pair\(pairs == 1 ? "" : "s") overlap (\(example))")
+            let key: WijetiLocalizedStrings.Key = pairs == 1
+                ? .desktopWarningOverlapSingle
+                : .desktopWarningOverlapPlural
+            parts.append(WijetiL10n.localized(key, ["count": "\(pairs)", "names": example]))
         }
         if !underDock.isEmpty {
             let count = underDock.count
             let names = underDock.prefix(2).joined(separator: ", ")
-            parts.append("\(count) widget\(count == 1 ? "" : "s") may sit under the dock (\(names))")
+            let key: WijetiLocalizedStrings.Key = count == 1
+                ? .desktopWarningDockSingle
+                : .desktopWarningDockPlural
+            parts.append(WijetiL10n.localized(key, ["count": "\(count)", "names": names]))
         }
-        return parts.joined(separator: "; ")
-            + ". Auto-Arrange moves them clear, or turn this warning off in Desktop Widgets."
+        return parts.joined(separator: " ")
+            + " " + WijetiL10n.localized(.desktopWarningAction)
     }
 
     /// Every widget's frame in Cocoa screen points, per screen: native placements converted from

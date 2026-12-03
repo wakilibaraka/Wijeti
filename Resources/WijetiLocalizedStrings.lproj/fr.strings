@@ -283,3 +283,10 @@
 "permissionsFixStaleOpen" = "Ouvrir Confidentialité et sécurité";
 "permissionsFixStaleReset" = "Réinitialiser les autorisations obsolètes…";
 "permissionsStaleResetDone" = "Réinitialisé — accordez à nouveau l’autorisation lorsque macOS le demande.";
+
+// Localized dynamic overlap copy
+"desktopWarningOverlapSingle" = "{count} paire de widgets se chevauche ({names}).";
+"desktopWarningOverlapPlural" = "{count} paires de widgets se chevauchent ({names}).";
+"desktopWarningDockSingle" = "{count} widget peut se trouver sous le Dock ({names}).";
+"desktopWarningDockPlural" = "{count} widgets peuvent se trouver sous le Dock ({names}).";
+"desktopWarningAction" = "Ranger automatiquement les dégage, ou désactivez cet avertissement dans Widgets du bureau.";

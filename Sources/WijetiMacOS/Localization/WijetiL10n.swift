@@ -20,6 +20,22 @@ enum WijetiL10n {
         return localizedFor(locale: reviewLocale, key: key)
     }
 
+    /// Localized text with `{token}` placeholders substituted.
+    ///
+    /// Dynamic copy ("3 widget pairs overlap (a and b)") has to be translated as a whole, not
+    /// concatenated from English fragments, so the table owns the sentence and the caller only
+    /// supplies the numbers and names.
+    static func localized(
+        _ key: WijetiLocalizedStrings.Key,
+        _ values: [String: String]
+    ) -> String {
+        var text = localized(key)
+        for (token, value) in values {
+            text = text.replacingOccurrences(of: "{\(token)}", with: value)
+        }
+        return text
+    }
+
     /// The explicit-locale variant used by the acceptance diagnostic.
     static func localizedFor(locale: Locale, key: WijetiLocalizedStrings.Key) -> String {
         if let onDisk = loadOnDisk(locale: locale, key: key) {

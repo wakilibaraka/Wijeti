@@ -283,3 +283,10 @@
 "permissionsFixStaleOpen" = "プライバシーとセキュリティを開く";
 "permissionsFixStaleReset" = "古い許可をリセット…";
 "permissionsStaleResetDone" = "リセットしました。macOS の確認に応じて再度許可してください。";
+
+// Localized dynamic overlap copy
+"desktopWarningOverlapSingle" = "{count} 組のウィジェットが重なっています（{names}）。";
+"desktopWarningOverlapPlural" = "{count} 組のウィジェットが重なっています（{names}）。";
+"desktopWarningDockSingle" = "{count} 個のウィジェットが Dock の下に隠れる可能性があります（{names}）。";
+"desktopWarningDockPlural" = "{count} 個のウィジェットが Dock の下に隠れる可能性があります（{names}）。";
+"desktopWarningAction" = "自動整列で移動するか、デスクトップウィジェットでこの警告をオフにしてください。";

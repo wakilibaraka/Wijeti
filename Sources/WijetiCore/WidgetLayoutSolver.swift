@@ -76,7 +76,9 @@ public enum WidgetLayoutSolver {
             else { return false }
             guard !zones.contains(where: { $0.intersects(rect) }) else { return false }
             return !accepted.contains {
-                $0.insetBy(dx: -gutter / 2, dy: -gutter / 2).intersects(rect)
+                // Expanding one card by the full gutter guarantees the 16 pt gap between the
+                // pair, not 8 pt from each half.
+                $0.insetBy(dx: -gutter, dy: -gutter).intersects(rect)
             }
         }
 
@@ -122,13 +124,30 @@ public enum WidgetLayoutSolver {
             }
 
             var placed = false
+            // Stay on the card's own rail and take the slot nearest its preferred position
+            // first. Scanning from the top of the rail made a card that only needed a 16 pt
+            // nudge jump to the far edge of the display.
+            let targetY = preferred?.minY ?? area.minY
             for rail in rails {
                 let x = rail == .left ? area.minX : area.maxX - size.width
+                var starts: [CGFloat] = []
                 var y = area.minY
                 while y + size.height <= area.maxY + 0.5 {
+                    starts.append(snapped(y, origin: area.minY))
+                    y += grid
+                }
+                starts.sort { lhs, rhs in
+                    let leftDistance = abs(lhs - targetY)
+                    let rightDistance = abs(rhs - targetY)
+                    return leftDistance == rightDistance ? lhs < rhs : leftDistance < rightDistance
+                }
+                for start in starts {
                     let rect = CGRect(
-                        x: snapped(x, origin: area.minX),
-                        y: snapped(y, origin: area.minY),
+                        // Rails sit exactly on the safe area's edges. Snapping this x pushed a
+                        // right-rail card past maxX, so every right slot failed and the card
+                        // fell through to the left rail.
+                        x: x,
+                        y: start,
                         width: size.width,
                         height: size.height
                     )
@@ -137,7 +156,6 @@ public enum WidgetLayoutSolver {
                         placed = true
                         break
                     }
-                    y += grid
                 }
                 if placed { break }
             }

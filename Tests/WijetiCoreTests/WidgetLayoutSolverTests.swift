@@ -95,6 +95,36 @@ final class WidgetLayoutSolverTests: XCTestCase {
         XCTAssertFalse(solution.unresolved.isEmpty)
     }
 
+    func testANudgedCardStaysOnItsOwnRailNearItsOwnSlot() {
+        // A card on the right rail collides with a blocker above it. It must step down that
+        // same rail, not jump to the left edge of the display.
+        let blocker = LayoutCandidate(
+            id: "blocker",
+            size: CGSize(width: 240, height: 200),
+            preferred: CGRect(x: 760, y: 20, width: 240, height: 200)
+        )
+        let nudged = LayoutCandidate(
+            id: "keep-awake",
+            size: CGSize(width: 240, height: 88),
+            preferred: CGRect(x: 760, y: 180, width: 240, height: 88)
+        )
+        let solution = WidgetLayoutSolver.solve(
+            candidates: [blocker, nudged],
+            in: area
+        )
+        guard let placed = solution.frames["keep-awake"] else {
+            return XCTFail("the nudged card must be placed")
+        }
+        XCTAssertEqual(placed.maxX, area.maxX, "it stays on the right rail, flush to the safe edge")
+        XCTAssertEqual(placed.minY, 244, "the nearest free 16 pt grid slot below the blocker")
+        XCTAssertFalse(placed.intersects(solution.frames["blocker"]!))
+        XCTAssertGreaterThanOrEqual(
+            placed.minY - solution.frames["blocker"]!.maxY,
+            WidgetLayoutSolver.gutter,
+            "the 16 pt gutter is respected"
+        )
+    }
+
     func testTheLeftAndRightRailsAreBothAvailable() {
         let solution = WidgetLayoutSolver.solve(
             candidates: [

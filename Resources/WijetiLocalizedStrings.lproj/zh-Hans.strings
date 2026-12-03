@@ -283,3 +283,10 @@
 "permissionsFixStaleOpen" = "打开隐私与安全性";
 "permissionsFixStaleReset" = "重置过期授权…";
 "permissionsStaleResetDone" = "已重置——macOS 询问时请重新授权。";
+
+// Localized dynamic overlap copy
+"desktopWarningOverlapSingle" = "{count} 对小组件重叠（{names}）。";
+"desktopWarningOverlapPlural" = "{count} 对小组件重叠（{names}）。";
+"desktopWarningDockSingle" = "{count} 个小组件可能位于 Dock 下方（{names}）。";
+"desktopWarningDockPlural" = "{count} 个小组件可能位于 Dock 下方（{names}）。";
+"desktopWarningAction" = "“自动排列”会将它们移开，或在桌面小组件中关闭此警告。";

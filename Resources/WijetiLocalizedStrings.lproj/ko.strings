@@ -283,3 +283,10 @@
 "permissionsFixStaleOpen" = "개인 정보 보호 및 보안 열기";
 "permissionsFixStaleReset" = "오래된 권한 재설정…";
 "permissionsStaleResetDone" = "재설정했습니다. macOS가 요청하면 권한을 다시 허용하세요.";
+
+// Localized dynamic overlap copy
+"desktopWarningOverlapSingle" = "위젯 {count}쌍이 겹칩니다({names}).";
+"desktopWarningOverlapPlural" = "위젯 {count}쌍이 겹칩니다({names}).";
+"desktopWarningDockSingle" = "위젯 {count}개가 Dock 아래에 있을 수 있습니다({names}).";
+"desktopWarningDockPlural" = "위젯 {count}개가 Dock 아래에 있을 수 있습니다({names}).";
+"desktopWarningAction" = "자동 정렬로 이동하거나 데스크톱 위젯에서 이 경고를 끄세요.";

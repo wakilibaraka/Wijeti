@@ -283,3 +283,10 @@
 "permissionsFixStaleOpen" = "開啟隱私權與安全性";
 "permissionsFixStaleReset" = "重置過期授權…";
 "permissionsStaleResetDone" = "已重置——macOS 詢問時請重新授權。";
+
+// Localized dynamic overlap copy
+"desktopWarningOverlapSingle" = "{count} 對小工具重疊（{names}）。";
+"desktopWarningOverlapPlural" = "{count} 對小工具重疊（{names}）。";
+"desktopWarningDockSingle" = "{count} 個小工具可能位於 Dock 下方（{names}）。";
+"desktopWarningDockPlural" = "{count} 個小工具可能位於 Dock 下方（{names}）。";
+"desktopWarningAction" = "「自動排列」會將它們移開，或在桌面小工具中關閉此警告。";

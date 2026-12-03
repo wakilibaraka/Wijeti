@@ -283,3 +283,10 @@
 "permissionsFixStaleOpen" = "Abrir Privacidade e Segurança";
 "permissionsFixStaleReset" = "Redefinir permissões obsoletas…";
 "permissionsStaleResetDone" = "Redefinido — conceda a permissão novamente quando o macOS pedir.";
+
+// Localized dynamic overlap copy
+"desktopWarningOverlapSingle" = "{count} par de widgets se sobrepõe ({names}).";
+"desktopWarningOverlapPlural" = "{count} pares de widgets se sobrepõem ({names}).";
+"desktopWarningDockSingle" = "{count} widget pode ficar sob o Dock ({names}).";
+"desktopWarningDockPlural" = "{count} widgets podem ficar sob o Dock ({names}).";
+"desktopWarningAction" = "Organizar automaticamente os afasta, ou desative este aviso em Widgets da mesa.";
