@@ -12,6 +12,9 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
     public var clock: DepthClockStyle
     public var dockTheme: MusicDockTheme
     public var installedWidgetIDs: [String]
+    /// The lock screen half of the scene. Optional so every preset written before the facet
+    /// existed still decodes, and so a preset that only themes the desktop stays a valid preset.
+    public var lock: LockScreenThemeFacet?
 
     public init(
         id: String,
@@ -22,7 +25,8 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         minutes: Int = 559,
         clock: DepthClockStyle = .default,
         dockTheme: MusicDockTheme = .frostedDark,
-        installedWidgetIDs: [String] = []
+        installedWidgetIDs: [String] = [],
+        lock: LockScreenThemeFacet? = nil
     ) {
         self.id = id
         self.name = name
@@ -33,6 +37,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         self.clock = clock
         self.dockTheme = dockTheme
         self.installedWidgetIDs = installedWidgetIDs
+        self.lock = lock
     }
 
     public static let builtIn: [WholeMacScenePreset] = [
@@ -76,6 +81,67 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             clock: DepthClockStyle(fontFamily: .jetbrainsMono, fontSizeVw: 20, fontWeight: 600, opacity: 0.58, offsetYPercent: -8, use24Hour: true),
             dockTheme: .frostedLight
         ),
+        // The three reference looks. Each is the existing engines in one named combination — a
+        // pack, a clock, a dock theme and the lock facet — not a new renderer.
+        WholeMacScenePreset(
+            id: LockSceneArchetype.alpineDepth.rawValue,
+            name: LockSceneArchetype.alpineDepth.title,
+            swatchHex: "#9DBBD4",
+            packId: "fuji-express-depth",
+            phaseMode: "day",
+            minutes: 437,
+            // The giant thin clock sitting on the ridge: wide, light, and nearly opaque.
+            clock: DepthClockStyle(fontFamily: .sfProDisplay, fontSizeVw: 30, fontWeight: 300,
+                                   autoTint: false, opacity: 0.92, trackingEm: -0.06,
+                                   offsetYPercent: 10, use24Hour: false),
+            dockTheme: .frostedDark,
+            lock: LockScreenThemeFacet(
+                widgets: [.weather, .music, .battery, .calendar],
+                layout: LockScreenLayout(anchorX: 0.2, anchorY: 0.5, scale: 0.9,
+                                         spacing: 12, stacksVertically: true),
+                cardStyle: .borderless,
+                archetype: .alpineDepth
+            )
+        ),
+        WholeMacScenePreset(
+            id: LockSceneArchetype.portalWindow.rawValue,
+            name: LockSceneArchetype.portalWindow.title,
+            swatchHex: "#E2B27A",
+            packId: "window-horizon-depth",
+            phaseMode: "sunset",
+            minutes: 1120,
+            clock: DepthClockStyle(fontFamily: .newYorkSerif, fontSizeVw: 18, fontWeight: 400,
+                                   autoTint: false, opacity: 0.34, trackingEm: 0.02,
+                                   offsetYPercent: -18, use24Hour: false),
+            dockTheme: .frostedDark,
+            lock: LockScreenThemeFacet(
+                // The Portal reference shows the track and nothing else; the cards follow the
+                // playback into the desktop and the HUD carries the rest.
+                widgets: [.music],
+                layout: LockScreenLayout(anchorX: 0.5, anchorY: 0.7, scale: 0.9),
+                cardStyle: .borderless,
+                archetype: .portalWindow
+            )
+        ),
+        WholeMacScenePreset(
+            id: LockSceneArchetype.ambientAlbum.rawValue,
+            name: LockSceneArchetype.ambientAlbum.title,
+            swatchHex: "#C6D3B8",
+            packId: "fuji-express-depth",
+            phaseMode: "dusk",
+            minutes: 1206,
+            clock: DepthClockStyle(fontFamily: .sfProRounded, fontSizeVw: 16, fontWeight: 500,
+                                   opacity: 0.42, offsetYPercent: -14, use24Hour: false),
+            dockTheme: .vinylTurntable,
+            lock: LockScreenThemeFacet(
+                // The iPad reference: the album in the middle, the day's lists beside it. The
+                // cards carry the weather and the next event; the clock stays out of the way.
+                widgets: [.nextEvent, .calendar, .weather],
+                layout: LockScreenLayout(anchorX: 0.5, anchorY: 0.72, scale: 0.95, spacing: 14),
+                cardStyle: .frosted,
+                archetype: .ambientAlbum
+            )
+        ),
     ]
 
     /// Accepts both canonical Swift JSON (`swatchHex`, `clock.fontSizeVw`, `installedWidgetIDs`) and
@@ -94,6 +160,13 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         let rawDock = (dict["dockTheme"] as? String) ?? MusicDockTheme.frostedDark.rawValue
         let dockTheme = MusicDockTheme(rawValue: rawDock) ?? .frostedDark
         let installed = (dict["installedWidgetIDs"] as? [String]) ?? (dict["installed"] as? [String]) ?? []
+        // Tolerant in both directions: an older payload has no facet, and a newer one may carry
+        // keys this build does not know — a failed facet import must not lose the desktop half.
+        var lockFacet: LockScreenThemeFacet?
+        if let lockDict = dict["lock"] as? [String: Any],
+           let lockData = try? JSONSerialization.data(withJSONObject: lockDict) {
+            lockFacet = try? JSONDecoder().decode(LockScreenThemeFacet.self, from: lockData)
+        }
 
         var style = DepthClockStyle.default
         if let clockObj = dict["clock"] as? [String: Any] {
@@ -133,7 +206,8 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             minutes: minutes,
             clock: style,
             dockTheme: dockTheme,
-            installedWidgetIDs: installed
+            installedWidgetIDs: installed,
+            lock: lockFacet
         )
     }
 

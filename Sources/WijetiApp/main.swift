@@ -225,6 +225,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Settings → General → Show Welcome Tour. Replaying the tour must not depend on the
         // completion flag, which is what keeps it from reappearing on its own.
         preferences.onShowOnboarding = { [weak self] in self?.onboarding.show(force: true) }
+        // The same button inside the library's embedded Settings pane. Without this it was wired
+        // to an empty closure and did nothing at all.
+        host.onShowOnboarding = { [weak self] in self?.onboarding.show(force: true) }
         // The wizard owns the first-run question; the KatiKati hand-off follows it rather than
         // competing with it for the same launch.
         onboarding.onFinish = { [weak self] in self?.scheduleTakeoverCheck() }

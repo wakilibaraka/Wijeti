@@ -17,6 +17,9 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     // Live wallpaper controls
     private var videoTitleItem: NSMenuItem?
     private var videoPauseItem: NSMenuItem?
+    /// The first power item. Its name follows what it actually does: pausing a video is a pause,
+    /// but turning a Depth scene off tears the scene down and gives the desktop picture back.
+    private var activePlaybackItem: NSMenuItem?
     private var videoNextItem: NSMenuItem?
     private var videoSpeedItem: NSMenuItem?
     private var videoReasonItem: NSMenuItem?
@@ -81,7 +84,9 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
         let menu = NSMenu()
         // Power actions first: a right-click should reach the things worth doing in one second.
-        menu.addItem(makeMenuItem("Play / Pause Wallpaper", #selector(toggleActivePlayback)))
+        let playback = makeMenuItem("Turn Scene On", #selector(toggleActivePlayback))
+        menu.addItem(playback)
+        activePlaybackItem = playback
         menu.addItem(makeMenuItem("Next Scene", #selector(nextActiveScene)))
         let calm = makeMenuItem("Calm Desktop", #selector(toggleCalmDesktop))
         menu.addItem(calm)
@@ -402,6 +407,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         title.image = NSImage(systemSymbolName: "sparkles.tv", accessibilityDescription: nil)
         videoPauseItem?.title = video.isPaused ? "Resume Wallpaper" : "Pause Wallpaper"
         videoPauseItem?.isEnabled = video.settings.isEnabled
+        activePlaybackItem?.title = activePlaybackTitle
         videoNextItem?.isEnabled = video.settings.isEnabled && video.playlistCount > 1
         videoSpeedItem?.isEnabled = video.settings.isEnabled
         videoSpeedItem?.submenu?.items.forEach { item in
@@ -454,6 +460,14 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
     /// The power menu's transport follows whichever engine is painting: video when it is on,
     /// otherwise the Depth scene, so the item is never a no-op on a Depth-only desktop.
+    /// What the first power item should say, given which engine is actually on screen.
+    @MainActor private var activePlaybackTitle: String {
+        if video.settings.isEnabled {
+            return video.isPaused ? "Resume Wallpaper" : "Pause Wallpaper"
+        }
+        return host.depthWallpaper.isEnabled ? "Turn Scene Off" : "Turn Scene On"
+    }
+
     @objc private func toggleActivePlayback() {
         MainActor.assumeIsolated {
             if video.settings.isEnabled {

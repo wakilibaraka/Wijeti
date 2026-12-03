@@ -504,7 +504,11 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
     public var isEnabled: Bool
     public var activePackID: String
     /// Per-display scene override (`displayUUID -> packID`). Displays absent here use `activePackID`.
+    /// Honoured in the `.independent` arrangement; the shared arrangements use one scene everywhere.
     public var displaySceneAssignments: [String: String]
+    /// How the scene spans connected displays. Depth used to have no answer to this, so the
+    /// Displays picker wrote the video settings and changed nothing on screen.
+    public var arrangement: DisplayArrangement
     public var phaseOverride: DepthPhaseKind?
     /// Manual 24h scrubber minutes (`0...1439`). `nil` follows the live clock or sun.
     public var scrubberMinutes: Int?
@@ -518,6 +522,7 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
         isEnabled: Bool = false,
         activePackID: String = DepthWallpaperSettings.defaultPackID,
         displaySceneAssignments: [String: String] = [:],
+        arrangement: DisplayArrangement = .independent,
         phaseOverride: DepthPhaseKind? = nil,
         scrubberMinutes: Int? = nil,
         clockStyle: DepthClockStyle = .default,
@@ -529,6 +534,7 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
         self.isEnabled = isEnabled
         self.activePackID = activePackID
         self.displaySceneAssignments = displaySceneAssignments
+        self.arrangement = arrangement
         self.phaseOverride = phaseOverride
         self.scrubberMinutes = scrubberMinutes
         self.clockStyle = clockStyle
@@ -539,7 +545,7 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case isEnabled, activePackID, displaySceneAssignments, phaseOverride
+        case isEnabled, activePackID, displaySceneAssignments, arrangement, phaseOverride
         case scrubberMinutes, clockStyle, companions, latitude, longitude, customPacks
     }
 
@@ -548,6 +554,10 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
         isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
         activePackID = try c.decodeIfPresent(String.self, forKey: .activePackID) ?? Self.defaultPackID
         displaySceneAssignments = try c.decodeIfPresent([String: String].self, forKey: .displaySceneAssignments) ?? [:]
+        // Decoded as a string first: `decodeIfPresent` only tolerates a *missing* key, and an
+        // unknown name in a hand-edited file must not cost the whole settings file.
+        arrangement = (try c.decodeIfPresent(String.self, forKey: .arrangement))
+            .flatMap(DisplayArrangement.init(rawValue:)) ?? .independent
         phaseOverride = try c.decodeIfPresent(DepthPhaseKind.self, forKey: .phaseOverride)
         scrubberMinutes = try c.decodeIfPresent(Int.self, forKey: .scrubberMinutes)
         clockStyle = try c.decodeIfPresent(DepthClockStyle.self, forKey: .clockStyle) ?? .default
@@ -557,8 +567,18 @@ public struct DepthWallpaperSettings: Codable, Equatable, Sendable {
         customPacks = try c.decodeIfPresent([DepthScenePack].self, forKey: .customPacks) ?? []
     }
 
-    public func packID(forDisplayUUID uuid: String) -> String {
-        displaySceneAssignments[uuid] ?? activePackID
+    /// Which scene a display shows.
+    ///
+    /// Only `.independent` honours per-display assignments: cloned, mirrored and spanned are one
+    /// picture across the whole desktop, so a different scene on one screen would break the seam
+    /// the arrangement exists to create.
+    public func packID(forDisplayUUID uuid: String, arrangement: DisplayArrangement? = nil) -> String {
+        switch arrangement ?? self.arrangement {
+        case .independent:
+            return displaySceneAssignments[uuid] ?? activePackID
+        case .cloned, .mirrored, .spanned:
+            return activePackID
+        }
     }
 }
 

@@ -127,7 +127,8 @@ final class DepthWallpaperSurface {
         clockTint: String?,
         style: DepthClockStyle,
         scrubberMinutes: Int?,
-        animated: Bool
+        animated: Bool,
+        slice: DisplaySlice? = nil
     ) {
         self.clockStyle = style
         self.currentClockTint = clockTint
@@ -143,6 +144,9 @@ final class DepthWallpaperSurface {
         let basePath = baseURL.path
         let maskPath = maskURL?.path
         let imagesChanged = basePath != currentBasePath || maskPath != currentMaskPath
+        // Geometry is applied on every present, not only when the picture changes: switching the
+        // arrangement keeps the same files and only moves the crop.
+        applyGeometry(slice)
         guard imagesChanged else { return }
 
         let baseImage = Self.loadCGImage(at: baseURL)
@@ -154,6 +158,50 @@ final class DepthWallpaperSurface {
 
         currentBasePath = basePath
         currentMaskPath = maskPath
+    }
+
+    /// Crops this display's share of the scene, and mirrors it when the arrangement asks.
+    ///
+    /// `contentsRect` is a unit rectangle with a top-left origin while `DisplaySlice` works in
+    /// AppKit's bottom-left global space, so the crop is converted rather than copied. Cloned and
+    /// independent report a whole-display slice, which is the identity crop — the same code path
+    /// covers all four arrangements.
+    private func applyGeometry(_ slice: DisplaySlice?) {
+        let rect: CGRect
+        var flipped = false
+        if let slice, slice.canvas.width > 0, slice.canvas.height > 0 {
+            rect = CGRect(
+                x: slice.slice.minX / slice.canvas.width,
+                y: 1 - slice.slice.maxY / slice.canvas.height,
+                width: slice.slice.width / slice.canvas.width,
+                height: slice.slice.height / slice.canvas.height
+            )
+            flipped = slice.isFlipped
+        } else {
+            rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        // A whole-display slice keeps the fill behaviour the surfaces have always had.
+        let whole = abs(rect.width - 1) < 0.0001 && abs(rect.height - 1) < 0.0001
+        for view in baseSlots + maskSlots {
+            view.layer?.contentsGravity = whole ? .resizeAspectFill : .resize
+            view.layer?.contentsRect = rect
+            view.layer?.setAffineTransform(flipped ? CGAffineTransform(scaleX: -1, y: 1) : .identity)
+        }
+    }
+
+    /// Lays the layer out `elapsed` seconds into an unlock reveal.
+    ///
+    /// Only the two things Wijeti owns here move: the clock rises into its resting place and the
+    /// foreground mask arrives with it. At `totalDuration` every value is its resting one, so the
+    /// same call both drives the animation and ends it.
+    func setArrival(elapsed: Double, choreography: LockToDesktopChoreography) {
+        let total = choreography.totalDuration
+        let clock = choreography.clock.value(at: elapsed, total: total)
+        let companions = choreography.companions.value(at: elapsed, total: total)
+        clockHost.alphaValue = CGFloat(0.30 + 0.70 * clock)
+        clockHost.layer?.transform = CATransform3DMakeTranslation(0, CGFloat((1 - clock) * 26), 0)
+        maskContainer.alphaValue = CGFloat(clockStyle.clampedOcclusionStrength)
+            * CGFloat(0.60 + 0.40 * companions)
     }
 
     /// Bounding rectangle of the Depth Clock in display-local top-left coordinates for snap guides.

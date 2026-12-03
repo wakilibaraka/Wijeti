@@ -123,6 +123,43 @@ final class DepthWallpaperController {
         )
     }
 
+    /// Lays every surface and dock out `elapsed` seconds into an unlock reveal.
+    ///
+    /// One clock for all displays: the reveal is a session event, not a per-screen one, and a dock
+    /// arriving at a different rate from the clock beside it would read as two animations.
+    func setArrival(elapsed: Double, choreography: LockToDesktopChoreography) {
+        let dock = choreography.musicDock.value(
+            at: elapsed,
+            total: choreography.totalDuration
+        )
+        for surface in surfaces.values {
+            surface.setArrival(elapsed: elapsed, choreography: choreography)
+        }
+        for dockWindow in musicDockWindows.values {
+            dockWindow.setArrivalOffset(CGFloat(dock))
+        }
+    }
+
+    /// The base frame this display's scene is showing, as a file on disk.
+    ///
+    /// The same URL the desktop surface loads, so the lock screen, the desktop surface and this
+    /// answer can never disagree about which picture is up.
+    func sceneBaseURL(forDisplayUUID uuid: String, at date: Date = Date()) -> URL? {
+        guard let phase = activePhase(forDisplayUUID: uuid, at: date) else { return nil }
+        return resolveAssetURL(phase.baseUrl)
+    }
+
+    /// Every connected display's active base frame, keyed by display UUID.
+    func sceneBaseURLs(at date: Date = Date()) -> [String: URL] {
+        var result: [String: URL] = [:]
+        for screen in NSScreen.screens {
+            guard let uuid = WallpaperEngine.displayUUID(for: screen),
+                  let url = sceneBaseURL(forDisplayUUID: uuid, at: date) else { continue }
+            result[uuid] = url
+        }
+        return result
+    }
+
     /// Bounding rects (Depth Clock + Music Dock) in display-local top-left coords for snap guides.
     func snapFrames(forDisplayUUID uuid: String) -> [CGRect] {
         guard settings.isEnabled else { return [] }
@@ -304,11 +341,22 @@ final class DepthWallpaperController {
         }
 
         let now = Date()
+        // The shared arrangements need every display's rectangle as well as the one it is painting:
+        // a spanned scene is one picture cropped per screen, so a surface cannot work out its own
+        // crop without the others.
+        let displays: [DisplayGeometry] = screens.compactMap { screen in
+            WallpaperEngine.displayUUID(for: screen).map {
+                DisplayGeometry(id: $0, frame: screen.frame)
+            }
+        }
         for screen in screens {
             guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
             let surface = surfaces[uuid] ?? DepthWallpaperSurface(screen: screen, displayID: uuid)
             surfaces[uuid] = surface
 
+            let slice = displays.first { $0.id == uuid }.flatMap {
+                DisplayTopology.slice(for: $0, among: displays, arrangement: settings.arrangement)
+            }
             if let phase = activePhase(forDisplayUUID: uuid, at: now),
                let baseURL = resolveAssetURL(phase.baseUrl) {
                 let maskURL = phase.foregroundMaskUrl.flatMap(resolveAssetURL(_:))
@@ -318,7 +366,8 @@ final class DepthWallpaperController {
                     clockTint: phase.clockTint,
                     style: settings.clockStyle,
                     scrubberMinutes: settings.scrubberMinutes,
-                    animated: animated
+                    animated: animated,
+                    slice: slice
                 )
                 surface.show()
             }
@@ -326,7 +375,8 @@ final class DepthWallpaperController {
 
         refreshCompanions()
         armTransitionTimer(from: now)
-        NSLog("depth wallpaper: ready %d display(s)", surfaces.count)
+        NSLog("depth wallpaper: ready %d display(s), arrangement %@",
+              surfaces.count, settings.arrangement.rawValue)
     }
 
     private func refreshCompanions() {

@@ -371,34 +371,68 @@ struct LockScreenVirtualScreenView: View {
     }
 }
 
-/// Multi-display topology preview rendering connected/simulated screens at exact relative physical scale.
+/// Multi-display topology stage: the real screens at their true relative scale and position.
+///
+/// It shows what macOS shows — no invented hardware — because a monitor that cannot be clicked or
+/// dropped onto teaches the wrong thing about the feature. A single-display Mac still gets a second
+/// tile, but it is labelled as a preview and refuses a scene: it exists to show how the arrangement
+/// would behave, not to pretend a display is attached.
 struct DisplaysTopologyStageView: View {
     @ObservedObject var topology: ScreenTopologyMonitor
     @ObservedObject var desktop: DesktopPictureModel
 
-    var body: some View {
-        let phase = desktop.activeDepthPhase()
-        let primaryImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
-        let altPack = desktop.depthPacks.first { $0.id != desktop.depth.activePackID } ?? desktop.depthPacks.first
-        let altPhase = altPack?.resolvedPhase(at: Date(), overridePhase: desktop.depth.phaseOverride, overrideMinutes: desktop.depth.scrubberMinutes)
-        let altImg = altPhase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }.flatMap(NSImage.init(contentsOf:))
+    /// Set while a scene is being dragged over a display, for the drop outline.
+    @State private var dropTarget: String?
 
-        let displayInputs: [DisplayFrameInput] = topology.screens.count > 1
-            ? topology.screens
-            : topology.screens + [
-                DisplayFrameInput(
-                    id: "sim-external",
-                    name: "Studio Display 27\" (Preview)",
-                    frame: CGRect(
-                        x: (topology.screens.first?.frame.maxX ?? 1440) + 28,
-                        y: 0,
-                        width: 1920,
-                        height: 1080
-                    ),
-                    isPrimary: false
+    private var isDepthActive: Bool { desktop.depth.isEnabled }
+
+    /// The arrangement the *active* engine is using. The picker used to write the video settings
+    /// whatever was on screen, so with a Depth scene up it changed nothing.
+    private var arrangement: DisplayArrangement {
+        isDepthActive ? desktop.depth.arrangement : desktop.video.arrangement
+    }
+
+    private func setArrangement(_ value: DisplayArrangement) {
+        if isDepthActive {
+            desktop.updateDepth { $0.arrangement = value }
+        } else {
+            desktop.updateVideo { $0.arrangement = value }
+        }
+    }
+
+    private var realDisplayIDs: Set<String> { Set(topology.screens.map(\.id)) }
+
+    /// One honest placeholder for a single-display Mac, clearly marked as a preview.
+    private var displayInputs: [DisplayFrameInput] {
+        let screens = topology.screens
+        guard screens.count == 1, let first = screens.first else { return screens }
+        return screens + [
+            DisplayFrameInput(
+                id: "preview-placeholder",
+                name: "Second display (preview)",
+                frame: CGRect(
+                    x: first.frame.maxX + 28,
+                    y: first.frame.minY,
+                    width: max(1280, first.frame.width * 0.9),
+                    height: max(720, first.frame.height * 0.9)
                 ),
-            ]
+                isPrimary: false
+            ),
+        ]
+    }
 
+    private func image(for displayID: String, isPrimary: Bool) -> NSImage? {
+        // Independent is the only arrangement where a display can show its own scene; the shared
+        // ones paint the active scene everywhere, sliced or repeated.
+        if arrangement == .independent, realDisplayIDs.contains(displayID) {
+            return desktop.depthImage(forDisplayUUID: displayID)
+        }
+        return desktop.activeDepthPhase()
+            .flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
+            .flatMap(NSImage.init(contentsOf:))
+    }
+
+    var body: some View {
         VStack(spacing: 10) {
             GeometryReader { geo in
                 let layout = DisplayTopologyLayout(
@@ -410,56 +444,7 @@ struct DisplaysTopologyStageView: View {
                     Color.clear
                     ZStack(alignment: .topLeading) {
                         ForEach(layout.items) { mon in
-                            let selected = mon.id == topology.selectedDisplayID
-                            let img = (mon.isPrimary || desktop.video.arrangement != .independent) ? primaryImg : (altImg ?? primaryImg)
-                            VStack(spacing: 4) {
-                                ZStack {
-                                    if desktop.video.arrangement == .spanned, let img {
-                                        GeometryReader { _ in
-                                            Image(nsImage: img)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(
-                                                    width: layout.fittedUnionSize.width,
-                                                    height: layout.fittedUnionSize.height
-                                                )
-                                                .offset(
-                                                    x: -mon.spannedNormalizedCrop.minX * layout.fittedUnionSize.width,
-                                                    y: -mon.spannedNormalizedCrop.minY * layout.fittedUnionSize.height
-                                                )
-                                        }
-                                        .clipped()
-                                    } else if let img {
-                                        Image(nsImage: img)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: mon.previewRect.width, height: mon.previewRect.height)
-                                            .clipped()
-                                            .scaleEffect(x: (desktop.video.arrangement == .mirrored && !mon.isPrimary) ? -1 : 1, y: 1)
-                                    } else {
-                                        AppColor.bentoElevated(isDark: true)
-                                    }
-                                }
-                                .frame(width: mon.previewRect.width, height: mon.previewRect.height)
-                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .strokeBorder(selected ? AppColor.skyAccent : Color.white.opacity(0.24), lineWidth: selected ? 2 : 1.5)
-                                )
-                                Text("\(mon.name) (\(Int(mon.logicalSize.width))×\(Int(mon.logicalSize.height)))")
-                                    .font(.caption2)
-                                    .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
-                                    .lineLimit(1)
-                            }
-                            .position(
-                                x: mon.previewRect.midX,
-                                y: mon.previewRect.midY + 6
-                            )
-                            .onTapGesture {
-                                if topology.screens.contains(where: { $0.id == mon.id }) {
-                                    topology.selectedDisplayID = mon.id
-                                }
-                            }
+                            monitor(layout.items, mon, layout: layout)
                         }
                     }
                     .frame(width: layout.fittedUnionSize.width, height: layout.fittedUnionSize.height + 24)
@@ -467,19 +452,199 @@ struct DisplaysTopologyStageView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
 
-            Picker("Display Arrangement", selection: Binding(
-                get: { desktop.video.arrangement },
-                set: { value in desktop.updateVideo { $0.arrangement = value } }
-            )) {
-                ForEach(DisplayArrangement.allCases, id: \.self) { arr in
-                    Text(arr.title).tag(arr)
+            HStack(spacing: 10) {
+                Picker("Display Arrangement", selection: Binding(
+                    get: { arrangement },
+                    set: { setArrangement($0) }
+                )) {
+                    ForEach(DisplayArrangement.allCases, id: \.self) { arr in
+                        Text(arr.title).tag(arr)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 320)
+
+                Text(isDepthActive ? "Depth scene" : "Live video")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 380)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 4)
+
+            sceneDragStrip
         }
         .background(AppColor.bentoStageWell)
+    }
+
+    @ViewBuilder
+    private func monitor(
+        _ items: [DisplayTopologyLayout.PositionedDisplay],
+        _ mon: DisplayTopologyLayout.PositionedDisplay,
+        layout: DisplayTopologyLayout
+    ) -> some View {
+        let selected = mon.id == topology.selectedDisplayID
+        let isReal = realDisplayIDs.contains(mon.id)
+        let img = image(for: mon.id, isPrimary: mon.isPrimary)
+        let isDropTarget = dropTarget == mon.id
+
+        VStack(spacing: 4) {
+            ZStack {
+                if arrangement == .spanned, let img {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(
+                            width: layout.fittedUnionSize.width,
+                            height: layout.fittedUnionSize.height
+                        )
+                        .offset(
+                            x: -mon.spannedNormalizedCrop.minX * layout.fittedUnionSize.width,
+                            y: -mon.spannedNormalizedCrop.minY * layout.fittedUnionSize.height
+                        )
+                } else if let img {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: mon.previewRect.width, height: mon.previewRect.height)
+                        .scaleEffect(x: (arrangement == .mirrored && !mon.isPrimary) ? -1 : 1, y: 1)
+                } else {
+                    AppColor.bentoElevated(isDark: true)
+                }
+
+                if isDropTarget {
+                    Color.black.opacity(0.35)
+                    VStack(spacing: 3) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                        Text("Drop a scene")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                }
+                if !isReal {
+                    Color.black.opacity(0.45)
+                    VStack(spacing: 3) {
+                        Image(systemName: "plus.rectangle.on.rectangle")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("Connect a display")
+                            .font(.caption2.weight(.semibold))
+                        Text("Preview only")
+                            .font(.system(size: 9))
+                            .opacity(0.75)
+                    }
+                    .foregroundStyle(.white.opacity(0.9))
+                }
+            }
+            .frame(width: mon.previewRect.width, height: mon.previewRect.height)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(
+                        isDropTarget ? AppColor.mintAccent
+                            : (selected ? AppColor.skyAccent : Color.white.opacity(0.24)),
+                        lineWidth: isDropTarget || selected ? 2 : 1.5
+                    )
+            )
+            Text("\(mon.name) (\(Int(mon.logicalSize.width))×\(Int(mon.logicalSize.height)))")
+                .font(.caption2)
+                .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
+                .lineLimit(1)
+
+            if isReal, isDepthActive {
+                Text(sceneName(for: mon.id))
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+        .position(x: mon.previewRect.midX, y: mon.previewRect.midY + 6)
+        .onTapGesture {
+            // Only a real display can be selected; the placeholder must not become the target of
+            // edits it cannot receive.
+            if isReal { topology.selectedDisplayID = mon.id }
+        }
+        .help(isReal
+              ? (isDepthActive ? "Drag a scene here to give this display its own." : "Turn on a Depth scene to assign scenes per display.")
+              : "This is a preview of a second display. Connect one to use it.")
+        .modifier(SceneDropModifier(
+            enabled: isReal && isDepthActive,
+            isTargeted: { dropTarget = $0 ? mon.id : (dropTarget == mon.id ? nil : dropTarget) },
+            onDrop: { packID in
+                dropTarget = nil
+                // A per-display scene only means anything in Independent; taking the drop switches
+                // to it rather than silently ignoring the gesture.
+                if desktop.depth.arrangement != .independent {
+                    desktop.updateDepth { $0.arrangement = .independent }
+                }
+                desktop.setDisplaySceneAssignment(displayUUID: mon.id, packID: packID)
+            }
+        ))
+    }
+
+    private func sceneName(for displayID: String) -> String {
+        let packID = desktop.depth.packID(forDisplayUUID: displayID)
+        return desktop.depthPacks.first { $0.id == packID }?.name ?? "Active scene"
+    }
+
+    /// The scenes, as draggable chips. Dragging one onto a monitor assigns it there.
+    private var sceneDragStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(desktop.depthPacks) { pack in
+                    let basePath: String? = pack.phases.first?.baseUrl
+                    let thumb: NSImage? = basePath
+                        .flatMap { desktop.resolveDepthAssetURL($0) }
+                        .flatMap(NSImage.init(contentsOf:))
+                    HStack(spacing: 6) {
+                        Group {
+                            if let thumb {
+                                Image(nsImage: thumb).resizable().scaledToFill()
+                            } else {
+                                AppColor.bentoElevated(isDark: true)
+                            }
+                        }
+                        .frame(width: 26, height: 18)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        Text(pack.name)
+                            .font(.caption2)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(AppColor.bentoPill(isDark: true))
+                    )
+                    .draggable(pack.id)
+                }
+                if desktop.depthPacks.isEmpty {
+                    Text("No scenes loaded yet.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .frame(height: 26)
+    }
+}
+
+/// `dropDestination` with a String payload, wrapped so the monitor tile stays readable.
+struct SceneDropModifier: ViewModifier {
+    let enabled: Bool
+    let isTargeted: (Bool) -> Void
+    let onDrop: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.dropDestination(for: String.self) { items, _ in
+            guard enabled, let packID = items.first else { return false }
+            onDrop(packID)
+            return true
+        } isTargeted: { targeted in
+            guard enabled else { return }
+            isTargeted(targeted)
+        }
     }
 }

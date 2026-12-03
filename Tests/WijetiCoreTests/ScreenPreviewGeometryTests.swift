@@ -79,7 +79,8 @@ final class ScreenPreviewGeometryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         let store = WholeMacScenePresetStore(url: tmp)
-        XCTAssertEqual(store.allPresets().count, 4)
+        // Four desktop scenes plus the three reference archetypes (Alpine, Portal, Ambient).
+        XCTAssertEqual(store.allPresets().count, 7)
 
         let custom = WholeMacScenePreset(
             id: "custom-test-scene",
@@ -93,7 +94,7 @@ final class ScreenPreviewGeometryTests: XCTestCase {
             installedWidgetIDs: ["GettingStarted.jsx"]
         )
         try store.saveCustom(custom)
-        XCTAssertEqual(store.allPresets().count, 5)
+        XCTAssertEqual(store.allPresets().count, 8)
         XCTAssertEqual(store.loadCustom().first, custom)
 
         let webJson = try custom.exportWebCompatibleJSON()

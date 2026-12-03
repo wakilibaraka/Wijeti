@@ -309,6 +309,28 @@ final class DesktopPictureModel: ObservableObject {
         host.depthWallpaper.resolveAssetURL(raw)
     }
 
+    /// The phase this display is showing, honouring its own scene assignment.
+    ///
+    /// `activeDepthPhase()` answers for the active scene, which is right everywhere except the
+    /// Independent arrangement — the one place a display can disagree with the rest.
+    func depthPhase(forDisplayUUID uuid: String) -> DepthScenePhase? {
+        let packID = depth.packID(forDisplayUUID: uuid)
+        let resolved = depthPacks.first { $0.id == packID } ?? depthPacks.first
+        return resolved?.resolvedPhase(
+            at: Date(),
+            overridePhase: depth.phaseOverride,
+            overrideMinutes: depth.scrubberMinutes,
+            latitude: depth.latitude,
+            longitude: depth.longitude
+        )
+    }
+
+    func depthImage(forDisplayUUID uuid: String) -> NSImage? {
+        depthPhase(forDisplayUUID: uuid)
+            .flatMap { resolveDepthAssetURL($0.baseUrl) }
+            .flatMap(NSImage.init(contentsOf:))
+    }
+
     var connectedDisplays: [(uuid: String, name: String)] {
         NSScreen.screens.enumerated().compactMap { idx, screen in
             guard let uuid = WallpaperEngine.displayUUID(for: screen) else { return nil }

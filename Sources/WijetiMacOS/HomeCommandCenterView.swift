@@ -17,14 +17,17 @@ struct HomeCommandCenterView: View {
     @ObservedObject var lockStudio: LockScreenStudioModel
     @ObservedObject var probe: PermissionProbe
     let bridge: BridgeHost
+    /// The shared display monitor: the same object the Displays stage and the Lock Studio read, so
+    /// a monitor selected anywhere is the one every preview describes.
+    @ObservedObject var topology: ScreenTopologyMonitor
     let onNavigate: (WidgetLibraryModel.StudioSection) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @StateObject private var topology = ScreenTopologyMonitor()
     @State private var heroSurface: HeroSurface = .desktop
     @State private var readinessDismissed = false
     @State private var peerStatus: BridgePeerStatus = .notInstalled
     @State private var delegatedSurfaces: [BridgeSurface] = []
+    @State private var showingLockReveal = false
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -182,8 +185,19 @@ struct HomeCommandCenterView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Button(desktop.depth.isEnabled ? "Apply to Desktop" : "Enable Depth") {
-                    desktop.setDepthEnabled(true)
+                Button(desktop.depth.isEnabled ? "Apply Scene" : "Enable Depth") {
+                    if desktop.depth.isEnabled {
+                        // Already on: `setDepthEnabled(true)` returned at its guard, so the button
+                        // was silent. Re-applying the active scene is the action the label
+                        // promises — it also re-writes the lock facet and the wallpaper match.
+                        if let active = model.scenePresets.first(where: { $0.id == model.activeScenePresetID }) {
+                            model.applyScenePreset(active.id)
+                        } else {
+                            desktop.updateDepth { _ in }
+                        }
+                    } else {
+                        desktop.setDepthEnabled(true)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(AppColor.skyAccent)
@@ -202,6 +216,22 @@ struct HomeCommandCenterView: View {
         }
         .padding(13)
         .bentoCardSurface()
+        .sheet(isPresented: $showingLockReveal) {
+            let phase = desktop.activeDepthPhase()
+            LockToDesktopPreviewSheet(
+                sceneImage: phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
+                    .flatMap(NSImage.init(contentsOf:)),
+                clockStyle: desktop.depth.clockStyle,
+                clockTint: phase?.clockTint,
+                snapshot: lockStudio.snapshot,
+                widgets: lockStudio.settings.widgets,
+                layout: lockStudio.settings.layout,
+                cardStyle: lockStudio.settings.cardStyle,
+                cardStyles: lockStudio.settings.cardStyles,
+                displaySize: topology.activeLogicalSize,
+                onClose: { showingLockReveal = false }
+            )
+        }
     }
 
     @ViewBuilder
@@ -234,6 +264,13 @@ struct HomeCommandCenterView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .disabled(lockStudio.livePreviewActive)
+
+                    Button("Lock → Desktop") {
+                        showingLockReveal = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Play the unlock reveal: the same picture, with Wijeti's layers settling into place.")
 
                     Button("Open Lock Studio") {
                         onNavigate(.lockScreen)

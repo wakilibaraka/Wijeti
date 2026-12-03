@@ -42,6 +42,26 @@ struct CardOrderList: View {
                   ? "This Mac has no battery." : widget.detail)
 
             Spacer(minLength: 0)
+            // One card can carry its own style — the Alpine reference puts a borderless rail above
+            // a frosted player, for instance. Unset means "match the stack".
+            Menu {
+                Button("Match the stack") { model.setStyle(nil, for: widget) }
+                Divider()
+                ForEach(LockScreenCardStyle.allCases) { style in
+                    Toggle(style.title, isOn: Binding(
+                        get: { model.style(for: widget) == style },
+                        set: { on in if on { model.setStyle(style, for: widget) } }
+                    ))
+                }
+            } label: {
+                Image(systemName: model.style(for: widget).symbol)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 16)
+            .help("Card style: \(model.style(for: widget).title)")
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.tertiary)

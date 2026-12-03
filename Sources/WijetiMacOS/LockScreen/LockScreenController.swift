@@ -10,22 +10,63 @@ public struct LockScreenSettings: Codable, Equatable, Sendable {
     public var widgets: [LockScreenWidget]
     /// Where the stack sits, and how big it is.
     public var layout: LockScreenLayout
+    /// The stack's card style. Per-card overrides live in `cardStyles`.
+    public var cardStyle: LockScreenCardStyle
+    /// Per-card style override, keyed by `LockScreenWidget.rawValue`.
+    public var cardStyles: [String: LockScreenCardStyle]
+    /// Paint the active scene's base frame as the Mac's desktop picture so the native lock screen
+    /// and Wijeti's desktop surface show one image, and the unlock has no seam.
+    public var matchesSystemWallpaper: Bool
 
     public init(
         enabled: Bool = false,
         detail: LockScreenDetail = .busyOnly,
         widgets: [LockScreenWidget] = LockScreenWidget.allCases,
-        layout: LockScreenLayout = LockScreenLayout()
+        layout: LockScreenLayout = LockScreenLayout(),
+        cardStyle: LockScreenCardStyle = .frosted,
+        cardStyles: [String: LockScreenCardStyle] = [:],
+        matchesSystemWallpaper: Bool = false
     ) {
         self.enabled = enabled
         self.detail = detail
         self.widgets = widgets
         self.layout = layout
+        self.cardStyle = cardStyle
+        self.cardStyles = cardStyles
+        self.matchesSystemWallpaper = matchesSystemWallpaper
     }
 
     public func shows(_ widget: LockScreenWidget) -> Bool { widgets.contains(widget) }
 
-    private enum CodingKeys: String, CodingKey { case enabled, detail, widgets, layout }
+    /// The style this card is drawn in: its own override, else the stack's.
+    public func style(for widget: LockScreenWidget) -> LockScreenCardStyle {
+        cardStyles[widget.rawValue] ?? cardStyle
+    }
+
+    /// Adopts a scene preset's lock facet, so one tap themes the lock screen as well as the desktop.
+    public mutating func apply(_ facet: LockScreenThemeFacet) {
+        widgets = facet.widgets
+        layout = facet.layout.clamped()
+        cardStyle = facet.cardStyle
+        cardStyles = facet.cardStyles
+        matchesSystemWallpaper = facet.matchesSystemWallpaper
+    }
+
+    /// The facet this settings file describes, for saving it back onto a preset.
+    public var themeFacet: LockScreenThemeFacet {
+        LockScreenThemeFacet(
+            widgets: widgets,
+            layout: layout,
+            cardStyle: cardStyle,
+            cardStyles: cardStyles,
+            matchesSystemWallpaper: matchesSystemWallpaper
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, detail, widgets, layout
+        case cardStyle, cardStyles, matchesSystemWallpaper
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -47,6 +88,24 @@ public struct LockScreenSettings: Codable, Equatable, Sendable {
         // Clamped on the way in: a hand-edited file must not park the cards off-screen.
         layout = (try container.decodeIfPresent(LockScreenLayout.self, forKey: .layout) ?? LockScreenLayout())
             .clamped()
+        // Unknown style names fall back to the stack default rather than dropping the whole
+        // settings file: a card drawn in the wrong style is a small problem, losing the layout is
+        // a big one.
+        cardStyle = LockScreenCardStyle(
+            rawValue: (try container.decodeIfPresent(String.self, forKey: .cardStyle)) ?? ""
+        ) ?? .frosted
+        var styles: [String: LockScreenCardStyle] = [:]
+        if let raw = try container.decodeIfPresent([String: String].self, forKey: .cardStyles) {
+            for (key, value) in raw {
+                guard LockScreenWidget(rawValue: key) != nil,
+                      let style = LockScreenCardStyle(rawValue: value) else { continue }
+                styles[key] = style
+            }
+        }
+        cardStyles = styles
+        matchesSystemWallpaper = try container.decodeIfPresent(
+            Bool.self, forKey: .matchesSystemWallpaper
+        ) ?? false
     }
 }
 
@@ -117,6 +176,10 @@ public final class LockScreenController {
 
     public var isEnabled: Bool { settings.enabled }
 
+    /// Called after a settings write, so the desktop picture can follow the match switch without
+    /// the lock screen knowing anything about wallpaper.
+    public var onSettingsChange: (() -> Void)?
+
     /// Dev-only entry point for `--lock-screen-preview`: draws the surface without a locked
     /// session. Rendering, pinning and the log line are the real path; only the session test is
     /// skipped, so a live check can prove the compositing without stranding the machine locked.
@@ -170,6 +233,7 @@ public final class LockScreenController {
         settings = next
         try? settingsStore.save(next)
         syncToSession()
+        onSettingsChange?()
     }
 
     // MARK: - Session
@@ -221,7 +285,7 @@ public final class LockScreenController {
         let screens = NSScreen.screens
         // "Panel is up but nothing is drawn" and "panel is behind the lock UI" look identical from
         // the outside, so the content that went into the surface is on the record too.
-        NSLog("lockscreen: content rows=%d glances=%d music=%@ weather=%@ widgets=%@ anchor=%.2f,%.2f scale=%.2f",
+        NSLog("lockscreen: content rows=%d glances=%d music=%@ weather=%@ widgets=%@ anchor=%.2f,%.2f scale=%.2f style=%@",
               snapshot.rows.count,
               snapshot.glances.count,
               snapshot.nowPlaying?.title == nil ? "no" : "yes",
@@ -229,7 +293,8 @@ public final class LockScreenController {
               settings.widgets.map(\.rawValue).joined(separator: ","),
               settings.layout.anchorX,
               settings.layout.anchorY,
-              settings.layout.scale)
+              settings.layout.scale,
+              settings.cardStyle.rawValue)
         if panels.count != screens.count { closePanels() }
         if panels.isEmpty { panels = screens.map(makePanel(for:)) }
 
@@ -241,7 +306,9 @@ public final class LockScreenController {
                 rootView: LockScreenSurfaceView(
                     snapshot: snapshot,
                     widgets: settings.widgets,
-                    layout: settings.layout
+                    layout: settings.layout,
+                    cardStyle: settings.cardStyle,
+                    cardStyles: settings.cardStyles
                 )
             )
             if panel.frame != screen.frame { panel.setFrame(screen.frame, display: true) }

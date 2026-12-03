@@ -102,12 +102,16 @@ final class LockScreenStudioModel: ObservableObject {
         host.lockScreen.update { current in
             current.widgets = draft.widgets
             current.layout = draft.layout
+            current.cardStyle = draft.cardStyle
+            current.cardStyles = draft.cardStyles
+            current.matchesSystemWallpaper = draft.matchesSystemWallpaper
         }
         settings = host.lockScreen.settings
-        NSLog("studio: committed %d card(s), anchor=%.3f,%.3f scale=%.2f spacing=%.0f vertical=%@",
+        NSLog("studio: committed %d card(s), anchor=%.3f,%.3f scale=%.2f spacing=%.0f vertical=%@ style=%@",
               settings.widgets.count, settings.layout.anchorX, settings.layout.anchorY,
               settings.layout.scale, settings.layout.spacing,
-              settings.layout.stacksVertically ? "yes" : "no")
+              settings.layout.stacksVertically ? "yes" : "no",
+              settings.cardStyle.rawValue)
         reloadSnapshot()
     }
 
@@ -131,6 +135,57 @@ final class LockScreenStudioModel: ObservableObject {
     }
 
     var showsBattery: Bool { snapshot.battery != nil }
+
+    // MARK: - Scene
+
+    /// The display the preview describes. Shared with the Displays tab, so picking a monitor there
+    /// previews the studio on the same one.
+    var selectedDisplayID: String { host.topology.selectedDisplayID }
+    var selectedDisplayName: String { host.topology.activeDisplayName }
+
+    /// The scene's own base frame for the previewed display.
+    ///
+    /// This is the picture the native lock screen will show, because the scene sync paints it as the
+    /// desktop picture — so the studio previews the real lock screen rather than a stand-in.
+    var sceneImage: NSImage? {
+        guard let url = host.depthWallpaper.sceneBaseURL(forDisplayUUID: selectedDisplayID) else {
+            return nil
+        }
+        return NSImage(contentsOf: url)
+    }
+
+    /// The desktop's clock style: the clock a user unlocks into is the clock the preview draws.
+    var clockStyle: DepthClockStyle { host.depthWallpaper.settings.clockStyle }
+
+    var clockTint: String? {
+        host.depthWallpaper.activePhase(forDisplayUUID: selectedDisplayID)?.clockTint
+    }
+
+    // MARK: - Card styles
+
+    func setCardStyle(_ style: LockScreenCardStyle) {
+        settings.cardStyle = style
+        commit()
+    }
+
+    /// One card's own style, or `nil` to go back to the stack's.
+    func setStyle(_ style: LockScreenCardStyle?, for widget: LockScreenWidget) {
+        if let style {
+            settings.cardStyles[widget.rawValue] = style
+        } else {
+            settings.cardStyles.removeValue(forKey: widget.rawValue)
+        }
+        commit()
+    }
+
+    func style(for widget: LockScreenWidget) -> LockScreenCardStyle {
+        settings.style(for: widget)
+    }
+
+    func setMatchesSystemWallpaper(_ on: Bool) {
+        settings.matchesSystemWallpaper = on
+        commit()
+    }
 }
 
 // MARK: - Window
@@ -146,24 +201,13 @@ public final class LockScreenStudioWindowController: NSObject, NSWindowDelegate 
 
     public var isVisible: Bool { window?.isVisible == true }
 
-    /// The display the preview describes, in points.
-    ///
-    /// Not just its shape: the cards are drawn at real size, so the preview scales a real-size
-    /// lock screen down rather than laying real-size cards onto a shrunken canvas — which is what
-    /// made a five-card stack look like it covered the clock.
-    private var displaySize: CGSize {
-        let screen = NSScreen.main ?? NSScreen.screens.first
-        guard let frame = screen?.frame, frame.width > 1, frame.height > 1 else {
-            return CGSize(width: 1710, height: 1112)
-        }
-        return frame.size
-    }
-
     @MainActor
     public func show() {
         if window == nil {
             let model = LockScreenStudioModel(host: host)
-            let root = LockScreenStudioView(model: model, display: displaySize)
+            // The display comes from the shared topology monitor, so the studio previews the same
+            // monitor the Displays tab highlights.
+            let root = LockScreenStudioView(model: model, topology: host.topology)
             let hosting = NSHostingController(rootView: root)
             // Without this the hosting controller reports its SwiftUI fitting height (1,255 pt)
             // and the window opens taller than the screen.
@@ -188,7 +232,7 @@ public final class LockScreenStudioWindowController: NSObject, NSWindowDelegate 
             // Reopening must show current settings, not the draft from the last session.
             hosting.rootView = LockScreenStudioView(
                 model: LockScreenStudioModel(host: host),
-                display: displaySize
+                topology: host.topology
             )
         }
         // Without the flag the window opens behind whatever the user was reading — macOS treats a
@@ -213,9 +257,16 @@ public final class LockScreenStudioWindowController: NSObject, NSWindowDelegate 
 
 struct LockScreenStudioView: View {
     @ObservedObject var model: LockScreenStudioModel
-    let display: CGSize
+    /// Live display geometry, shared with the Displays tab.
+    @ObservedObject var topology: ScreenTopologyMonitor
 
-    private var aspect: CGFloat { display.width / display.height }
+    /// The display the preview describes, in points: the cards are drawn at real size and the whole
+    /// screen is scaled down, so a five-card stack is previewed at the size it will really be.
+    private var display: CGSize {
+        let size = topology.activeLogicalSize
+        guard size.width > 1, size.height > 1 else { return CGSize(width: 1710, height: 1112) }
+        return size
+    }
 
     /// Sliders keep their own copy. A SwiftUI slider on macOS can call its binding's setter while
     /// it is being laid out, so binding straight to the saved draft let a window opening write a
@@ -225,6 +276,7 @@ struct LockScreenStudioView: View {
     /// 1 fits the whole display. The cards are drawn at real size, so at Fit they are the size
     /// they will really be — readable for layout, not for reading text; 2× is for that.
     @State private var zoom: Double = 1
+    @State private var showingReveal = false
 
     private let sidebar: CGFloat = 200
 
@@ -244,6 +296,20 @@ struct LockScreenStudioView: View {
         .onAppear {
             scale = model.settings.layout.scale
             spacing = model.settings.layout.spacing
+        }
+        .sheet(isPresented: $showingReveal) {
+            LockToDesktopPreviewSheet(
+                sceneImage: model.sceneImage,
+                clockStyle: model.clockStyle,
+                clockTint: model.clockTint,
+                snapshot: model.snapshot,
+                widgets: model.settings.widgets,
+                layout: model.settings.layout,
+                cardStyle: model.settings.cardStyle,
+                cardStyles: model.settings.cardStyles,
+                displaySize: display,
+                onClose: { showingReveal = false }
+            )
         }
     }
 
@@ -265,6 +331,8 @@ struct LockScreenStudioView: View {
             Text("\(model.settings.widgets.count) of \(LockScreenWidget.allCases.count) cards")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
+            Button("Lock → Desktop") { showingReveal = true }
+                .help("Play the unlock reveal: the cards leave with the lock shield and the desktop settles underneath.")
             Button(model.livePreviewActive ? "On screen…" : "Preview on my screen") {
                 model.previewOnScreen()
             }
@@ -336,7 +404,14 @@ struct LockScreenStudioView: View {
 
     private var preview: some View {
         VStack(spacing: 8) {
-            LockScreenPreviewCanvas(model: model, display: display, zoom: zoom)
+            LockScreenPreviewCanvas(
+                model: model,
+                display: display,
+                zoom: zoom,
+                sceneImage: model.sceneImage,
+                clockStyle: model.clockStyle,
+                clockTint: model.clockTint
+            )
             HStack(spacing: 12) {
                 Picker("Zoom", selection: $zoom) {
                     Text("Fit").tag(1.0)
@@ -347,8 +422,9 @@ struct LockScreenStudioView: View {
                 .labelsHidden()
                 .controlSize(.small)
                 .frame(width: 150)
-                Text("Shown to scale · \(Int(display.width))×\(Int(display.height)) pt")
+                Text("Shown to scale · \(model.selectedDisplayName) · \(Int(display.width))×\(Int(display.height)) pt")
                     .font(.system(size: 10))
+                    .lineLimit(1)
                 Spacer()
                 Text(String(format: "x %.2f   y %.2f   scale %.2f",
                             model.settings.layout.anchorX,
@@ -371,6 +447,56 @@ struct LockScreenStudioView: View {
     private var inspector: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    sectionTitle("Card style")
+                    ForEach(LockScreenCardStyle.allCases) { style in
+                        Button {
+                            model.setCardStyle(style)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: style.symbol)
+                                    .font(.system(size: 10))
+                                    .frame(width: 14)
+                                Text(style.title)
+                                    .font(.system(size: 11))
+                                Spacer(minLength: 0)
+                                if model.settings.cardStyle == style {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(model.settings.cardStyle == style
+                                          ? Color.accentColor.opacity(0.12)
+                                          : Color.primary.opacity(0.05))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(style.detail)
+                    }
+                    Text("Override one card on its row in the list.")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    sectionTitle("Lock wallpaper")
+                    Toggle("Match the desktop picture", isOn: Binding(
+                        get: { model.settings.matchesSystemWallpaper },
+                        set: { model.setMatchesSystemWallpaper($0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11))
+                    Text("Paints this scene's frame as the Mac's desktop picture, so the native lock screen shows it behind these cards and unlocking has no seam. Your own pictures come back when you turn this off.")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 VStack(alignment: .leading, spacing: 6) {
                     sectionTitle("Presets")
                     ForEach(LockScreenPreset.all) { preset in
@@ -473,6 +599,13 @@ private struct LockScreenPreviewCanvas: View {
     @ObservedObject var model: LockScreenStudioModel
     let display: CGSize
     let zoom: Double
+    /// The scene's own frame, and the clock the desktop draws: the preview is the lock screen the
+    /// user will actually get, not a stand-in with its own gradient and mock clock.
+    let sceneImage: NSImage?
+    let clockStyle: DepthClockStyle
+    let clockTint: String?
+    /// The card picked on the canvas, whose style the floating pill edits.
+    @State private var selectedWidget: LockScreenWidget?
     @State private var dragStart: LockScreenLayout?
 
     var body: some View {
@@ -494,6 +627,55 @@ private struct LockScreenPreviewCanvas: View {
             }
             .scrollIndicators(zoom > 1 ? .automatic : .never)
         }
+        .overlay(alignment: .bottom) { stylePill }
+    }
+
+    /// The floating pill for the card that was clicked: its name, its style, and one tap back to
+    /// the stack's style. Editing happens on the card rather than in a settings list.
+    @ViewBuilder
+    private var stylePill: some View {
+        if let widget = selectedWidget {
+            let current = model.style(for: widget)
+            HStack(spacing: 8) {
+                Label(widget.title, systemImage: widget.symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                Divider().frame(height: 14)
+                ForEach(LockScreenCardStyle.allCases) { style in
+                    Button {
+                        model.setStyle(style, for: widget)
+                    } label: {
+                        Text(style.title)
+                            .font(.system(size: 10, weight: current == style ? .bold : .regular))
+                            .foregroundStyle(current == style ? Color.accentColor : Color.primary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(current == style ? Color.accentColor.opacity(0.14) : .clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help(style.detail)
+                }
+                Button("Match stack") { model.setStyle(nil, for: widget) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Divider().frame(height: 14)
+                Button { selectedWidget = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+            .padding(.bottom, 10)
+        }
     }
 
     private func screen(scale: CGFloat) -> some View {
@@ -505,6 +687,8 @@ private struct LockScreenPreviewCanvas: View {
                 snapshot: model.snapshot,
                 widgets: model.settings.widgets,
                 layout: model.settings.layout,
+                cardStyle: model.settings.cardStyle,
+                cardStyles: model.settings.cardStyles,
                 onDragChanged: { translation in
                     let base = dragStart ?? model.settings.layout
                     if dragStart == nil { dragStart = base }
@@ -517,8 +701,10 @@ private struct LockScreenPreviewCanvas: View {
                 onDragEnded: {
                     dragStart = nil
                     model.commit()
-                }
+                },
+                onSelectWidget: { widget in selectedWidget = widget }
             )
+            .animation(.easeOut(duration: 0.12), value: selectedWidget)
             .animation(.easeOut(duration: 0.12), value: model.settings.layout)
         }
         .frame(width: display.width, height: display.height)
@@ -533,28 +719,37 @@ private struct LockScreenPreviewCanvas: View {
         .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
     }
 
+    @ViewBuilder
     private var wallpaper: some View {
-        LinearGradient(
-            colors: [Color(red: 0.09, green: 0.11, blue: 0.20),
-                     Color(red: 0.16, green: 0.22, blue: 0.34),
-                     Color(red: 0.10, green: 0.14, blue: 0.20)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+        if let sceneImage {
+            Image(nsImage: sceneImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: display.width, height: display.height)
+                .clipped()
+                // The lock shield dims the picture; showing it undimmed would flatter the cards.
+                .brightness(-0.14)
+        } else {
+            LinearGradient(
+                colors: [Color(red: 0.09, green: 0.11, blue: 0.20),
+                         Color(red: 0.16, green: 0.22, blue: 0.34),
+                         Color(red: 0.10, green: 0.14, blue: 0.20)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
     }
 
     /// The parts of the real lock UI the cards must leave alone, at the same relative places.
     private func chrome(in size: CGSize) -> some View {
         ZStack {
-            VStack(spacing: 2) {
-                Text(model.snapshot.date)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                Text(timeString())
-                    .font(.system(size: min(72, size.height * 0.17), weight: .thin, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-            .position(x: size.width / 2, y: size.height * 0.15)
+            // The desktop's own clock view at real size and style. Reusing it rather than drawing
+            // a mock means the preview cannot promise a clock the desktop will not paint.
+            DepthClockCanvasView(style: clockStyle, clockTint: clockTint, scrubberMinutes: nil)
+            Text(model.snapshot.date)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+                .position(x: size.width / 2, y: size.height * 0.09)
 
             VStack(spacing: 3) {
                 Circle()
@@ -569,12 +764,5 @@ private struct LockScreenPreviewCanvas: View {
             .position(x: size.width / 2, y: size.height * 0.86)
         }
         .allowsHitTesting(false)
-    }
-
-    private func timeString() -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter.string(from: Date())
     }
 }

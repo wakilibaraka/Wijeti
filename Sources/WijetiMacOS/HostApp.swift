@@ -48,10 +48,23 @@ public final class HostApp {
     let videoCache: VideoCacheManager
     /// The optional 7-zone HUD drawn above the wallpaper and below the desktop icons.
     let overlay: OverlayController
+    /// Paints the active scene's base frame as the desktop picture, so the native lock screen and
+    /// Wijeti's desktop surface show one image.
+    let sceneWallpaper: SceneWallpaperSync
+    /// The displays the app is looking at, shared by the studio and the Displays tab so a chosen
+    /// monitor means the same thing everywhere.
+    let topology: ScreenTopologyMonitor
+    /// Settles the desktop layers when the screen unlocks, so the first second after unlock
+    /// belongs to the scene instead of a jump cut.
+    let lockToDesktop: LockToDesktopTransitionController
 
     public private(set) var state = WidgetStateResponse(widgets: [:], settings: [:], screens: [])
     public private(set) var loginShell: Bool
     public private(set) var port: Int?
+
+    /// Replays the first-run tour. The app delegate owns the onboarding window; the library's
+    /// embedded Settings pane needs a way to reach it, and before this it got an empty closure.
+    public var onShowOnboarding: (() -> Void)?
 
     public var onStateChange: ((WidgetStateResponse) -> Void)?
     public var onServerStarted: ((Int) -> Void)?
@@ -120,6 +133,13 @@ public final class HostApp {
         overlay = OverlayController(
             store: OverlayLayoutStore(url: settingsDirectory.appendingPathComponent("Overlay.json"))
         )
+        sceneWallpaper = SceneWallpaperSync(
+            depth: depthWallpaper,
+            wallpaper: wallpaper,
+            settingsDirectory: settingsDirectory
+        )
+        topology = ScreenTopologyMonitor()
+        lockToDesktop = LockToDesktopTransitionController(depth: depthWallpaper)
         coordinator.externalSnapFramesProvider = { [weak depthWallpaper] uuid in
             MainActor.assumeIsolated { depthWallpaper?.snapFrames(forDisplayUUID: uuid) ?? [] }
         }
@@ -187,6 +207,14 @@ public final class HostApp {
         MainActor.assumeIsolated {
             coordinator.setCalmDesktop(MenuBarPreferences.load().calmDesktop)
         }
+        sceneWallpaper.shouldMatch = { [weak self] in
+            self?.lockScreen.settings.matchesSystemWallpaper ?? false
+        }
+        lockScreen.onSettingsChange = { [weak self] in
+            self?.sceneWallpaper.sync(reason: "lock settings")
+        }
+        sceneWallpaper.start()
+        lockToDesktop.start()
         _ = supervisor.start()
     }
 
@@ -294,6 +322,11 @@ public final class HostApp {
     /// the same writes, and so the active preset id is persisted once for both surfaces.
     @MainActor
     public func applyScenePreset(_ preset: WholeMacScenePreset) {
+        // The lock facet first: it writes `matchesSystemWallpaper`, which the scene sync reads
+        // when the depth change below notifies it.
+        if let facet = preset.lock {
+            lockScreen.update { $0.apply(facet) }
+        }
         depthWallpaper.update({ settings in
             settings.activePackID = preset.packId
             settings.phaseOverride = DepthPhaseKind(rawValue: preset.phaseMode)
@@ -314,6 +347,8 @@ public final class HostApp {
     }
 
     public func stop() {
+        MainActor.assumeIsolated { lockToDesktop.stop() }
+        MainActor.assumeIsolated { sceneWallpaper.stop() }
         overlay.stop()
         MainActor.assumeIsolated { depthWallpaper.stop() }
         MainActor.assumeIsolated { dynamicWallpaper.stop() }

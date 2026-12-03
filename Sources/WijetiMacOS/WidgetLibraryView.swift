@@ -492,6 +492,7 @@ struct WidgetLibraryView: View {
                 lockStudio: model.lockScreenStudio,
                 probe: model.permissionProbe,
                 bridge: model.bridgeHost,
+                topology: model.topology,
                 onNavigate: { applySection($0) }
             )
             .frame(width: width, height: height)
@@ -499,7 +500,7 @@ struct WidgetLibraryView: View {
             DesktopPicturePane(model: model.desktopPicture)
                 .frame(width: width, height: height)
         case .lockScreen:
-            LockScreenStudioView(model: model.lockScreenStudio, display: currentDisplaySize)
+            LockScreenStudioView(model: model.lockScreenStudio, topology: model.topology)
                 .frame(width: width, height: height)
         case .dynamicCreator:
             DynamicStudioView(model: model.dynamicStudio)
@@ -517,7 +518,7 @@ struct WidgetLibraryView: View {
                 probe: model.permissionProbe,
                 sources: model.dataSourceSettings,
                 onOpenLibrary: { applySection(.allWidgets) },
-                onShowOnboarding: {},
+                onShowOnboarding: { model.showOnboarding() },
                 showLibraryToolbarButton: false,
                 showsSidebar: false
             )

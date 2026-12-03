@@ -142,6 +142,13 @@ private final class WidgetLayoutEditorView: NSView {
     private var redoStack: [UndoEntry] = []
     private var toolbarButtons: [(rect: CGRect, action: ToolbarAction)] = []
     private let engine = WidgetSnapEngine()
+    /// The card under the pointer, so the editor can say "click to edit" before a click.
+    private var hoveredItemID: String?
+    /// The toolbar button under the pointer, whose name is drawn under the pill.
+    private var hoveredButton: Int?
+    /// Where the card started this drag: the blueprint draws it as a ghost so the move is legible.
+    private var dragStartFrame: CGRect?
+    private var tracking: NSTrackingArea?
 
     private enum ToolbarAction {
         case lock, scaleDown, scaleReset, scaleUp, forward, backward, resetSize, hide
@@ -162,6 +169,21 @@ private final class WidgetLayoutEditorView: NSView {
             NSColor.white.withAlphaComponent(0.16).setStroke()
             path.lineWidth = 1
             path.stroke()
+        }
+
+        // Hover: a card that can be picked up says so, quietly and only while pointed at.
+        if let hovered = items.first(where: { $0.id == hoveredItemID }), hovered.id != selectedID {
+            let path = NSBezierPath(
+                roundedRect: hovered.frame.insetBy(dx: -3, dy: -3), xRadius: 13, yRadius: 13
+            )
+            NSColor.white.withAlphaComponent(0.5).setStroke()
+            path.lineWidth = 1.5
+            path.stroke()
+            drawLabel(
+                hovered.title,
+                at: CGPoint(x: hovered.frame.minX, y: max(2, hovered.frame.minY - 22)),
+                background: NSColor.black.withAlphaComponent(0.6)
+            )
         }
 
         for guide in guides {
@@ -188,6 +210,68 @@ private final class WidgetLayoutEditorView: NSView {
         drawHandles(for: item.frame)
         drawToolbar(for: item)
         drawMetrics(for: item)
+        if drag != nil { drawBlueprint(for: item) }
+    }
+
+    /// While a card is being moved or resized: where it started, the axes it is aligned to, and how
+    /// far it is from each edge. The point is that a drag explains itself instead of leaving the
+    /// user to eyeball four numbers in a pill.
+    private func drawBlueprint(for item: WidgetLayoutEditorController.Item) {
+        let ghost = dragStartFrame ?? item.frame
+
+        // The original position, dashed: what changed is the distance between the two rectangles.
+        let ghostPath = NSBezierPath(roundedRect: ghost, xRadius: 12, yRadius: 12)
+        ghostPath.setLineDash([5, 4], count: 2, phase: 0)
+        NSColor.white.withAlphaComponent(0.35).setStroke()
+        ghostPath.lineWidth = 1
+        ghostPath.stroke()
+
+        // Full-span axes through the card's centre.
+        let axes = NSBezierPath()
+        axes.move(to: CGPoint(x: item.frame.midX, y: 0))
+        axes.line(to: CGPoint(x: item.frame.midX, y: bounds.maxY))
+        axes.move(to: CGPoint(x: 0, y: item.frame.midY))
+        axes.line(to: CGPoint(x: bounds.maxX, y: item.frame.midY))
+        NSColor.systemCyan.withAlphaComponent(0.28).setStroke()
+        axes.lineWidth = 1
+        axes.stroke()
+
+        let distances = [
+            "\(Int(item.frame.minX.rounded()))",
+            "\(Int((bounds.maxX - item.frame.maxX).rounded()))",
+            "\(Int(item.frame.minY.rounded()))",
+            "\(Int((bounds.maxY - item.frame.maxY).rounded()))",
+        ]
+        let points = [
+            CGPoint(x: item.frame.minX + 4, y: item.frame.midY - 9),
+            CGPoint(x: item.frame.maxX - 34, y: item.frame.midY - 9),
+            CGPoint(x: item.frame.midX - 12, y: item.frame.minY + 4),
+            CGPoint(x: item.frame.midX - 12, y: item.frame.maxY - 24),
+        ]
+        for (text, point) in zip(distances, points) {
+            drawLabel(text, at: point, background: NSColor.systemCyan.withAlphaComponent(0.85))
+        }
+    }
+
+    /// A small rounded label. Used for hover titles, the toolbar's name and the blueprint's
+    /// distances, so every piece of copy in the overlay is drawn the same way.
+    private func drawLabel(_ text: String, at point: CGPoint, background: NSColor) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attributes)
+        let rect = CGRect(
+            x: min(max(point.x, 2), bounds.maxX - size.width - 18),
+            y: point.y,
+            width: size.width + 12,
+            height: 18
+        )
+        let path = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
+        background.setFill()
+        path.fill()
+        (text as NSString).draw(at: CGPoint(x: rect.minX + 6, y: rect.minY + 3.5),
+                                withAttributes: attributes)
     }
 
     private func drawHandles(for frame: CGRect) {
@@ -213,6 +297,11 @@ private final class WidgetLayoutEditorView: NSView {
         background.lineWidth = 1
         background.stroke()
 
+        // The selected card's name above the pill: eight unlabelled glyphs are a puzzle, and the
+        // card they act on is the one thing the pill cannot otherwise say.
+        drawLabel(item.title, at: CGPoint(x: bounds.minX, y: bounds.minY - 20),
+                  background: NSColor.black.withAlphaComponent(0.7))
+
         for button in toolbarButtons {
             let symbol = toolbarSymbol(button.action)
             if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
@@ -228,6 +317,29 @@ private final class WidgetLayoutEditorView: NSView {
                 NSBezierPath(ovalIn: CGRect(x: button.rect.minX + 2, y: button.rect.minY + 2,
                                             width: 4, height: 4)).fill()
             }
+        }
+
+        // Hovering a glyph names it, so the pill teaches itself instead of needing a legend.
+        if let hoveredButton, toolbarButtons.indices.contains(hoveredButton) {
+            let button = toolbarButtons[hoveredButton]
+            drawLabel(
+                toolbarTitle(button.action),
+                at: CGPoint(x: button.rect.midX - 24, y: bounds.maxY + 6),
+                background: NSColor.black.withAlphaComponent(0.78)
+            )
+        }
+    }
+
+    private func toolbarTitle(_ action: ToolbarAction) -> String {
+        switch action {
+        case .lock: return "Lock"
+        case .scaleDown: return "Smaller"
+        case .scaleReset: return "Actual size"
+        case .scaleUp: return "Larger"
+        case .forward: return "Bring forward"
+        case .backward: return "Send back"
+        case .resetSize: return "Reset size"
+        case .hide: return "Hide"
         }
     }
 
@@ -273,6 +385,55 @@ private final class WidgetLayoutEditorView: NSView {
         case .resetSize: return "arrow.counterclockwise"
         case .hide: return "eye.slash"
         }
+    }
+
+    // MARK: - Hover
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    /// Names what is under the pointer and changes the cursor: a card is open-hand (pickable), a
+    /// handle is a crosshair (resizable), a glyph is a pointing hand (clickable).
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let itemID = item(at: point)?.id
+        let button = toolbarButtons.firstIndex { $0.rect.contains(point) }
+        let onHandle = selectedItem.map { item in
+            Handle.allCases.contains { handleRect($0, in: item.frame).contains(point) }
+        } ?? false
+
+        if itemID != hoveredItemID || button != hoveredButton {
+            hoveredItemID = itemID
+            hoveredButton = button
+            needsDisplay = true
+        }
+
+        if onHandle {
+            NSCursor.crosshair.set()
+        } else if itemID != nil {
+            NSCursor.openHand.set()
+        } else if button != nil {
+            NSCursor.pointingHand.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoveredItemID = nil
+        hoveredButton = nil
+        NSCursor.arrow.set()
+        needsDisplay = true
     }
 
     // MARK: - Hit testing
@@ -330,6 +491,7 @@ private final class WidgetLayoutEditorView: NSView {
         } else {
             drag = .move(start: item.frame, origin: point)
         }
+        dragStartFrame = item.frame
         needsDisplay = true
     }
 
@@ -413,6 +575,7 @@ private final class WidgetLayoutEditorView: NSView {
         geometryBeforeDrag = nil
         undoStack.append(UndoEntry(id: item.id, before: before, after: normalized))
         redoStack.removeAll()
+        dragStartFrame = nil
         onChange?(item.id, normalized)
         needsDisplay = true
     }

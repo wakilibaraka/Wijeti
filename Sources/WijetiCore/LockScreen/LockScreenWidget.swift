@@ -48,3 +48,42 @@ public enum LockScreenWidget: String, Codable, CaseIterable, Identifiable, Senda
         }
     }
 }
+
+/// How a card is drawn on the lock surface.
+///
+/// The surface composites over the real lock UI, so the style is a legibility decision as much as
+/// a look: `.frosted` is the safe default over any picture, `.borderless` trusts the wallpaper to
+/// carry the text (the rail in the Alpine reference), and `.obsidian` buys contrast where the
+/// picture is bright. It lives in core so a scene preset can carry the choice to the studio, the
+/// surface and the settings file without a screen being present.
+public enum LockScreenCardStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case borderless
+    case frosted
+    case obsidian
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .borderless: return "Borderless"
+        case .frosted: return "Frosted"
+        case .obsidian: return "Obsidian"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .borderless: return "Text straight on the picture, with a soft shadow for legibility."
+        case .frosted: return "A translucent material card over the picture."
+        case .obsidian: return "A dark, high-contrast card for busy or bright pictures."
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .borderless: return "text.alignleft"
+        case .frosted: return "rectangle.inset.filled"
+        case .obsidian: return "rectangle.fill"
+        }
+    }
+}

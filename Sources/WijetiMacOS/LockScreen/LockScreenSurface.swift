@@ -49,14 +49,27 @@ struct LockScreenSurfaceView: View {
     let snapshot: LockScreenSnapshot
     let widgets: [LockScreenWidget]
     let layout: LockScreenLayout
+    /// The stack's style, and any per-card overrides keyed by widget name.
+    var cardStyle: LockScreenCardStyle = .frosted
+    var cardStyles: [String: LockScreenCardStyle] = [:]
     var onDragChanged: ((CGSize) -> Void)? = nil
     var onDragEnded: (() -> Void)? = nil
+    /// Clicking a card in the studio selects it. Absent on the real lock surface, where the panel
+    /// ignores the mouse entirely.
+    var onSelectWidget: ((LockScreenWidget) -> Void)? = nil
 
     @State private var stackSize: CGSize = .zero
 
     var body: some View {
         GeometryReader { geometry in
-            LockScreenCardStack(snapshot: snapshot, widgets: widgets, layout: layout)
+            LockScreenCardStack(
+                snapshot: snapshot,
+                widgets: widgets,
+                layout: layout,
+                cardStyle: cardStyle,
+                cardStyles: cardStyles,
+                onSelectWidget: onSelectWidget
+            )
                 .background(
                     GeometryReader { stack in
                         Color.clear.preference(key: StackSizeKey.self, value: stack.size)
@@ -157,6 +170,9 @@ struct LockScreenCardStack: View {
     let snapshot: LockScreenSnapshot
     let widgets: [LockScreenWidget]
     let layout: LockScreenLayout
+    var cardStyle: LockScreenCardStyle = .frosted
+    var cardStyles: [String: LockScreenCardStyle] = [:]
+    var onSelectWidget: ((LockScreenWidget) -> Void)? = nil
 
     var body: some View {
         Group {
@@ -177,6 +193,10 @@ struct LockScreenCardStack: View {
     private var orderedCards: some View {
         ForEach(widgets) { widget in
             cardView(for: widget)
+                // In the studio a click selects the card, so its style can be changed on the thing
+                // itself rather than by finding a row in a list.
+                .contentShape(Rectangle())
+                .onTapGesture { onSelectWidget?(widget) }
         }
     }
 
@@ -187,7 +207,7 @@ struct LockScreenCardStack: View {
             calendarCard
         case .weather:
             if let weather = snapshot.weather, let temperature = weather.temperatureCelsius {
-                card {
+                card(style: style(for: .weather)) {
                     VStack(alignment: .leading, spacing: 4) {
                         header("WEATHER")
                         Text("\(Int(temperature.rounded()))°")
@@ -203,7 +223,7 @@ struct LockScreenCardStack: View {
             }
         case .music:
             if let playing = snapshot.nowPlaying, let title = playing.title {
-                card {
+                card(style: style(for: .music)) {
                     VStack(alignment: .leading, spacing: 3) {
                         header("NOW PLAYING")
                         Text(title)
@@ -220,7 +240,7 @@ struct LockScreenCardStack: View {
             }
         case .nextEvent:
             if let next = snapshot.nextEvent {
-                card {
+                card(style: style(for: .nextEvent)) {
                     VStack(alignment: .leading, spacing: 3) {
                         header("NEXT")
                         Text(next.title)
@@ -236,7 +256,7 @@ struct LockScreenCardStack: View {
             }
         case .battery:
             if let battery = snapshot.battery {
-                card {
+                card(style: style(for: .battery)) {
                     VStack(alignment: .leading, spacing: 3) {
                         header("BATTERY")
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -259,7 +279,7 @@ struct LockScreenCardStack: View {
     }
 
     private var calendarCard: some View {
-        card {
+        card(style: style(for: .calendar)) {
             VStack(alignment: .leading, spacing: 5) {
                 header(snapshot.date)
                 if snapshot.rows.isEmpty {
@@ -295,14 +315,26 @@ struct LockScreenCardStack: View {
     /// The system draws the lock clock and nothing else here, so the capsules carry their own
     /// material: a translucent white fill disappears on a bright wallpaper.
     private var glanceCapsules: some View {
-        HStack(spacing: 10) {
+        let capsuleStyle = style(for: .glances)
+        return HStack(spacing: 10) {
             ForEach(snapshot.glances) { glance in
                 Label(glance.text, systemImage: glance.symbol)
                     .font(.system(size: 13, weight: .medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background {
+                        switch capsuleStyle {
+                        case .frosted:
+                            Capsule().fill(.ultraThinMaterial)
+                        case .obsidian:
+                            Capsule().fill(Color.black.opacity(0.55))
+                        case .borderless:
+                            Capsule().fill(Color.clear)
+                        }
+                    }
                     .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(capsuleStyle == .borderless ? 0.5 : 0),
+                            radius: 10, x: 0, y: 2)
             }
         }
     }
@@ -324,18 +356,52 @@ struct LockScreenCardStack: View {
         }
     }
 
+    /// The style this card is drawn in: its own override, else the stack's.
+    private func style(for widget: LockScreenWidget) -> LockScreenCardStyle {
+        cardStyles[widget.rawValue] ?? cardStyle
+    }
+
     /// Capped rather than sized to fill: the calendar rows carry a `Spacer` before their countdown,
     /// so without a ceiling one card would take the whole width and push the others to the edges.
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .padding(12)
+    ///
+    /// The three styles share the frame and differ only in what sits behind the text, so switching
+    /// style never moves the stack: `.frosted` is the material card, `.obsidian` a dark scrim for a
+    /// bright picture, and `.borderless` no box at all — the text rides the wallpaper with a soft
+    /// shadow, the way the reference rail does.
+    private func card<Content: View>(
+        style: LockScreenCardStyle,
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
+        let body = content()
+            .padding(style == .borderless ? 0 : 12)
             // Wide enough to hold a title and a countdown without wrapping, narrow enough that
             // three still read as cards rather than a wall.
             .frame(minWidth: 190, maxWidth: 280, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(.white.opacity(0.14), lineWidth: 1)
-            )
+
+        return Group {
+            switch style {
+            case .frosted:
+                body
+                    .background(.ultraThinMaterial,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+                    )
+            case .obsidian:
+                body
+                    .background(Color.black.opacity(0.55),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                    )
+            case .borderless:
+                body
+                    // Without a material the text has to earn its contrast from the shadow; the
+                    // radius is wide so it reads as depth rather than an outline.
+                    .shadow(color: .black.opacity(0.55), radius: 14, x: 0, y: 3)
+            }
+        }
     }
 }

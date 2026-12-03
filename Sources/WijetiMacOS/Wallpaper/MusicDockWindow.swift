@@ -17,6 +17,8 @@ final class MusicDockWindow {
     private var lastNonNilTrack: NowPlayingRichTrack?
     private var dragStartFrame: CGRect?
     private var lastLoggedSignature = ""
+    /// 1 = a full card height below the resting frame (just unlocked), 0 = landed.
+    private var arrivalOffset: CGFloat = 0
 
     var onCommand: ((MediaRemoteCommand) -> Void)?
     var onSeek: ((Double) -> Void)?
@@ -107,6 +109,8 @@ final class MusicDockWindow {
         let target = Self.targetFrame(on: screen, settings: settings, theme: settings.musicDockTheme)
         if dragStartFrame == nil {
             window.setFrame(target, display: true)
+            // A refresh during the unlock reveal must not snap the dock to its landing spot.
+            if arrivalOffset > 0 { applyArrivalOffset() }
         }
         hosting.rootView = MusicDockCardView(
             track: displayTrack,
@@ -147,7 +151,36 @@ final class MusicDockWindow {
 
     func teardown() {
         lastLoggedSignature = ""
+        arrivalOffset = 0
         window.orderOut(nil)
+    }
+
+    /// Slides the dock up from one card height below its resting frame, for the unlock reveal.
+    ///
+    /// `fraction` 1 is the moment the shield lifts and 0 is landed. Moving the window rather than
+    /// drawing an offset keeps the card's material, its shadow and its hit testing together.
+    func setArrivalOffset(_ fraction: CGFloat) {
+        arrivalOffset = min(max(fraction, 0), 1)
+        applyArrivalOffset()
+    }
+
+    private func applyArrivalOffset() {
+        let target = Self.targetFrame(
+            on: screen,
+            settings: currentSettings,
+            theme: currentSettings.musicDockTheme
+        )
+        guard arrivalOffset > 0 else {
+            window.alphaValue = 1
+            window.setFrame(target, display: false)
+            return
+        }
+        // A hair of alpha as well as the slide: the dock should read as arriving, not as cropped.
+        window.alphaValue = 1 - 0.55 * arrivalOffset
+        window.setFrame(
+            target.offsetBy(dx: 0, dy: -target.height * 0.75 * arrivalOffset),
+            display: false
+        )
     }
 
     private func handleDrag(_ translation: CGSize) {

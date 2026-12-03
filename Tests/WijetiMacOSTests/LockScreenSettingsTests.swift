@@ -43,7 +43,55 @@ final class LockScreenSettingsTests: XCTestCase {
         XCTAssertEqual(decoded.widgets, [.battery, .glances, .calendar, .music])
     }
 
+    /// A file written before styles existed is a frosted stack, and never repaints the desktop.
+    func testMissingStyleKeysDefaultConservatively() throws {
+        let settings = try decode(#"{"enabled":true}"#)
+        XCTAssertEqual(settings.cardStyle, .frosted)
+        XCTAssertTrue(settings.cardStyles.isEmpty)
+        XCTAssertFalse(settings.matchesSystemWallpaper)
+        XCTAssertEqual(settings.style(for: .calendar), .frosted)
+    }
+
+    /// An unknown style name falls back rather than costing the layout; a per-card override wins.
+    func testStyleNamesDecodeAndPerCardOverrideWins() throws {
+        let settings = try decode(#"""
+        {"cardStyle":"venetian","cardStyles":{"music":"borderless","weather":"glass"}}
+        """#)
+        XCTAssertEqual(settings.cardStyle, .frosted)
+        XCTAssertEqual(settings.cardStyles, ["music": .borderless])
+        XCTAssertEqual(settings.style(for: .music), .borderless)
+        XCTAssertEqual(settings.style(for: .weather), .frosted)
+    }
+
+    /// Applying a scene's lock facet writes every part of the look, including the match switch.
+    func testApplyFacetWritesTheWholeLook() throws {
+        var settings = LockScreenSettings(enabled: true, widgets: [.calendar])
+        settings.apply(LockScreenThemeFacet(
+            widgets: [.weather, .music],
+            layout: LockScreenLayout(anchorX: 0.2, anchorY: 0.5, stacksVertically: true),
+            cardStyle: .borderless,
+            cardStyles: ["music": .obsidian],
+            matchesSystemWallpaper: true
+        ))
+        XCTAssertEqual(settings.widgets, [.weather, .music])
+        XCTAssertEqual(settings.cardStyle, .borderless)
+        XCTAssertEqual(settings.style(for: .music), .obsidian)
+        XCTAssertTrue(settings.layout.stacksVertically)
+        XCTAssertTrue(settings.matchesSystemWallpaper)
+        // Round-tripping the settings back into a facet keeps the look intact.
+        XCTAssertEqual(settings.themeFacet.widgets, [.weather, .music])
+        XCTAssertEqual(settings.themeFacet.cardStyle, .borderless)
+    }
+
     func testRoundTrip() throws {
+        let styled = LockScreenSettings(
+            enabled: true, detail: .busyOnly, widgets: [.weather, .glances],
+            cardStyle: .obsidian, cardStyles: ["weather": .borderless],
+            matchesSystemWallpaper: true
+        )
+        let styledData = try JSONEncoder().encode(styled)
+        XCTAssertEqual(try JSONDecoder().decode(LockScreenSettings.self, from: styledData), styled)
+
         let settings = LockScreenSettings(enabled: true, detail: .busyOnly,
                                           widgets: [.weather, .glances])
         let data = try JSONEncoder().encode(settings)

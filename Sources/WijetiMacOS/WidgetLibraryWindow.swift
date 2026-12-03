@@ -395,6 +395,9 @@ public final class WidgetLibraryModel: ObservableObject {
     let dynamicStudio: DynamicStudioModel
     /// Lock Screen Studio state shared with the embedded Lock Screen tab & Home hero.
     let lockScreenStudio: LockScreenStudioModel
+    /// The connected displays, shared by the Home hero previews, the Displays stage and the Lock
+    /// Studio, so choosing a monitor in one place selects it in the others.
+    let topology: ScreenTopologyMonitor
     /// Embedded Settings model, permission probe, and data source settings. Public so
     /// `--capture-ui` can walk every pane inside the library's Settings section.
     public let preferencesModel: PreferencesModel
@@ -431,6 +434,11 @@ public final class WidgetLibraryModel: ObservableObject {
         WidgetImporter(widgetDirectory: host.widgetDirectoryURL)
     }
 
+    /// Replays the welcome tour from the library's embedded Settings pane.
+    public func showOnboarding() {
+        host.onShowOnboarding?()
+    }
+
     public init(host: HostApp, presetsDirectory: URL) {
         self.host = host
         self.presetsDirectory = presetsDirectory
@@ -438,6 +446,7 @@ public final class WidgetLibraryModel: ObservableObject {
         desktopPicture = DesktopPictureModel(host: host)
         dynamicStudio = DynamicStudioModel(host: host)
         lockScreenStudio = LockScreenStudioModel(host: host)
+        topology = host.topology
         preferencesModel = PreferencesModel(host: host)
         permissionProbe = PermissionProbe()
         dataSourceSettings = DataSourceSettings()
