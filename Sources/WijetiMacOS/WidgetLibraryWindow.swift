@@ -119,7 +119,9 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
     @MainActor
     public func focusHomeSettings() {
         show()
-        model.selectedSection = .home
+        model.selectedSection = .settings
+        model.showDynamicCreator = false
+        model.selectedCategory = nil
         model.preferencesModel.reload()
         model.permissionProbe.refresh()
         model.settingsFocusRequestID += 1
@@ -455,6 +457,7 @@ public final class WidgetLibraryModel: ObservableObject {
         }
     }
     @Published public var settingsFocusRequestID = 0
+    @Published public var homeScrollToTopRequestID = 0
     @Published var selectedWidgetInstanceID: String?
     private var syncingCalmDesktop = false
     private var calmObserver: NSObjectProtocol?

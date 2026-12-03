@@ -153,7 +153,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let options: Options
     private let host: HostApp
     private let tray: TrayMenuController
-    private let preferences: PreferencesWindowController
     private let library: WidgetLibraryWindow
     private var snapshotWork: DispatchWorkItem?
     private var snapshotStarted = false
@@ -205,7 +204,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         host.coordinator.onHideWidget = { [weak host] id in host?.setHidden(true, for: id) }
 
         tray = TrayMenuController(host: host)
-        preferences = PreferencesWindowController(host: host)
         library = WidgetLibraryWindow(
             model: WidgetLibraryModel(host: host, presetsDirectory: platform.presetsDirectory)
         )
@@ -245,32 +243,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         tray.onAddWidgets = { [weak self] in self?.library.addWidgets() }
         tray.onQuit = { NSApp.terminate(nil) }
-        preferences.onOpenLibrary = { [weak self] in self?.library.show() }
-        // Settings → General → Show Welcome Tour. Replaying the tour must not depend on the
-        // completion flag, which is what keeps it from reappearing on its own.
-        preferences.onShowOnboarding = { [weak self] in self?.onboarding.show(force: true) }
-        // The same button inside the library's embedded Settings pane. Without this it was wired
-        // to an empty closure and did nothing at all.
+        // The Welcome Tour button inside Home Settings & onboarding flow.
         host.onShowOnboarding = { [weak self] in self?.onboarding.show(force: true) }
         // The wizard owns the first-run question; the KatiKati hand-off follows it rather than
         // competing with it for the same launch.
         onboarding.onFinish = { [weak self] in self?.scheduleTakeoverCheck() }
         host.onServerStopped = { [weak self] in
             self?.tray.refreshStatus()
-            self?.preferences.refreshIfVisible()
+            if self?.library.window?.isVisible == true {
+                self?.library.model.preferencesModel.reload()
+            }
         }
-        host.onServerStarted = { [weak self] _ in self?.tray.refreshStatus() }
+        host.onServerStarted = { [weak self] _ in
+            self?.tray.refreshStatus()
+            if self?.library.window?.isVisible == true {
+                self?.library.model.preferencesModel.reload()
+            }
+        }
         host.onStateChange = { [weak self] (fetched: WidgetStateResponse) in
             guard let self else { return }
             self.appliedState = true
             // The tray used to claim `onStateChange` for itself, which displaced this handler
             // entirely. Keeping the menu in sync is now this handler's job.
             self.tray.refreshStatus()
-            self.preferences.refreshIfVisible()
             // The library's contents come from the server, whose first state can land after
             // the window was already opened. Refresh it only while it is actually on screen.
             if self.library.window?.isVisible == true {
                 self.library.model.refreshInstalledFromHost()
+                self.library.model.preferencesModel.reload()
             }
             // The window can only be populated once the server has scanned its widget
             // directory — the first poll can land before that, so wait for a state that
@@ -702,14 +702,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         uiCaptureStarted = true
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         library.show()
-        preferences.show()
         onboarding.show()
         NSLog("ui capture: windows shown, drawing in 3s")
         // Let the split view settle and the preview server come up before drawing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self else { return }
             NSLog("ui capture: library chrome — %@", self.library.chromeSummary)
-            NSLog("ui capture: settings chrome — %@", self.preferences.chromeSummary)
 
             var captures: [(name: String, image: NSImage?)] = []
             // Let SwiftUI lay out and draw after an appearance or size change before reading
@@ -730,20 +728,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.appearance = appearance.appearance
                 settle()
 
-                // Regular width: Home Command Center + Settings + Menu Bar Popover.
-                NSLog("ui capture: settings layout (regular) — %@", self.preferences.layoutSummary)
+                // Regular width: Home Command Center + Menu Bar Popover.
                 self.library.model.selectedSection = .home
                 settle(0.5)
                 captures.append(("library-\(appearance.suffix).png", self.library.snapshotWindowImage()))
                 captures.append(("menubar-popover-\(appearance.suffix).png", self.tray.snapshotPopoverForCapture()))
-                for tab in PreferencesModel.Tab.allCases {
-                    self.preferences.select(tab: tab)
-                    settle(0.5)
-                    captures.append((
-                        "settings-\(tab.rawValue)-\(appearance.suffix).png",
-                        self.preferences.snapshotWindowImage()
-                    ))
-                }
                 captures.append(("onboarding-\(appearance.suffix).png", self.onboarding.snapshotWindowImage()))
 
                 let sections: [(name: String, section: WidgetLibraryModel.StudioSection)] = [
@@ -765,9 +754,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     ))
                 }
 
-                // Home System & Settings Bento section (⌘, focus target).
+                // Home System & Settings Bento section (⌘, and left-rail Settings target).
                 self.library.focusHomeSettings()
-                settle(0.8)
+                settle(1.0)
                 captures.append((
                     "library-home-settings-\(appearance.suffix).png",
                     self.library.snapshotWindowImage()
@@ -776,10 +765,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // A half-screen tile: test compact Widget Gallery and Preview panes.
                 self.library.model.selectedSection = .allWidgets
                 self.library.window?.setContentSize(AppMetrics.libraryMinimum)
-                self.preferences.resizeForCapture(
-                    width: AppMetrics.settingsMinimum.width,
-                    height: AppMetrics.settingsMinimum.height
-                )
                 settle(2)
                 NSLog("ui capture: compact library layout — %@", self.library.previewFrameSummary)
                 let selected = self.library.model.selectedPreset
@@ -792,15 +777,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     NSLog("ui capture: compact preview layout — %@", self.library.previewFrameSummary)
                     captures.append(("library-compact-preview-\(appearance.suffix).png", self.library.snapshotWindowImage()))
                 }
-                self.preferences.select(tab: .widgets)
-                settle(0.5)
-                captures.append(("settings-compact-\(appearance.suffix).png", self.preferences.snapshotWindowImage()))
-                NSLog("ui capture: settings layout — %@", self.preferences.layoutSummary)
 
                 self.library.model.selectedSection = .home
                 self.library.model.inspectorTab = .scene
                 self.library.window?.setContentSize(regularSize)
-                self.preferences.resizeForCapture(width: 860, height: 640)
                 settle(0.5)
             }
 

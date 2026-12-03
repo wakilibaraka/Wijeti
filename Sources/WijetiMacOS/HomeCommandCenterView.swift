@@ -49,12 +49,14 @@ struct HomeCommandCenterView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     heroStageCard
+                        .id("home-hero-top")
                     telemetryBentoRow
                     HomeSystemSettingsSection(
                         model: model,
                         prefs: model.preferencesModel,
                         desktop: desktop,
                         probe: probe,
+                        sources: model.dataSourceSettings,
                         takeoverAssessment: takeoverAssessment,
                         onNavigate: onNavigate
                     )
@@ -63,19 +65,29 @@ struct HomeCommandCenterView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
+            .onAppear {
+                probe.refresh()
+                refreshBridge()
+                topology.refresh()
+                model.preferencesModel.reload()
+                if model.selectedSection == .settings {
+                    DispatchQueue.main.async {
+                        scrollProxy.scrollTo("home-system-settings", anchor: .top)
+                    }
+                }
+            }
             .onChange(of: model.settingsFocusRequestID) { _, _ in
                 withAnimation(.easeInOut(duration: 0.25)) {
                     scrollProxy.scrollTo("home-system-settings", anchor: .top)
                 }
             }
+            .onChange(of: model.homeScrollToTopRequestID) { _, _ in
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    scrollProxy.scrollTo("home-hero-top", anchor: .top)
+                }
+            }
         }
         .background(AppColor.bentoCanvas(isDark: isDark))
-        .onAppear {
-            probe.refresh()
-            refreshBridge()
-            topology.refresh()
-            model.preferencesModel.reload()
-        }
     }
 
     private func refreshBridge() {
@@ -645,35 +657,65 @@ private struct HomeGuardsCard: View {
 
 // MARK: - System & Settings Bento Section on Home
 
+private enum HomeSettingsFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case general = "General"
+    case placementAndGuards = "Placement & Guards"
+    case permissionsAndData = "Permissions & Data"
+    case engineAndDev = "Engine & Dev"
+
+    var id: String { rawValue }
+}
+
 private struct HomeSystemSettingsSection: View {
     @ObservedObject var model: WidgetLibraryModel
     @ObservedObject var prefs: PreferencesModel
     @ObservedObject var desktop: DesktopPictureModel
     @ObservedObject var probe: PermissionProbe
+    @ObservedObject var sources: DataSourceSettings
     @ObservedObject private var updates = UpdateController.shared
     let takeoverAssessment: TakeoverAssessment
     let onNavigate: (WidgetLibraryModel.StudioSection) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var selectedFilter: HomeSettingsFilter = .all
+    @State private var showAllPermissions = false
+    @State private var permissionQuery = ""
     @State private var staleStatusMessage = ""
 
     private var isDark: Bool { colorScheme == .dark }
 
+    private var locationStatus: PermissionStatus {
+        guard let spec = PermissionCatalog.spec(id: "location") else { return .unknown }
+        return probe.status(for: spec)
+    }
+
+    private func showsCard(_ category: HomeSettingsFilter) -> Bool {
+        selectedFilter == .all || selectedFilter == category
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 AppSectionTitle(
                     text: WijetiL10n.localized(.homeSystemSettingsTitle),
                     accent: AppColor.skyAccent
                 )
-                Spacer()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    BentoPillPicker(
+                        options: HomeSettingsFilter.allCases,
+                        selection: $selectedFilter,
+                        label: \.rawValue
+                    )
+                }
+                Spacer(minLength: 4)
                 Text("⌘,")
                     .font(.caption2.monospaced().weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(model.selectedSection == .settings ? AppColor.skyText(isDark: isDark) : .secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
-                    .overlay(Capsule().strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+                    .background(Capsule().fill(model.selectedSection == .settings ? AppColor.skyAccent.opacity(0.18) : AppColor.bentoPill(isDark: isDark)))
+                    .overlay(Capsule().strokeBorder(model.selectedSection == .settings ? AppColor.skyAccent : AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
             }
 
             LazyVGrid(
@@ -683,99 +725,38 @@ private struct HomeSystemSettingsSection: View {
                 ],
                 spacing: 12
             ) {
-                permissionsReadinessCard
-                generalAndUpdatesCard
-                guardsAndLayoutCard
-                storageAndAdvancedCard
+                if showsCard(.general) {
+                    generalAndUpdatesCard
+                }
+                if showsCard(.placementAndGuards) {
+                    placementAndGuardsCard
+                }
+                if showsCard(.permissionsAndData) {
+                    permissionsReadinessCard
+                    weatherAndDataSourcesCard
+                }
+                if showsCard(.engineAndDev) {
+                    storageAndEngineCard
+                    developerAndShellCard
+                }
             }
         }
         .padding(.top, 2)
-    }
-
-    // MARK: 1. Permissions & Readiness
-
-    private var permissionsReadinessCard: some View {
-        let keyIDs = ["location", "accessibility", "screenRecording"]
-        let specs = keyIDs.compactMap { PermissionCatalog.spec(id: $0) }
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Permissions & Readiness", systemImage: "hand.raised.fill")
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                BentoActionButton(title: WijetiL10n.localized(.permissionsRefresh), symbol: "arrow.clockwise") {
-                    probe.refresh()
-                }
-            }
-
-            VStack(spacing: 7) {
-                ForEach(specs) { spec in
-                    let status = probe.status(for: spec)
-                    HStack(spacing: 8) {
-                        Text(spec.title)
-                            .font(.caption.weight(.medium))
-                        Spacer(minLength: 4)
-                        PermissionBadge(status: status)
-                        if status != .granted {
-                            BentoActionButton(
-                                title: status == .notDetermined ? "Grant" : "Open",
-                                prominent: status == .notDetermined
-                            ) {
-                                probe.request(spec)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
-                }
-            }
-
-            if takeoverAssessment.needsTakeover {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(AppTone.warning.color)
-                    Text("KatiKati overlap on \(takeoverAssessment.overlap.map(\.title).joined(separator: ", "))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    BentoActionButton(title: "Review KatiKati", prominent: true) {
-                        onNavigate(.katikatiBridge)
-                    }
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppTone.warning.fill))
-            }
-
-            if !staleStatusMessage.isEmpty {
-                Text(staleStatusMessage)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 8) {
-                BentoActionButton(title: WijetiL10n.localized(.homeFixStalePermissionButton), symbol: "wrench.and.screwdriver") {
-                    PermissionResetter.confirmAndResetStalePermissions(probe: probe) { message in
-                        staleStatusMessage = message
-                    }
-                }
-                BentoActionButton(title: "Privacy Settings") {
-                    PermissionResetter.openPrivacySettings()
-                }
-                Spacer(minLength: 0)
-            }
+        .task { await fillOpenMeteoIfPossible() }
+        .onChange(of: locationStatus) { _, status in
+            guard status == .granted else { return }
+            Task { await fillOpenMeteoIfPossible() }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .bentoCardSurface()
     }
 
-    // MARK: 2. General & Updates
+    private func fillOpenMeteoIfPossible() async {
+        guard !sources.hasOpenMeteoLocation, locationStatus == .granted else { return }
+        if await sources.useCurrentLocation() {
+            sources.lastAction = WijetiL10n.localized(.permissionsLocationSetTo)
+        }
+    }
+
+    // MARK: 1. General & Updates
 
     private var generalAndUpdatesCard: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -797,6 +778,9 @@ private struct HomeSystemSettingsSection: View {
 
             BentoToggleRow(
                 title: "Check for updates automatically",
+                subtitle: updates.isAvailable
+                    ? "Checks in the background and asks before installing"
+                    : "Automatic updates require the packaged app",
                 isOn: Binding(
                     get: { updates.automaticallyChecks },
                     set: { updates.automaticallyChecks = $0 }
@@ -838,12 +822,12 @@ private struct HomeSystemSettingsSection: View {
         .bentoCardSurface()
     }
 
-    // MARK: 3. Guards & Layout
+    // MARK: 2. Desktop Placement & Guards
 
-    private var guardsAndLayoutCard: some View {
+    private var placementAndGuardsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Guards & Layout", systemImage: "shield.checkered")
+                Label("Desktop Placement & Guards", systemImage: "shield.checkered")
                     .font(.callout.weight(.semibold))
                 Spacer()
                 AppStatusBadge(
@@ -908,12 +892,37 @@ private struct HomeSystemSettingsSection: View {
             Divider().overlay(AppColor.bentoHairline(isDark: isDark))
 
             BentoToggleRow(
-                title: "Auto-Arrange desktop widgets",
+                title: "Arrange automatically",
+                subtitle: "Keep a 20 pt margin and stay clear of the Dock",
                 isOn: Binding(
                     get: { prefs.autoArrange },
                     set: { prefs.setAutoArrange($0) }
                 )
             )
+
+            HStack(spacing: 8) {
+                Text("Widget overlap")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                BentoPillPicker(
+                    options: [WidgetOverlap.spread, WidgetOverlap.stack],
+                    selection: Binding(
+                        get: { prefs.overlapPolicy },
+                        set: { prefs.setOverlapPolicy($0) }
+                    ),
+                    label: { $0 == .spread ? "Spread out" : "Allow stacking" }
+                )
+            }
+
+            if prefs.overlapPolicy == .stack {
+                Label(
+                    "Widgets share one anchor and draw over one another.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.caption2)
+                .foregroundStyle(.orange)
+            }
 
             BentoToggleRow(
                 title: "Overlap warning toast",
@@ -928,13 +937,240 @@ private struct HomeSystemSettingsSection: View {
         .bentoCardSurface()
     }
 
-    // MARK: 4. Storage & Advanced
+    // MARK: 3. Permissions & Readiness
 
-    private var storageAndAdvancedCard: some View {
+    private var permissionsReadinessCard: some View {
+        let keyIDs = ["location", "accessibility", "screenRecording"]
+        let essentialSpecs = keyIDs.compactMap { PermissionCatalog.spec(id: $0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Permissions & Readiness", systemImage: "hand.raised.fill")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                BentoActionButton(title: WijetiL10n.localized(.permissionsRefresh), symbol: "arrow.clockwise") {
+                    probe.refresh()
+                }
+            }
+
+            VStack(spacing: 7) {
+                ForEach(essentialSpecs) { spec in
+                    compactPermissionRow(spec)
+                }
+            }
+
+            if takeoverAssessment.needsTakeover {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(AppTone.warning.color)
+                    Text("KatiKati overlap on \(takeoverAssessment.overlap.map(\.title).joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    BentoActionButton(title: "Review KatiKati", prominent: true) {
+                        onNavigate(.katikatiBridge)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppTone.warning.fill))
+            }
+
+            DisclosureGroup(isExpanded: $showAllPermissions) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField(WijetiL10n.localized(.permissionsSearchPlaceholder), text: $permissionQuery)
+                            .textFieldStyle(.plain)
+                            .font(.caption)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(PermissionSpec.Group.allCases, id: \.self) { group in
+                                let specs = PermissionCatalog.specs(in: group).filter { $0.matches(permissionQuery) }
+                                if !specs.isEmpty {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(group.rawValue.uppercased())
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(.tertiary)
+                                        ForEach(specs) { spec in
+                                            detailedPermissionRow(spec)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 220)
+                }
+                .padding(.top, 6)
+            } label: {
+                Text("All Permissions (\(PermissionCatalog.all.count))")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppColor.skyText(isDark: isDark))
+            }
+
+            if !staleStatusMessage.isEmpty {
+                Text(staleStatusMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 8) {
+                BentoActionButton(title: WijetiL10n.localized(.homeFixStalePermissionButton), symbol: "wrench.and.screwdriver") {
+                    PermissionResetter.confirmAndResetStalePermissions(probe: probe) { message in
+                        staleStatusMessage = message
+                    }
+                }
+                BentoActionButton(title: "Privacy Settings") {
+                    PermissionResetter.openPrivacySettings()
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+
+    private func compactPermissionRow(_ spec: PermissionSpec) -> some View {
+        let status = probe.status(for: spec)
+        return HStack(spacing: 8) {
+            Text(spec.title)
+                .font(.caption.weight(.medium))
+            Spacer(minLength: 4)
+            PermissionBadge(status: status)
+            if status != .granted {
+                BentoActionButton(
+                    title: status == .notDetermined ? "Grant" : "Open",
+                    prominent: status == .notDetermined
+                ) {
+                    probe.request(spec)
+                }
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+    }
+
+    private func detailedPermissionRow(_ spec: PermissionSpec) -> some View {
+        let status = probe.status(for: spec)
+        return HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(spec.title)
+                    .font(.caption.weight(.medium))
+                Text(spec.reason)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            PermissionBadge(status: status)
+            BentoActionButton(title: probe.actionTitle(for: spec)) {
+                probe.request(spec)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+    }
+
+    // MARK: 4. Weather & Data Sources
+
+    private var weatherAndDataSourcesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Weather & Data Sources", systemImage: "cloud.sun.fill")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                AppStatusBadge(text: WijetiL10n.localized(.dataSourceNoKeyNeededCap), tone: .positive)
+            }
+
+            Text(WijetiL10n.localized(.dataSourceOpenMeteoDescription))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                TextField(WijetiL10n.localized(.permissionsLatitude), text: $sources.openMeteoLatitude)
+                    .textFieldStyle(.plain)
+                    .font(.caption.monospacedDigit())
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+
+                TextField(WijetiL10n.localized(.permissionsLongitude), text: $sources.openMeteoLongitude)
+                    .textFieldStyle(.plain)
+                    .font(.caption.monospacedDigit())
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+
+                BentoActionButton(title: WijetiL10n.localized(.permissionsUseMyLocation), symbol: "location.fill") {
+                    Task {
+                        let ok = await sources.useCurrentLocation()
+                        sources.lastAction = ok
+                            ? WijetiL10n.localized(.permissionsLocationSetTo)
+                            : WijetiL10n.localized(.permissionsLocationUnavailable)
+                    }
+                }
+            }
+
+            if !sources.openMeteoCity.isEmpty {
+                Text(sources.openMeteoCity)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(AppColor.mintText(isDark: isDark))
+            }
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            HStack(spacing: 8) {
+                Text(WijetiL10n.localized(.permissionsUnits))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                BentoPillPicker(
+                    options: DataSourceSettings.Units.allCases,
+                    selection: $sources.units,
+                    label: \.title
+                )
+            }
+
+            if !sources.lastAction.isEmpty {
+                Text(sources.lastAction)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+
+    // MARK: 5. Storage & Widget Engine
+
+    private var storageAndEngineCard: some View {
         let displayPath = (prefs.widgetDirectory as NSString).abbreviatingWithTildeInPath
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Storage & Advanced", systemImage: "externaldrive.fill")
+                Label("Storage & Widget Engine", systemImage: "externaldrive.fill")
                     .font(.callout.weight(.semibold))
                 Spacer()
                 AppStatusBadge(
@@ -978,6 +1214,16 @@ private struct HomeSystemSettingsSection: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                BentoActionButton(title: "Restart Server", symbol: "power") {
+                    prefs.restartServer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                BentoActionButton(title: "Reload Widgets", symbol: "arrow.clockwise") {
+                    prefs.reloadWidgets()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
                 BentoActionButton(title: "Refresh All", symbol: "arrow.triangle.2.circlepath") {
                     prefs.refreshAll()
                 }
@@ -988,6 +1234,56 @@ private struct HomeSystemSettingsSection: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+
+    // MARK: 6. Developer & Shell
+
+    private var developerAndShellCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Developer & Shell", systemImage: "hammer.fill")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                AppStatusBadge(
+                    text: prefs.developerMode ? "Inspectable" : "Standard",
+                    tone: prefs.developerMode ? .accent : .neutral
+                )
+            }
+
+            BentoToggleRow(
+                title: "Run commands through a login shell",
+                subtitle: "Loads your PATH and shell aliases; restarts the server",
+                isOn: Binding(
+                    get: { prefs.loginShell },
+                    set: { prefs.setLoginShell($0) }
+                )
+            )
+
+            BentoToggleRow(
+                title: "Developer mode",
+                subtitle: "Inspect widgets via Safari → Develop → this Mac",
+                isOn: Binding(
+                    get: { prefs.developerMode },
+                    set: { prefs.setDeveloperMode($0) }
+                )
+            )
+
+            if !prefs.status.isEmpty {
+                Label(prefs.status, systemImage: "info.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 0)
+
+            Text("⌘L Library · ⌘E Edit Layout · ⌘, Settings")
+                .font(.caption2.monospaced())
+                .foregroundStyle(.tertiary)
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

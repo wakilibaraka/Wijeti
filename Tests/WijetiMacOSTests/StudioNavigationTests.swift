@@ -93,8 +93,18 @@ final class StudioNavigationTests: XCTestCase {
         let before = model.settingsFocusRequestID
         model.selectedSection = .allWidgets
         window.focusHomeSettings()
-        XCTAssertEqual(model.selectedSection, .home)
+        XCTAssertEqual(model.selectedSection, .settings)
         XCTAssertEqual(model.settingsFocusRequestID, before + 1)
+
+        model.preferencesModel.setOverlapPolicy(.stack)
+        XCTAssertEqual(model.preferencesModel.overlapPolicy, .stack)
+        model.preferencesModel.setOverlapPolicy(.spread)
+        XCTAssertEqual(model.preferencesModel.overlapPolicy, .spread)
+
+        model.preferencesModel.setDeveloperMode(true)
+        XCTAssertTrue(model.preferencesModel.developerMode)
+        model.preferencesModel.setDeveloperMode(false)
+        XCTAssertFalse(model.preferencesModel.developerMode)
 
         model.resetAllWidgetLayouts()
         XCTAssertEqual(model.status, "Reset widget layouts to defaults.")

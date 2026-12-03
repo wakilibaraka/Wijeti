@@ -203,6 +203,11 @@ struct WidgetLibraryView: View {
                             badgeWarn: overlap,
                             badgePositive: !overlap && peer == .running
                         )
+                        railNavButton(
+                            .settings,
+                            title: WijetiL10n.localized(.settingsTitle),
+                            symbol: "gearshape"
+                        )
                     }
 
                     railSectionHeader("Scene Presets") {
@@ -367,7 +372,7 @@ struct WidgetLibraryView: View {
                     .font(.system(size: 12))
                     .focused($searchFocused)
                     .onSubmit {
-                        if model.selectedSection == .home {
+                        if model.selectedSection == .home || model.selectedSection == .settings {
                             applySection(.allWidgets)
                         }
                     }
@@ -549,7 +554,7 @@ struct WidgetLibraryView: View {
 
     private func applySection(_ section: WidgetLibraryModel.StudioSection) {
         if section == .settings {
-            model.selectedSection = .home
+            model.selectedSection = .settings
             model.showDynamicCreator = false
             model.selectedCategory = nil
             model.preferencesModel.reload()
@@ -560,7 +565,10 @@ struct WidgetLibraryView: View {
         model.selectedSection = section
         model.showDynamicCreator = (section == .dynamicCreator)
         switch section {
-        case .home, .wallpapers, .lockScreen, .dynamicCreator, .katikatiBridge, .settings:
+        case .home:
+            model.selectedCategory = nil
+            model.homeScrollToTopRequestID += 1
+        case .wallpapers, .lockScreen, .dynamicCreator, .katikatiBridge, .settings:
             model.selectedCategory = nil
         case .katikatiOriginals:
             model.communitySourceFilter = .katikati
