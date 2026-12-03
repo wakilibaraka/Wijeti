@@ -16,15 +16,25 @@ public struct WidgetPlacementPreferences: Equatable, Sendable {
     /// Widgets are allowed to overlap; this only decides whether Wijeti says so. On by default —
     /// an overlap the user did not intend is usually a surprise, and the warning is ignorable.
     public var warnOnOverlap: Bool
+    /// Whether a changed widget set is arranged without asking. Off by default: a launch must
+    /// not move cards the user placed by hand. The toast's Auto-Arrange button still runs the
+    /// solver while this is off, because that press is the request.
+    public var autoArrange: Bool
 
     /// Retired: the dock is no longer reserved. Kept so a stale value in defaults can be cleared.
     public static let dockClearanceKey = "com.wijeti.widgets.dockClearance"
     public static let overlapKey = "com.wijeti.widgets.overlap"
     public static let warnOnOverlapKey = "com.wijeti.widgets.warnOnOverlap"
+    public static let autoArrangeKey = "com.wijeti.widgets.autoArrange"
 
-    public init(overlap: WidgetOverlap = .spread, warnOnOverlap: Bool = true) {
+    public init(
+        overlap: WidgetOverlap = .spread,
+        warnOnOverlap: Bool = true,
+        autoArrange: Bool = false
+    ) {
         self.overlap = overlap
         self.warnOnOverlap = warnOnOverlap
+        self.autoArrange = autoArrange
     }
 
     /// Unknown or missing values fall back to the safe pair, so a hand-edited defaults file can
@@ -35,13 +45,16 @@ public struct WidgetPlacementPreferences: Equatable, Sendable {
                 .flatMap(WidgetOverlap.init(rawValue:)) ?? .spread,
             // `object(forKey:)` rather than `bool(forKey:)`: an unset key must mean "warn", not
             // "the user switched it off".
-            warnOnOverlap: defaults.object(forKey: warnOnOverlapKey) as? Bool ?? true
+            warnOnOverlap: defaults.object(forKey: warnOnOverlapKey) as? Bool ?? true,
+            // Same reason, opposite default: automatic arrangement is opt-in.
+            autoArrange: defaults.bool(forKey: autoArrangeKey)
         )
     }
 
     public func save(defaults: UserDefaults = .standard) {
         defaults.set(overlap.rawValue, forKey: Self.overlapKey)
         defaults.set(warnOnOverlap, forKey: Self.warnOnOverlapKey)
+        defaults.set(autoArrange, forKey: Self.autoArrangeKey)
     }
 }
 

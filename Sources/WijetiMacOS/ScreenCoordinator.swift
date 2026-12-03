@@ -369,6 +369,9 @@ public final class ScreenCoordinator {
     @MainActor
     private func autoSolveIfNeeded() {
         guard lastState != nil else { return }
+        // Automatic arrangement is opt-in. Manual Auto-Arrange (`autoArrange()`) calls
+        // `solveLayouts()` directly and is deliberately not gated by this.
+        guard placement.autoArrange else { return }
         // Solve a display when its *visible widget set* changes, not once per launch: enabling
         // a widget afterwards must be arranged too. Each display reports frames separately, so
         // wait for plausible rectangles before anything is written; a page mid-layout can

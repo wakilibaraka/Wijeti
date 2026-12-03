@@ -182,11 +182,14 @@ final class WidgetPlacementTests: XCTestCase {
         let loaded = WidgetPlacementPreferences.load(defaults: defaults)
         XCTAssertEqual(loaded.overlap, .spread, "an unknown overlap value spreads rather than stacks")
         XCTAssertTrue(loaded.warnOnOverlap, "an unset warning key means warn")
+        XCTAssertFalse(loaded.autoArrange, "automatic arrangement is opt-in")
 
         var preferences = WidgetPlacementPreferences()
         preferences.overlap = .stack
         preferences.warnOnOverlap = false
+        preferences.autoArrange = true
         preferences.save(defaults: defaults)
         XCTAssertEqual(WidgetPlacementPreferences.load(defaults: defaults), preferences)
+        XCTAssertTrue(WidgetPlacementPreferences.load(defaults: defaults).autoArrange)
     }
 }

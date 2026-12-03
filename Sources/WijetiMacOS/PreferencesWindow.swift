@@ -94,6 +94,8 @@ public final class PreferencesModel: ObservableObject {
     /// Whether an overlap the user did not ask for is pointed out. Widgets may overlap either
     /// way; this is only whether Wijeti says so.
     @Published public var warnOnOverlap: Bool = WidgetPlacementPreferences.load().warnOnOverlap
+    /// Whether a changed widget set is arranged without the user pressing Auto-Arrange.
+    @Published public var autoArrange: Bool = WidgetPlacementPreferences.load().autoArrange
 
 
     private let host: HostApp
@@ -128,6 +130,7 @@ public final class PreferencesModel: ObservableObject {
         let placement = WidgetPlacementPreferences.load(defaults: defaults)
         overlapPolicy = placement.overlap
         warnOnOverlap = placement.warnOnOverlap
+        autoArrange = placement.autoArrange
         if let port = host.port {
             serverStatus = "Running on port \(port)"
             serverHealthy = true
@@ -143,6 +146,18 @@ public final class PreferencesModel: ObservableObject {
         developerMode = enabled
         UserDefaults.standard.set(enabled, forKey: DeveloperMode.defaultsKey)
         host.coordinator.setInspectable(enabled)
+    }
+
+    /// Arms or disarms the automatic arranger. Auto-Arrange from the warning keeps working.
+    public func setAutoArrange(_ value: Bool) {
+        guard value != autoArrange else { return }
+        autoArrange = value
+        var placement = WidgetPlacementPreferences.load(defaults: defaults)
+        placement.autoArrange = value
+        placement.save(defaults: defaults)
+        status = value
+            ? "Wijeti will arrange widgets when the visible set changes."
+            : "Wijeti will leave widget positions alone unless you press Auto-Arrange."
     }
 
     /// Turns the overlap warning off or back on. Overlapping is allowed either way.
@@ -416,9 +431,19 @@ struct WidgetSettingsView: View {
                 + "and the menu bar.",
             footer: "The Dock band is reserved (up to 160 pt per edge). Cards keep their size — "
                 + "they are never scaled — and move to the nearest free slot on their own rail with "
-                + "16 pt gaps. Hold ⌘ and drag a widget to move it by hand; add ⌥ for an 8 pt grid."
+                + "16 pt gaps. Automatic arrangement is off unless you turn it on; Auto-Arrange "
+                + "always runs when you press it. Hold ⌘ and drag a widget to move it by hand; "
+                + "add ⌥ for an 8 pt grid."
         ) {
             VStack(alignment: .leading, spacing: 10) {
+                Toggle("Arrange automatically", isOn: Binding(
+                    get: { model.autoArrange },
+                    set: { model.setAutoArrange($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .help("Move cards to free space when the visible widget set changes. "
+                      + "Off by default; Auto-Arrange and manual positions still work.")
+
                 Picker("Widget overlap", selection: Binding(
                     get: { model.overlapPolicy },
                     set: { model.setOverlapPolicy($0) }
