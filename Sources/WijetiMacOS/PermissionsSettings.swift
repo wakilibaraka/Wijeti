@@ -59,10 +59,19 @@ public final class DataSourceSettings: ObservableObject {
     /// Fills the coordinates from CoreLocation, so the user does not have to type numbers.
     public func useCurrentLocation() async -> Bool {
         let service = LocationProvider()
-        guard let location = await service.currentLocation() else { return false }
+        guard let location = await service.currentLocation() else {
+            NSLog("weather: no location read; Open-Meteo coordinates left unchanged")
+            return false
+        }
         openMeteoLatitude = String(format: "%.4f", location.coordinate.latitude)
         openMeteoLongitude = String(format: "%.4f", location.coordinate.longitude)
         openMeteoCity = await service.placemark(for: location)
+        NSLog(
+            "weather: filled Open-Meteo coordinates %.4f, %.4f (%@)",
+            location.coordinate.latitude,
+            location.coordinate.longitude,
+            openMeteoCity
+        )
         return true
     }
 }
@@ -229,16 +238,34 @@ struct PermissionsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { probe.refresh() }
-        .task {
-            // The weather card's "Set your location" is not a TCC prompt: it means Open-Meteo
-            // has no coordinates. Once Location is granted, fill them once so the card clears.
-            guard !sources.hasOpenMeteoLocation else { return }
-            let locationSpec = PermissionCatalog.specs(in: .essentials)
-                .first { $0.id == "location" }
-            guard let locationSpec, probe.status(for: locationSpec) == .granted else { return }
-            if await sources.useCurrentLocation() {
-                sources.lastAction = WijetiL10n.localized(.permissionsLocationSetTo)
-            }
+        .task { await fillOpenMeteoIfPossible() }
+        // Granting Location from this pane used to need a second visit: the one-shot task had
+        // already run while the status was notDetermined, so the card kept saying "Set your
+        // location" even though the permission had just been granted.
+        .onChange(of: locationStatus) { _, status in
+            guard status == .granted else { return }
+            Task { await fillOpenMeteoIfPossible() }
+        }
+    }
+
+    private var locationSpec: PermissionSpec? {
+        PermissionCatalog.specs(in: .essentials).first { $0.id == "location" }
+    }
+
+    private var locationStatus: PermissionStatus {
+        guard let locationSpec else { return .unknown }
+        return probe.status(for: locationSpec)
+    }
+
+    /// The weather card's "Set your location" is not a TCC prompt: it means Open-Meteo has no
+    /// coordinates. Once Location is granted, fill them once so the card clears.
+    private func fillOpenMeteoIfPossible() async {
+        guard !sources.hasOpenMeteoLocation else { return }
+        guard locationStatus == .granted else { return }
+        if await sources.useCurrentLocation() {
+            sources.lastAction = WijetiL10n.localized(.permissionsLocationSetTo)
+        } else {
+            sources.lastAction = WijetiL10n.localized(.permissionsLocationUnavailable)
         }
     }
 
