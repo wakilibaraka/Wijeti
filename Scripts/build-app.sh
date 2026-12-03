@@ -107,7 +107,7 @@ cp -R "$ROOT/Resources/WijetiLocalizedStrings.lproj" "$APP/Contents/Resources/Wi
 mkdir -p "$APP/Contents/Resources/catalog" "$APP/Contents/Resources/media/thumbs"
 cp "$ROOT/catalog/wallpapers.json" "$APP/Contents/Resources/catalog/wallpapers.json"
 cp "$ROOT/catalog/widgets.json" "$APP/Contents/Resources/catalog/widgets.json"
-cp -f "$ROOT/media/thumbs"/katikati-*.jpg "$APP/Contents/Resources/media/thumbs/" 2>/dev/null || true
+cp -f "$ROOT/media/thumbs"/*.jpg "$APP/Contents/Resources/media/thumbs/" 2>/dev/null || true
 cp -R "$ROOT/wallpapers" "$APP/Contents/Resources/wallpapers"
 
 cp "$ROOT/Resources/Wijeti.sdef" "$APP/Contents/Resources/Wijeti.sdef"

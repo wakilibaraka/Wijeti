@@ -97,6 +97,24 @@ struct WidgetLibraryView: View {
                 onSkip: { model.skipCustomization() }
             )
         }
+        .sheet(isPresented: $model.showAddWidgetSheet) {
+            AddWidgetSheet(model: model) {
+                applySection(.allWidgets)
+            }
+        }
+        .sheet(item: $model.pendingCommandReviewWidget) { widget in
+            CommunityCommandReviewSheet(
+                widget: widget,
+                onApprove: {
+                    let approved = widget
+                    model.pendingCommandReviewWidget = nil
+                    model.installCommunityWidget(approved, bypassReview: true)
+                },
+                onCancel: {
+                    model.pendingCommandReviewWidget = nil
+                }
+            )
+        }
         .alert(model.popupTitle, isPresented: $model.showPopup) {
             Button(model.popupActionLabel) { model.popupAction?() }
             Button(WijetiL10n.localized(.settingsCancel), role: .cancel) {}
@@ -168,7 +186,7 @@ struct WidgetLibraryView: View {
                     let totalWidgets = max(model.communityCatalog.widgets.count, model.catalog.presets.count)
                     let kkCount = model.communityCatalog.widgets.filter(\.isKatiKati).count
                     railSectionHeader(WijetiL10n.localized(.widgetSectionLibrary)) {
-                        railNavButton(.allWidgets, title: "Community Library", symbol: "square.grid.2x2", badge: "\(totalWidgets)")
+                        railNavButton(.allWidgets, title: WijetiL10n.localized(.studioCommunitySidebar), symbol: "square.grid.2x2", badge: "\(totalWidgets)")
                         railNavButton(.katikatiOriginals, title: "KatiKati Originals", symbol: "star.fill", badge: "\(max(kkCount, 6))", badgePositive: true)
                         railNavButton(.installedWidgets, title: WijetiL10n.localized(.widgetLibraryInstalledSidebar), symbol: "checkmark.circle", badge: "\(model.installed.count)")
                     }
@@ -185,7 +203,6 @@ struct WidgetLibraryView: View {
                             badgeWarn: overlap,
                             badgePositive: !overlap && peer == .running
                         )
-                        railNavButton(.settings, title: WijetiL10n.localized(.settingsTitle), symbol: "gearshape")
                     }
 
                     railSectionHeader("Scene Presets") {
@@ -246,7 +263,7 @@ struct WidgetLibraryView: View {
                 .padding(.vertical, 12)
             }
         }
-        .frame(width: 210)
+        .frame(width: 220)
         .background(AppColor.bentoRail(isDark: isDark))
     }
 
@@ -482,7 +499,7 @@ struct WidgetLibraryView: View {
         let width = max(size.width, 1)
         let height = max(size.height, 1)
         switch model.selectedSection {
-        case .home:
+        case .home, .settings:
             HomeCommandCenterView(
                 model: model,
                 desktop: model.desktopPicture,
@@ -494,11 +511,18 @@ struct WidgetLibraryView: View {
             )
             .frame(width: width, height: height)
         case .wallpapers:
-            DesktopPicturePane(model: model.desktopPicture)
-                .frame(width: width, height: height)
+            DesktopPicturePane(model: model.desktopPicture) { tab in
+                model.inspectorTab = tab
+                model.inspectorVisible = true
+            }
+            .frame(width: width, height: height)
         case .lockScreen:
-            LockScreenStudioView(model: model.lockScreenStudio, topology: model.topology)
-                .frame(width: width, height: height)
+            LockScreenStudioView(
+                model: model.lockScreenStudio,
+                topology: model.topology,
+                showsEmbeddedInspector: false
+            )
+            .frame(width: width, height: height)
         case .dynamicCreator:
             DynamicStudioView(model: model.dynamicStudio)
                 .frame(width: width, height: height)
@@ -509,21 +533,6 @@ struct WidgetLibraryView: View {
                 onNavigate: { applySection($0) }
             )
             .frame(width: width, height: height)
-        case .settings:
-            WidgetSettingsView(
-                model: model.preferencesModel,
-                probe: model.permissionProbe,
-                sources: model.dataSourceSettings,
-                onOpenLibrary: { applySection(.allWidgets) },
-                onShowOnboarding: { model.showOnboarding() },
-                showLibraryToolbarButton: false,
-                showsSidebar: false
-            )
-            .frame(width: width, height: height)
-            .onAppear {
-                model.preferencesModel.reload()
-                model.permissionProbe.refresh()
-            }
         case .installedWidgets, .category:
             browser
                 .frame(width: width, height: height)
@@ -539,6 +548,15 @@ struct WidgetLibraryView: View {
     }
 
     private func applySection(_ section: WidgetLibraryModel.StudioSection) {
+        if section == .settings {
+            model.selectedSection = .home
+            model.showDynamicCreator = false
+            model.selectedCategory = nil
+            model.preferencesModel.reload()
+            model.permissionProbe.refresh()
+            model.settingsFocusRequestID += 1
+            return
+        }
         model.selectedSection = section
         model.showDynamicCreator = (section == .dynamicCreator)
         switch section {
@@ -586,6 +604,7 @@ struct WidgetLibraryView: View {
     }
 
     private var communityGalleryPane: some View {
+        let isKatiKatiView = model.selectedSection == .katikatiOriginals
         let filtered = filteredCommunityWidgets
         let shown = Array(filtered.prefix(model.communityLimit))
         let total = model.communityCatalog.widgets.count
@@ -595,48 +614,83 @@ struct WidgetLibraryView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(model.selectedSection == .katikatiOriginals ? "KatiKati Originals" : "Community Widget Library")
-                            .font(.title2.weight(.semibold))
-                        Text("\(total) community widgets · \(kkCount) KatiKati Originals · \(model.catalog.presets.count) locally bundled presets")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Text(isKatiKatiView ? "KatiKati Originals" : "Community Widget Library")
+                                .font(.title2.weight(.semibold))
+                            if isKatiKatiView {
+                                AppStatusBadge(text: "\(filtered.count)", tone: .positive)
+                            }
+                        }
+                        Text(
+                            isKatiKatiView
+                                ? WijetiL10n.localized(.katikatiOriginalsSubtitle)
+                                : "\(total) community widgets · \(kkCount) KatiKati Originals · \(model.catalog.presets.count) locally bundled presets"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("+ Import Widget…") { model.chooseFilesToImport() }
-                        .controlSize(.small)
-                }
-
-                // Source filter chips
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(WidgetLibraryModel.CommunitySourceFilter.allCases) { src in
-                            let on = model.communitySourceFilter == src
-                            Button(src.rawValue) {
-                                model.communitySourceFilter = src
-                                model.communityLimit = 60
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .tint(on ? AppColor.skyAccent : nil)
-                        }
+                    BentoActionButton(title: "Add Widget…", symbol: "plus", prominent: true) {
+                        model.showAddWidgetSheet = true
                     }
                 }
 
-                // Category chips
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        let cats = ["All"] + CommunityWidgetCatalog.preferredCategoryOrder
-                        ForEach(cats, id: \.self) { cat in
-                            let on = model.communityCategory == cat
-                            Button(cat) {
-                                model.communityCategory = cat
-                                model.communityLimit = 60
+                if !isKatiKatiView {
+                    // Source filter chips
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(WidgetLibraryModel.CommunitySourceFilter.allCases) { src in
+                                let on = model.communitySourceFilter == src
+                                Button {
+                                    model.communitySourceFilter = src
+                                    model.communityLimit = 60
+                                } label: {
+                                    Text(src.rawValue)
+                                        .font(.caption.weight(.medium))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(on ? AppColor.skyAccent.opacity(isDark ? 0.22 : 0.16) : AppColor.bentoPill(isDark: isDark)))
+                                        .overlay(Capsule().strokeBorder(on ? AppColor.skyAccent.opacity(0.5) : AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+                                        .foregroundStyle(on ? AppColor.skyText(isDark: isDark) : .secondary)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .tint(on ? AppColor.mintAccent : nil)
                         }
+                        .padding(.trailing, 20)
                     }
+
+                    // Category chips (horizontally scrollable with smooth trailing edge fade)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            let cats = ["All"] + CommunityWidgetCatalog.preferredCategoryOrder
+                            ForEach(cats, id: \.self) { cat in
+                                let on = model.communityCategory == cat
+                                Button {
+                                    model.communityCategory = cat
+                                    model.communityLimit = 60
+                                } label: {
+                                    Text(cat)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(on ? AppColor.mintAccent.opacity(isDark ? 0.22 : 0.16) : AppColor.bentoPill(isDark: isDark)))
+                                        .overlay(Capsule().strokeBorder(on ? AppColor.mintAccent.opacity(0.5) : AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+                                        .foregroundStyle(on ? AppColor.mintText(isDark: isDark) : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.trailing, 28)
+                    }
+                    .mask(
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: 28)
+                        }
+                    )
                 }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 12)], spacing: 12) {
@@ -664,83 +718,121 @@ struct WidgetLibraryView: View {
         }
     }
 
+    private func categorySymbol(for category: String) -> String {
+        let lower = category.lowercased()
+        if lower.contains("clock") || lower.contains("calendar") { return "clock" }
+        if lower.contains("weather") { return "cloud.sun" }
+        if lower.contains("system") || lower.contains("telemetry") { return "cpu" }
+        if lower.contains("music") || lower.contains("media") || lower.contains("playing") { return "music.note" }
+        if lower.contains("network") { return "network" }
+        if lower.contains("productivity") || lower.contains("task") { return "checklist" }
+        if lower.contains("finance") || lower.contains("crypto") { return "chart.line.uptrend.xyaxis" }
+        if lower.contains("developer") { return "chevron.left.forwardslash.chevron.right" }
+        return "sparkles"
+    }
+
     private func communityCard(_ w: CommunityWidget) -> some View {
         let selected = model.selectedCommunityWidget?.id == w.id
-        let bundled = model.matchingBundledPreset(for: w)
-        let isOnDesktop = bundled.map { model.isInstalled($0) } ?? false
+        let isOnDesktop = model.isCommunityWidgetInstalled(w)
+        let isInstalling = model.installingWidgetIDs.contains(w.id)
         let thumbURL = model.resolveCommunityThumbnailURL(w.screenshot)
 
-        let badgeText = isOnDesktop ? "On desktop" : (w.isKatiKati ? "KatiKati" : (bundled != nil ? "Bundled" : (w.inOfficialRepo ? "Official" : "Community")))
+        let badgeText = isOnDesktop ? "On desktop" : (w.isKatiKati ? "KatiKati" : (model.matchingBundledPreset(for: w) != nil ? "Bundled" : (w.inOfficialRepo ? "Official" : "Community")))
         let badgeTone: AppTone = isOnDesktop ? .positive : (w.isKatiKati ? .positive : .accent)
 
-        return Button {
-            model.selectCommunityWidget(w)
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                model.selectCommunityWidget(w)
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topTrailing) {
-                        CachedThumbnailView(
-                            url: (thumbURL?.isFileURL == true) ? thumbURL : nil,
-                            maxPixelSize: 480
-                        ) {
-                            LinearGradient(
-                                colors: [Color(red: 0.118, green: 0.145, blue: 0.204), Color(red: 0.055, green: 0.067, blue: 0.094)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                            .overlay(alignment: .leading) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(w.category.uppercased())
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(.secondary)
-                                    Text(w.name)
-                                        .font(.subheadline.weight(.medium))
-                                        .lineLimit(2)
-                                    Text(w.author)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                        Color.clear
+                            .aspectRatio(16 / 10, contentMode: .fit)
+                            .overlay {
+                                CachedThumbnailView(
+                                    url: (thumbURL?.isFileURL == true) ? thumbURL : nil,
+                                    maxPixelSize: 480
+                                ) {
+                                    LinearGradient(
+                                        colors: isDark
+                                            ? [Color(red: 0.118, green: 0.145, blue: 0.204), Color(red: 0.055, green: 0.067, blue: 0.094)]
+                                            : [Color(red: 0.89, green: 0.91, blue: 0.95), Color(red: 0.83, green: 0.86, blue: 0.91)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                    .overlay {
+                                        VStack(spacing: 6) {
+                                            Image(systemName: categorySymbol(for: w.category))
+                                                .font(.system(size: 24, weight: .light))
+                                                .foregroundStyle(AppColor.skyText(isDark: isDark).opacity(0.75))
+                                            Text(w.category.uppercased())
+                                                .font(.system(size: 9.5, weight: .bold))
+                                                .tracking(0.8)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
                                 }
-                                .padding(12)
                             }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(AppColor.bentoStageWell)
-                        .clipped()
+                            .background(AppColor.bentoStageWell(isDark: isDark))
+                            .clipped()
 
                         AppStatusBadge(text: badgeText, tone: badgeTone)
                             .background(.ultraThinMaterial, in: Capsule())
                             .padding(8)
                     }
-                    .aspectRatio(16 / 10, contentMode: .fit)
-                    .clipped()
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(w.name)
-                        .font(.callout.weight(.semibold))
-                        .lineLimit(1)
-                    Text(w.description.isEmpty ? "Community desktop widget." : w.description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .frame(minHeight: 30, alignment: .topLeading)
-                    HStack {
-                        Text(w.author)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(w.name)
+                            .font(.callout.weight(.semibold))
                             .lineLimit(1)
-                        Spacer()
-                        Text(bundled != nil ? (isOnDesktop ? "Inspect" : "+ Bundled") : "Inspect")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(AppColor.skyAccent)
+                        Text(w.description.isEmpty ? "Community desktop widget." : w.description)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .frame(minHeight: 30, alignment: .topLeading)
                     }
-                    .padding(.top, 2)
+                    .padding(.horizontal, 11)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
                 }
-                .padding(11)
+                .contentShape(Rectangle())
             }
-            .bentoCardSurface(radius: 14, selected: selected)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            HStack {
+                Text(w.author)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                Spacer()
+                if isOnDesktop {
+                    Button("Inspect") {
+                        model.selectCommunityWidget(w)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppTone.positive.color)
+                } else {
+                    Button {
+                        model.installCommunityWidget(w)
+                    } label: {
+                        Text(isInstalling ? "Installing…" : "+ Install")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(AppColor.skyText(isDark: isDark))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(AppColor.skyAccent.opacity(isDark ? 0.16 : 0.12)))
+                            .overlay(Capsule().strokeBorder(AppColor.skyAccent.opacity(0.35), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isInstalling)
+                }
+            }
+            .padding(.horizontal, 11)
+            .padding(.bottom, 10)
         }
-        .buttonStyle(.plain)
+        .bentoCardSurface(radius: 14, selected: selected)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - Installed / Bundled Legacy Browser (Used when viewing Installed or Category or fallback)
@@ -756,10 +848,13 @@ struct WidgetLibraryView: View {
         var isCustom: Bool { preset == nil }
     }
 
+    private var isInstalledSection: Bool {
+        model.selectedSection == .installedWidgets || model.showRecentFirst
+    }
+
     private var items: [LibraryItem] {
-        if model.showRecentFirst {
+        if isInstalledSection {
             let needle = model.search.lowercased()
-            guard model.installFilter != .available else { return [] }
             return model.installed
                 .filter { needle.isEmpty || $0.title.lowercased().contains(needle) }
                 .map { widget in
@@ -793,17 +888,18 @@ struct WidgetLibraryView: View {
         let items = self.items
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(model.showRecentFirst ? WijetiL10n.localized(.widgetLibraryRecentlyInstalledTitle) : (model.selectedCategory ?? WijetiL10n.localized(.widgetLibraryAllWidgetsTitle)))
+                Text(isInstalledSection ? WijetiL10n.localized(.widgetLibraryRecentlyInstalledTitle) : (model.selectedCategory ?? WijetiL10n.localized(.widgetLibraryAllWidgetsTitle)))
                     .font(.title2.weight(.semibold))
                 Spacer()
                 AppStatusBadge(text: "\(items.count)", tone: .neutral)
-                Button("+ Import Widget…") { model.chooseFilesToImport() }
-                    .controlSize(.small)
+                BentoActionButton(title: "Add Widget…", symbol: "plus", prominent: true) {
+                    model.showAddWidgetSheet = true
+                }
             }
             .padding(.horizontal, Self.gutter)
             .padding(.vertical, 14)
 
-            Divider()
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
 
             if model.catalogProblem != nil, !items.isEmpty {
                 libraryProblemBanner
@@ -935,17 +1031,44 @@ struct WidgetLibraryView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Image(systemName: "square.grid.2x2")
                 .font(.system(size: 34, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text(WijetiL10n.localized(.widgetEmptyNoWidgets))
+                .foregroundStyle(.secondary)
+            Text(isInstalledSection ? WijetiL10n.localized(.installedEmptyTitle) : WijetiL10n.localized(.widgetEmptyNoWidgets))
                 .font(.headline)
-            Text(WijetiL10n.localized(.widgetEmptyAddFromCatalog))
-                .font(.callout).foregroundStyle(.secondary)
-            Button(WijetiL10n.localized(.widgetLibraryAddButton)) { model.chooseFilesToImport() }
-                .buttonStyle(.borderedProminent)
+            Text(
+                isInstalledSection
+                    ? WijetiL10n.localized(.installedEmptySubtitle)
+                    : WijetiL10n.localized(.widgetEmptyAddFromCatalog)
+            )
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 400)
+            HStack(spacing: 10) {
+                if isInstalledSection {
+                    BentoActionButton(
+                        title: WijetiL10n.localized(.installedBrowseCommunityButton),
+                        symbol: "square.grid.2x2",
+                        prominent: true
+                    ) {
+                        applySection(.allWidgets)
+                    }
+                }
+                BentoActionButton(
+                    title: "Add from URL / File…",
+                    symbol: "plus",
+                    prominent: !isInstalledSection
+                ) {
+                    model.showAddWidgetSheet = true
+                }
+            }
+            .padding(.top, 4)
         }
+        .padding(32)
+        .frame(maxWidth: 480)
+        .bentoCardSurface(radius: 16)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)
     }

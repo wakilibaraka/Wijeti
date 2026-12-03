@@ -58,7 +58,7 @@ public final class HostApp {
     /// belongs to the scene instead of a jump cut.
     let lockToDesktop: LockToDesktopTransitionController
 
-    public private(set) var state = WidgetStateResponse(widgets: [:], settings: [:], screens: [])
+    public internal(set) var state = WidgetStateResponse(widgets: [:], settings: [:], screens: [])
     public private(set) var loginShell: Bool
     public private(set) var port: Int?
 

@@ -149,7 +149,9 @@ public final class WallpaperEngine {
 
     private func setDesktopPicture(_ url: URL, on screen: NSScreen) {
         do {
-            try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+            if try DesktopPictureSetter.applyIfNeeded(url, to: screen) {
+                SystemWallpaperCacheMaintenance.schedulePruneIfDue()
+            }
         } catch {
             NSLog("wallpaper: could not set %@: %@", url.lastPathComponent, String(describing: error))
         }

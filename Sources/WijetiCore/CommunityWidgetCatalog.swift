@@ -21,6 +21,20 @@ public struct CommunityWidget: Identifiable, Codable, Equatable, Sendable {
 
     public var isKatiKati: Bool { collection == "katikati" }
 
+    /// True when the widget runs a non-trivial or unreviewed shell command (`network`, `destructive`,
+    /// or `unknown`) and should show a quick command-review prompt before running.
+    public var needsCommandReview: Bool {
+        guard let command, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        switch commandRisk {
+        case "none", "read-only":
+            return false
+        default:
+            return true
+        }
+    }
+
     public var riskLabel: String {
         guard command != nil else { return "No shell command" }
         switch commandRisk {

@@ -290,3 +290,15 @@
 "desktopWarningDockSingle" = "{count} widget peut se trouver sous le Dock ({names}).";
 "desktopWarningDockPlural" = "{count} widgets peuvent se trouver sous le Dock ({names}).";
 "desktopWarningAction" = "Ranger automatiquement les dégage, ou désactivez cet avertissement dans Widgets du bureau.";
+
+// Home System & Settings + Bento studio updates
+"studioCommunitySidebar" = "Communauté";
+"homeSystemSettingsTitle" = "Système et réglages";
+"homeFixStalePermissionButton" = "Réparer une autorisation…";
+"homeResetLayoutButton" = "Réinitialiser la disposition";
+"katikatiOriginalsSubtitle" = "Widgets de bureau KatiKati intégrés et prêts à être ajoutés.";
+"katikatiBuiltInWidgetsTitle" = "Widgets KatiKati intégrés";
+"installedEmptyTitle" = "Aucun widget installé";
+"installedEmptySubtitle" = "Parcourez plus de 555 widgets communautaires et KatiKati Originals.";
+"installedBrowseCommunityButton" = "Parcourir la communauté";
+"addWidgetSheetTitle" = "Ajouter un widget";

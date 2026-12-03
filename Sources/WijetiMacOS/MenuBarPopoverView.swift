@@ -9,7 +9,7 @@ import WijetiCore
 /// keeps its own copy of wallpaper state.
 struct MenuBarPopoverView: View {
     static let width: CGFloat = 340
-    static let height: CGFloat = 566
+    static let height: CGFloat = 658
 
     @ObservedObject var model: MenuBarPopoverModel
     @Environment(\.colorScheme) private var colorScheme
@@ -22,6 +22,7 @@ struct MenuBarPopoverView: View {
             guardCard
             presetsCard
             quickActionsCard
+            activeWidgetsCard
             if model.track != nil {
                 nowPlayingStrip
             }
@@ -65,7 +66,7 @@ struct MenuBarPopoverView: View {
     /// the desktop draws.
     private var thumbnail: some View {
         ZStack {
-            AppColor.bentoStageWell
+            AppColor.bentoStageWell(isDark: isDark)
             if let base = model.baseImage {
                 Image(nsImage: base).resizable().scaledToFill()
             }
@@ -297,6 +298,100 @@ struct MenuBarPopoverView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(active ? [.isSelected] : [])
+    }
+
+    // MARK: Zone 4b — active widgets
+
+    private var activeWidgetsCard: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                sectionHeader("Active Widgets")
+                Text("\(model.activeWidgets.filter(\.visible).count)/\(model.activeWidgets.count)")
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
+                Spacer(minLength: 2)
+                Button {
+                    model.refreshWidgets()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Refresh all widgets")
+
+                Button {
+                    model.openAddWidget()
+                } label: {
+                    Label("Add", systemImage: "plus")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(AppColor.skyText(isDark: isDark))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(AppColor.skyAccent.opacity(isDark ? 0.16 : 0.12)))
+                }
+                .buttonStyle(.plain)
+
+                Button("All") {
+                    model.openWidgetsLibrary()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(.secondary)
+            }
+
+            if model.activeWidgets.isEmpty {
+                HStack(spacing: 8) {
+                    Text("No active desktop widgets")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("+ Add Widget") {
+                        model.openAddWidget()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(AppColor.skyText(isDark: isDark))
+                }
+                .padding(.vertical, 4)
+            } else {
+                ScrollView(showsIndicators: model.activeWidgets.count > 4) {
+                    VStack(spacing: 4) {
+                        ForEach(model.activeWidgets) { widget in
+                            HStack(spacing: 7) {
+                                Circle()
+                                    .fill(widget.visible ? AppTone.positive.color : Color.secondary.opacity(0.35))
+                                    .frame(width: 6, height: 6)
+                                Text(widget.title)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(widget.visible ? Color.primary : Color.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Button {
+                                    model.toggleWidgetVisibility(widget.id)
+                                } label: {
+                                    Image(systemName: widget.visible ? "eye" : "eye.slash")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(widget.visible ? AppColor.skyText(isDark: isDark) : .secondary)
+                                        .frame(width: 20, height: 18)
+                                }
+                                .buttonStyle(.plain)
+                                .help(widget.visible ? "Hide from desktop" : "Show on desktop")
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+                        }
+                    }
+                }
+                .frame(maxHeight: 92)
+            }
+        }
+        .padding(10)
+        .bentoCardSurface(radius: 12)
     }
 
     // MARK: Zone 5 — now playing

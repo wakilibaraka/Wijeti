@@ -290,3 +290,15 @@
 "desktopWarningDockSingle" = "위젯 {count}개가 Dock 아래에 있을 수 있습니다({names}).";
 "desktopWarningDockPlural" = "위젯 {count}개가 Dock 아래에 있을 수 있습니다({names}).";
 "desktopWarningAction" = "자동 정렬로 이동하거나 데스크톱 위젯에서 이 경고를 끄세요.";
+
+// Home System & Settings + Bento studio updates
+"studioCommunitySidebar" = "커뮤니티";
+"homeSystemSettingsTitle" = "시스템 및 설정";
+"homeFixStalePermissionButton" = "오래된 권한 복구…";
+"homeResetLayoutButton" = "레이아웃 재설정";
+"katikatiOriginalsSubtitle" = "내장된 KatiKati 데스크톱 위젯을 바로 추가할 수 있습니다.";
+"katikatiBuiltInWidgetsTitle" = "내장 KatiKati 위젯";
+"installedEmptyTitle" = "설치된 위젯 없음";
+"installedEmptySubtitle" = "555개 이상의 커뮤니티 위젯과 KatiKati Originals를 둘러보세요.";
+"installedBrowseCommunityButton" = "커뮤니티 둘러보기";
+"addWidgetSheetTitle" = "위젯 추가";

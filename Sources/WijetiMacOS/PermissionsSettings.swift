@@ -270,40 +270,13 @@ struct PermissionsView: View {
     }
 
     private func openPrivacySettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy") else {
-            return
-        }
-        NSWorkspace.shared.open(url)
+        PermissionResetter.openPrivacySettings()
     }
 
     private func confirmResetStalePermissions() {
-        let alert = NSAlert()
-        alert.messageText = WijetiL10n.localized(.permissionsFixStaleTitle)
-        alert.informativeText = WijetiL10n.localized(.permissionsFixStaleDescription)
-        alert.addButton(withTitle: WijetiL10n.localized(.permissionsFixStaleReset))
-        alert.addButton(withTitle: WijetiL10n.localized(.genericCancel))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        resetStalePermissions()
-    }
-
-    /// Resets only this app's Accessibility and Screen Recording grants. Location is left
-    /// alone: it is the permission the weather card is waiting on, and resetting it would
-    /// deliberately break the card this build is trying to fix.
-    private func resetStalePermissions() {
-        let bundleID = Bundle.main.bundleIdentifier ?? "com.wijeti.Wijeti"
-        for service in ["Accessibility", "ScreenCapture"] {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-            process.arguments = ["reset", service, bundleID]
-            do {
-                try process.run()
-                process.waitUntilExit()
-            } catch {
-                NSLog("permissions: tccutil reset %@ failed: %@", service, error.localizedDescription)
-            }
+        PermissionResetter.confirmAndResetStalePermissions(probe: probe) { message in
+            sources.lastAction = message
         }
-        sources.lastAction = WijetiL10n.localized(.permissionsStaleResetDone)
-        probe.refresh()
     }
 
     private func permissionRow(_ spec: PermissionSpec) -> some View {
@@ -381,5 +354,49 @@ struct PermissionsView: View {
             .labelsHidden()
             .frame(maxWidth: 300)
         }
+    }
+}
+
+/// Shared TCC helper for resetting stale local-build Accessibility & Screen Recording grants.
+@MainActor
+enum PermissionResetter {
+    static func openPrivacySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy") else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    static func confirmAndResetStalePermissions(
+        probe: PermissionProbe,
+        onComplete: ((String) -> Void)? = nil
+    ) {
+        let alert = NSAlert()
+        alert.messageText = WijetiL10n.localized(.permissionsFixStaleTitle)
+        alert.informativeText = WijetiL10n.localized(.permissionsFixStaleDescription)
+        alert.addButton(withTitle: WijetiL10n.localized(.permissionsFixStaleReset))
+        alert.addButton(withTitle: WijetiL10n.localized(.genericCancel))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        resetStalePermissions(probe: probe, onComplete: onComplete)
+    }
+
+    static func resetStalePermissions(
+        probe: PermissionProbe,
+        onComplete: ((String) -> Void)? = nil
+    ) {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.wijeti.Wijeti"
+        for service in ["Accessibility", "ScreenCapture"] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            process.arguments = ["reset", service, bundleID]
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {
+                NSLog("permissions: tccutil reset %@ failed: %@", service, error.localizedDescription)
+            }
+        }
+        onComplete?(WijetiL10n.localized(.permissionsStaleResetDone))
+        probe.refresh()
     }
 }

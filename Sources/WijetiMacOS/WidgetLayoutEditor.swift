@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WijetiCore
 
 /// One interactive overlay per display, alive only while Edit Desktop Layout is on.
@@ -82,6 +83,7 @@ public final class WidgetLayoutEditorController {
     }
 
     var windowNumber: Int { window.windowNumber }
+    var windowLevel: NSWindow.Level { window.level }
     var undoCount: Int { overlay.undoCount }
 
     func setItemsForTesting(_ items: [Item], selected: String? = nil) {
@@ -100,7 +102,8 @@ private final class WidgetLayoutEditorWindow: NSWindow {
         backgroundColor = .clear
         isOpaque = false
         hasShadow = false
-        level = .floating
+        // Keep Edit Mode outlines strictly below normal app windows so they never float over Safari/Xcode/etc.
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.normalWindow)) - 1)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         isMovable = false
         isReleasedWhenClosed = false
@@ -496,6 +499,9 @@ private final class WidgetLayoutEditorView: NSView {
         guard let item = item(at: point) else {
             selectedID = nil
             needsDisplay = true
+            if event.clickCount == 2 {
+                onExit?()
+            }
             return
         }
         selectedID = item.id
@@ -663,9 +669,12 @@ private final class WidgetLayoutEditorView: NSView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { // Escape deselects, then leaves the editor.
-            if selectedID != nil {
-                selectedID = nil
+        if event.keyCode == 53 { // Esc cancels active drag or exits Edit Mode cleanly on first press.
+            if drag != nil {
+                drag = nil
+                guides = []
+                dragStartFrame = nil
+                geometryBeforeDrag = nil
                 needsDisplay = true
             } else {
                 onExit?()
@@ -727,5 +736,111 @@ private final class WidgetLayoutEditorView: NSView {
         selectedID = id
         onChange?(id, geometry)
         needsDisplay = true
+    }
+}
+
+// MARK: - Top-Center Floating Done HUD
+
+@MainActor
+final class WidgetLayoutEditorHUDController {
+    @MainActor
+    final class Model: ObservableObject {
+        @Published var widgetCount = 0
+    }
+
+    private let panel: NSPanel
+    private let model = Model()
+    var onAddWidget: (() -> Void)?
+    var onAutoArrange: (() -> Void)?
+    var onDone: (() -> Void)?
+
+    init() {
+        let size = NSSize(width: 492, height: 42)
+        let panel = NSPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.isReleasedWhenClosed = false
+        self.panel = panel
+
+        let root = EditorHUDView(
+            model: model,
+            onAddWidget: { [weak self] in self?.onAddWidget?() },
+            onAutoArrange: { [weak self] in self?.onAutoArrange?() },
+            onDone: { [weak self] in self?.onDone?() }
+        )
+        let host = NSHostingView(rootView: root)
+        host.frame = NSRect(origin: .zero, size: size)
+        panel.contentView = host
+    }
+
+    func show(count: Int) {
+        model.widgetCount = count
+        if let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+            let x = visible.midX - panel.frame.width / 2
+            let y = visible.maxY - panel.frame.height - 16
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+        panel.orderFrontRegardless()
+    }
+
+    func updateCount(_ count: Int) {
+        model.widgetCount = count
+    }
+
+    func hide() {
+        panel.orderOut(nil)
+    }
+}
+
+private struct EditorHUDView: View {
+    @ObservedObject var model: WidgetLayoutEditorHUDController.Model
+    let onAddWidget: () -> Void
+    let onAutoArrange: () -> Void
+    let onDone: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        HStack(spacing: 10) {
+            Circle()
+                .fill(AppColor.skyAccent)
+                .frame(width: 7, height: 7)
+
+            Text(model.widgetCount == 0
+                 ? "Editing Layout · No active widgets"
+                 : "Editing Layout · \(model.widgetCount) widget\(model.widgetCount == 1 ? "" : "s")")
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            BentoActionButton(title: "Add Widget", symbol: "plus") {
+                onAddWidget()
+            }
+
+            BentoActionButton(title: "Auto-Arrange") {
+                onAutoArrange()
+            }
+            .disabled(model.widgetCount == 0)
+
+            BentoActionButton(title: "Done (Esc)", prominent: true) {
+                onDone()
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .frame(width: 492, height: 42)
+        .background(Capsule().fill(AppColor.bentoCard(isDark: isDark).opacity(0.95)))
+        .overlay(Capsule().strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
     }
 }

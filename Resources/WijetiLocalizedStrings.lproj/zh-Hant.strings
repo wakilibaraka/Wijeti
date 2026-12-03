@@ -290,3 +290,15 @@
 "desktopWarningDockSingle" = "{count} 個小工具可能位於 Dock 下方（{names}）。";
 "desktopWarningDockPlural" = "{count} 個小工具可能位於 Dock 下方（{names}）。";
 "desktopWarningAction" = "「自動排列」會將它們移開，或在桌面小工具中關閉此警告。";
+
+// Home System & Settings + Bento studio updates
+"studioCommunitySidebar" = "社群";
+"homeSystemSettingsTitle" = "系統與設定";
+"homeFixStalePermissionButton" = "修復失效權限…";
+"homeResetLayoutButton" = "重設佈局";
+"katikatiOriginalsSubtitle" = "內建 KatiKati 桌面小工具，立即可加入使用。";
+"katikatiBuiltInWidgetsTitle" = "內建 KatiKati 小工具";
+"installedEmptyTitle" = "尚未安裝小工具";
+"installedEmptySubtitle" = "探索 555+ 社群小工具與 KatiKati Originals 以新增第一個小工具。";
+"installedBrowseCommunityButton" = "瀏覽社群";
+"addWidgetSheetTitle" = "新增小工具";

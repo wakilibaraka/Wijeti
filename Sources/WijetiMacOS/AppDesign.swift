@@ -57,7 +57,12 @@ enum AppTone {
         switch self {
         case .neutral: return Color(nsColor: .secondaryLabelColor)
         case .accent: return Color.accentColor
-        case .positive: return Color(nsColor: .systemGreen)
+        case .positive:
+            return Color(nsColor: NSColor(name: nil) { app in
+                app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? NSColor(red: 0.22, green: 0.85, blue: 0.56, alpha: 1)
+                    : NSColor(red: 0.06, green: 0.48, blue: 0.23, alpha: 1)
+            })
         case .warning: return Color(nsColor: .systemOrange)
         case .negative: return Color(nsColor: .systemRed)
         }
@@ -91,31 +96,39 @@ enum AppColor {
     /// A neutral chip/badge fill.
     static let chipFill = Color.secondary.opacity(0.12)
 
-    /// Obsidian Bento dark-first surfaces and KatiKati Sky/Mint accents.
+    /// Obsidian Bento dark-first surfaces and clean crisp light-mode surfaces.
     static func bentoCanvas(isDark: Bool) -> Color {
-        isDark ? Color(red: 0.043, green: 0.051, blue: 0.067) : Color(nsColor: .windowBackgroundColor)
+        isDark ? Color(red: 0.043, green: 0.051, blue: 0.067) : Color(red: 0.973, green: 0.976, blue: 0.984)
     }
     static func bentoRail(isDark: Bool) -> Color {
-        isDark ? Color(red: 0.055, green: 0.063, blue: 0.086) : Color(nsColor: .underPageBackgroundColor)
+        isDark ? Color(red: 0.055, green: 0.063, blue: 0.086) : Color(red: 0.961, green: 0.965, blue: 0.973)
     }
     static func bentoCard(isDark: Bool) -> Color {
-        isDark ? Color(red: 0.071, green: 0.082, blue: 0.110) : Color(nsColor: .controlBackgroundColor)
+        isDark ? Color(red: 0.071, green: 0.082, blue: 0.110) : Color.white
     }
     static func bentoElevated(isDark: Bool) -> Color {
-        isDark ? Color(red: 0.094, green: 0.110, blue: 0.149) : Color.primary.opacity(0.04)
+        isDark ? Color(red: 0.094, green: 0.110, blue: 0.149) : Color(red: 0.945, green: 0.953, blue: 0.969)
     }
     static func bentoPill(isDark: Bool) -> Color {
-        isDark ? Color(red: 0.102, green: 0.118, blue: 0.157) : Color.primary.opacity(0.06)
+        isDark ? Color(red: 0.102, green: 0.118, blue: 0.157) : Color.black.opacity(0.055)
     }
-    static let bentoStageWell = Color(red: 0.031, green: 0.039, blue: 0.055)
+    static func bentoStageWell(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.031, green: 0.039, blue: 0.055) : Color(red: 0.894, green: 0.910, blue: 0.937)
+    }
     static func bentoHairline(isDark: Bool) -> Color {
-        isDark ? Color.white.opacity(0.08) : Color.primary.opacity(0.10)
+        isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.09)
     }
     static func bentoHairlineStrong(isDark: Bool) -> Color {
-        isDark ? Color.white.opacity(0.14) : Color.primary.opacity(0.16)
+        isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.15)
     }
     static let skyAccent = Color(red: 0.220, green: 0.741, blue: 0.973)
     static let mintAccent = Color(red: 0.220, green: 0.859, blue: 0.678)
+    static func mintText(isDark: Bool) -> Color {
+        isDark ? mintAccent : Color(red: 0.05, green: 0.48, blue: 0.34)
+    }
+    static func skyText(isDark: Bool) -> Color {
+        isDark ? skyAccent : Color(red: 0.01, green: 0.45, blue: 0.74)
+    }
 }
 
 /// Restrained gradients, used only for branded moments (the onboarding hero). Never behind
@@ -507,7 +520,11 @@ struct CachedThumbnailView<Placeholder: View>: View {
     @State private var image: NSImage?
 
     var body: some View {
-        let resolved = image ?? url.flatMap { ThumbnailCache.shared.cachedImage(for: $0, maxPixelSize: maxPixelSize) }
+        let resolved = image ?? url.flatMap {
+            $0.isFileURL
+                ? ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: maxPixelSize)
+                : ThumbnailCache.shared.cachedImage(for: $0, maxPixelSize: maxPixelSize)
+        }
         Group {
             if let resolved {
                 Image(nsImage: resolved)
@@ -553,5 +570,166 @@ extension Color {
             blue: Double(value & 0xFF) / 255,
             opacity: 1
         )
+    }
+}
+
+// MARK: - Obsidian Bento Form Primitives
+
+/// Capsule switch row for settings and inspector panels (replaces legacy macOS checkboxes).
+struct BentoToggleRow: View {
+    let title: String
+    var subtitle: String? = nil
+    @Binding var isOn: Bool
+    var disabled: Bool = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(disabled ? .tertiary : .primary)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.mini)
+                .tint(AppColor.skyAccent)
+                .disabled(disabled)
+        }
+    }
+}
+
+/// Continuous slider row with monospaced value badge.
+struct BentoSliderRow: View {
+    let title: String
+    let valueText: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(valueText)
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
+                    .overlay(Capsule().strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+            }
+            Slider(
+                value: Binding(
+                    get: { value },
+                    set: { next in
+                        let snapped = step > 0 ? ((next / step).rounded() * step) : next
+                        value = min(max(snapped, range.lowerBound), range.upperBound)
+                    }
+                ),
+                in: range
+            )
+            .controlSize(.small)
+            .tint(AppColor.skyAccent)
+        }
+    }
+}
+
+/// Compact pill segmented selector matching Obsidian Bento cards.
+struct BentoPillPicker<Option: Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let label: (Option) -> String
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        HStack(spacing: 3) {
+            ForEach(options, id: \.self) { option in
+                let active = selection == option
+                Button {
+                    selection = option
+                } label: {
+                    Text(label(option))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(
+                                active ? AppColor.skyAccent.opacity(isDark ? 0.22 : 0.16) : Color.clear
+                            )
+                        )
+                        .foregroundStyle(active ? AppColor.skyText(isDark: isDark) : .secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
+        .overlay(Capsule().strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+    }
+}
+
+/// Compact rounded pill button for Bento cards.
+struct BentoActionButton: View {
+    let title: String
+    var symbol: String? = nil
+    var prominent: Bool = false
+    var role: ButtonRole? = nil
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        let destructive = role == .destructive
+        Button(role: role, action: action) {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.caption2.weight(.semibold))
+                }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(
+                    prominent
+                        ? AppColor.skyAccent
+                        : (destructive ? Color.red.opacity(0.14) : AppColor.bentoPill(isDark: isDark))
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(
+                    prominent
+                        ? AppColor.skyAccent
+                        : (destructive ? Color.red.opacity(0.35) : AppColor.bentoHairlineStrong(isDark: isDark)),
+                    lineWidth: 1
+                )
+            )
+            .foregroundStyle(
+                prominent
+                    ? Color(red: 0.03, green: 0.07, blue: 0.11)
+                    : (destructive ? Color(nsColor: .systemRed) : Color.primary)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }

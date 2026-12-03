@@ -29,25 +29,49 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
-            miniStageSection
-            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
-            inspectorTabPills
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if model.inspectorTab == .widget, model.selectedWidgetInstanceID == nil,
-                       !model.widgetInstances.isEmpty {
-                        Menu("Edit Desktop Widget") {
-                            ForEach(model.widgetInstances) { instance in
-                                Button(instance.kind.rawValue) { model.selectWidgetInstance(instance.id) }
-                            }
-                        }
+            if model.selectedSection == .lockScreen {
+                HStack {
+                    Text("Lock Controls")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    BentoActionButton(
+                        title: model.lockScreenStudio.livePreviewActive ? "Previewing" : "Preview",
+                        symbol: "eye",
+                        prominent: true
+                    ) {
+                        model.lockScreenStudio.previewOnScreen()
                     }
-                    panelBody
+                    .disabled(model.lockScreenStudio.livePreviewActive)
                 }
                 .padding(.horizontal, 13)
                 .padding(.vertical, 11)
+                Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+                ScrollView {
+                    LockScreenInspectorControlsView(model: model.lockScreenStudio)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 11)
+                }
+            } else {
+                header
+                Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+                miniStageSection
+                Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+                inspectorTabPills
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if model.inspectorTab == .widget, model.selectedWidgetInstanceID == nil,
+                           !model.widgetInstances.isEmpty {
+                            Menu("Edit Desktop Widget") {
+                                ForEach(model.widgetInstances) { instance in
+                                    Button(instance.kind.rawValue) { model.selectWidgetInstance(instance.id) }
+                                }
+                            }
+                        }
+                        panelBody
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
+                }
             }
         }
         .frame(width: 280)
@@ -85,7 +109,7 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                         .resizable()
                         .scaledToFill()
                 } else {
-                    AppColor.bentoStageWell
+                    AppColor.bentoStageWell(isDark: isDark)
                 }
 
                 Text(formattedTime)
@@ -195,49 +219,76 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 .frame(width: 136)
             }
 
-            sliderRow("Size", valueText: "\(Int(style.fontSizeVw))%", value: Binding(
-                get: { style.fontSizeVw },
-                set: { val in desktop.updateDepth { $0.clockStyle.fontSizeVw = val } }
-            ), range: 12...32, step: 1)
+            BentoSliderRow(
+                title: "Size",
+                valueText: "\(Int(style.fontSizeVw))%",
+                value: Binding(
+                    get: { style.fontSizeVw },
+                    set: { val in desktop.updateDepth { $0.clockStyle.fontSizeVw = val } }
+                ),
+                range: 12...32,
+                step: 1
+            )
 
-            sliderRow("Weight", valueText: "\(style.fontWeight)", value: Binding(
-                get: { Double(style.fontWeight) },
-                set: { val in desktop.updateDepth { $0.clockStyle.fontWeight = Int(val.rounded()) } }
-            ), range: 300...800, step: 100)
+            BentoSliderRow(
+                title: "Weight",
+                valueText: "\(style.fontWeight)",
+                value: Binding(
+                    get: { Double(style.fontWeight) },
+                    set: { val in desktop.updateDepth { $0.clockStyle.fontWeight = Int(val.rounded()) } }
+                ),
+                range: 300...800,
+                step: 100
+            )
 
-            sliderRow("Opacity", valueText: "\(Int((style.opacity * 100).rounded()))%", value: Binding(
-                get: { style.opacity },
-                set: { val in desktop.updateDepth { $0.clockStyle.opacity = val } }
-            ), range: 0.2...1.0, step: 0.02)
+            BentoSliderRow(
+                title: "Opacity",
+                valueText: "\(Int((style.opacity * 100).rounded()))%",
+                value: Binding(
+                    get: { style.opacity },
+                    set: { val in desktop.updateDepth { $0.clockStyle.opacity = val } }
+                ),
+                range: 0.2...1.0,
+                step: 0.02
+            )
 
-            sliderRow("Y Offset", valueText: "\(Int(style.offsetYPercent))%", value: Binding(
-                get: { style.offsetYPercent },
-                set: { val in desktop.updateDepth { $0.clockStyle.offsetYPercent = val } }
-            ), range: -25...25, step: 1)
+            BentoSliderRow(
+                title: "Y Offset",
+                valueText: "\(Int(style.offsetYPercent))%",
+                value: Binding(
+                    get: { style.offsetYPercent },
+                    set: { val in desktop.updateDepth { $0.clockStyle.offsetYPercent = val } }
+                ),
+                range: -25...25,
+                step: 1
+            )
 
-            Toggle("Smart Sky Tint", isOn: Binding(
+            BentoToggleRow(title: "Smart Sky Tint", isOn: Binding(
                 get: { style.autoTint },
                 set: { val in desktop.updateDepth { $0.clockStyle.autoTint = val } }
             ))
-            .controlSize(.small)
 
-            Toggle("24-hour clock", isOn: Binding(
+            BentoToggleRow(title: "24-hour clock", isOn: Binding(
                 get: { style.use24Hour },
                 set: { val in desktop.updateDepth { $0.clockStyle.use24Hour = val } }
             ))
-            .controlSize(.small)
 
-            Toggle("Depth occlusion", isOn: Binding(
+            BentoToggleRow(title: "Depth occlusion", isOn: Binding(
                 get: { style.depthOcclusionEnabled },
                 set: { val in desktop.updateDepth { $0.clockStyle.depthOcclusionEnabled = val } }
             ))
-            .controlSize(.small)
 
             if style.depthOcclusionEnabled {
-                sliderRow("Mask opacity", valueText: "\(Int((style.depthOcclusionStrength * 100).rounded()))%", value: Binding(
-                    get: { style.depthOcclusionStrength },
-                    set: { val in desktop.updateDepth { $0.clockStyle.depthOcclusionStrength = val } }
-                ), range: 0...1, step: 0.05)
+                BentoSliderRow(
+                    title: "Mask opacity",
+                    valueText: "\(Int((style.depthOcclusionStrength * 100).rounded()))%",
+                    value: Binding(
+                        get: { style.depthOcclusionStrength },
+                        set: { val in desktop.updateDepth { $0.clockStyle.depthOcclusionStrength = val } }
+                    ),
+                    range: 0...1,
+                    step: 0.05
+                )
             }
         }
         .font(.caption)
@@ -274,23 +325,20 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 .frame(width: 136)
             }
 
-            Toggle("Show Music Dock", isOn: Binding(
+            BentoToggleRow(title: "Show Music Dock", isOn: Binding(
                 get: { comp.showMusicDock },
                 set: { val in desktop.updateDepth { $0.companions.showMusicDock = val } }
             ))
-            .controlSize(.small)
 
-            Toggle("Pin bottom-center", isOn: Binding(
+            BentoToggleRow(title: "Pin bottom-center", isOn: Binding(
                 get: { comp.musicDockPinnedToReference },
                 set: { val in desktop.updateDepth { $0.companions.musicDockPinnedToReference = val } }
             ))
-            .controlSize(.small)
 
-            Toggle("Preview sample when idle", isOn: Binding(
+            BentoToggleRow(title: "Preview sample when idle", isOn: Binding(
                 get: { comp.previewMusicDockWhenIdle },
                 set: { val in desktop.updateDepth { $0.companions.previewMusicDockWhenIdle = val } }
             ))
-            .controlSize(.small)
         }
         .font(.caption)
     }
@@ -312,32 +360,94 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 .frame(width: 144)
             }
 
-            Toggle("Top-center pill", isOn: Binding(
+            inspectorRow("Time of day") {
+                Picker("Phase", selection: Binding(
+                    get: { desktop.depth.phaseOverride?.rawValue ?? "auto" },
+                    set: { raw in
+                        desktop.updateDepth({
+                            $0.phaseOverride = raw == "auto" ? nil : DepthPhaseKind(rawValue: raw)
+                            if raw != "auto" { $0.scrubberMinutes = nil }
+                        }, animated: true)
+                    }
+                )) {
+                    Text("Auto Live").tag("auto")
+                    ForEach(DepthPhaseKind.allCases) { phase in
+                        Text(phase.title).tag(phase.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 144)
+            }
+
+            BentoToggleRow(title: "Preview time scrubber", isOn: Binding(
+                get: { desktop.depth.scrubberMinutes != nil },
+                set: { on in
+                    desktop.updateDepth({
+                        $0.scrubberMinutes = on ? 9 * 60 + 19 : nil
+                        if on { $0.phaseOverride = nil }
+                    }, animated: true)
+                }
+            ))
+
+            if let minutes = desktop.depth.scrubberMinutes {
+                BentoSliderRow(
+                    title: "Time of day",
+                    valueText: DepthWallpaperSettings.formattedClockTime(minutes: minutes, use24Hour: true),
+                    value: Binding(
+                        get: { Double(minutes) },
+                        set: { val in
+                            desktop.updateDepth({
+                                $0.phaseOverride = nil
+                                $0.scrubberMinutes = Int(val.rounded())
+                            }, animated: false)
+                        }
+                    ),
+                    range: 0...1439,
+                    step: 15
+                )
+            }
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            BentoToggleRow(title: "Top-center pill", isOn: Binding(
                 get: { comp.showTopCenterPill },
                 set: { val in desktop.updateDepth { $0.companions.showTopCenterPill = val } }
             ))
-            .controlSize(.small)
 
-            Toggle("Battery bar cluster", isOn: Binding(
+            BentoToggleRow(title: "Battery bar cluster", isOn: Binding(
                 get: { comp.showBatteryWidget },
                 set: { val in desktop.updateDepth { $0.companions.showBatteryWidget = val } }
             ))
-            .controlSize(.small)
 
-            Toggle("Monthly calendar grid", isOn: Binding(
+            BentoToggleRow(title: "Monthly calendar grid", isOn: Binding(
                 get: { comp.showCalendarWidget },
                 set: { val in desktop.updateDepth { $0.companions.showCalendarWidget = val } }
             ))
-            .controlSize(.small)
 
-            Divider()
+            inspectorRow("Displays") {
+                Picker("Companion displays", selection: Binding(
+                    get: { comp.displayPolicy },
+                    set: { policy in desktop.updateDepth { $0.companions.displayPolicy = policy } }
+                )) {
+                    ForEach(CompanionDisplayPolicy.allCases) { policy in
+                        Text(policy.title).tag(policy)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 144)
+            }
 
-            Button(desktop.depth.isEnabled ? "Refresh Desktop Layers" : "Enable 4-Layer Depth") {
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            BentoActionButton(
+                title: desktop.depth.isEnabled ? "Refresh Desktop Layers" : "Enable 4-Layer Depth",
+                symbol: "sparkles",
+                prominent: true
+            ) {
                 desktop.setDepthEnabled(true)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .frame(maxWidth: .infinity)
         }
         .font(.caption)
     }
@@ -436,21 +546,27 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 8))
 
-            if let bundled = model.matchingBundledPreset(for: w) {
-                Button(model.isInstalled(bundled) ? "Already on Desktop" : "+ Add Bundled Preset to Desktop") {
-                    if !model.isInstalled(bundled) { model.install(bundled) }
-                    model.select(bundled, navigateToGallery: false)
+            if model.isCommunityWidgetInstalled(w) {
+                HStack {
+                    AppStatusBadge(text: "Already on Desktop", tone: .positive, symbol: "checkmark.circle.fill")
+                    Spacer()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .frame(maxWidth: .infinity)
-            } else if let urlStr = w.repoUrl ?? w.downloadUrl, let url = URL(string: urlStr) {
-                Button("Open Widget Source in Browser") {
+            } else {
+                let isInstalling = model.installingWidgetIDs.contains(w.id)
+                BentoActionButton(
+                    title: isInstalling ? "Installing…" : (w.needsCommandReview ? "Review & Install" : "Install to Desktop"),
+                    symbol: isInstalling ? "arrow.down.circle" : "plus.circle.fill",
+                    prominent: true
+                ) {
+                    model.installCommunityWidget(w)
+                }
+                .disabled(isInstalling)
+            }
+
+            if let urlStr = w.repoUrl ?? w.downloadUrl, let url = URL(string: urlStr) {
+                BentoActionButton(title: "View Source on GitHub", symbol: "safari") {
                     NSWorkspace.shared.open(url)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .frame(maxWidth: .infinity)
             }
         }
     }

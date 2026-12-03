@@ -72,6 +72,12 @@ enum MenuBarStatusBuilder {
 /// than keeping a second copy of the wallpaper settings.
 @MainActor
 final class MenuBarPopoverModel: ObservableObject {
+    struct ActiveWidgetRow: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let visible: Bool
+    }
+
     @Published private(set) var mode: MenuBarDisplayMode = .phasePulse
     @Published private(set) var calm = false
     @Published private(set) var phase: DepthPhaseKind = .day
@@ -96,10 +102,13 @@ final class MenuBarPopoverModel: ObservableObject {
     @Published private(set) var isEditingLayout = false
     @Published private(set) var musicDockVisible = false
     @Published private(set) var lockPreviewActive = false
+    @Published private(set) var activeWidgets: [ActiveWidgetRow] = []
 
     var onRequestClose: (() -> Void)?
     var onOpenStudio: (() -> Void)?
     var onOpenPreferences: (() -> Void)?
+    var onOpenAddWidget: (() -> Void)?
+    var onOpenWidgetsLibrary: (() -> Void)?
     var onQuit: (() -> Void)?
     /// Called after the display-mode cycle so the status item can redraw immediately.
     var onModeChanged: (() -> Void)?
@@ -181,6 +190,16 @@ final class MenuBarPopoverModel: ObservableObject {
         isPlaying = video.isEnabled ? !video.isPaused && !video.playbackPaused : depth.isEnabled
         isEditingLayout = host.isEditingLayout
         musicDockVisible = depth.settings.companions.showMusicDock
+        activeWidgets = host.widgetIDs.map { id in
+            let descriptor = host.state.widgets[id]
+            let visible = !host.settings(for: id).hidden
+            return ActiveWidgetRow(
+                id: id,
+                title: WidgetTitleFormatter.displayTitle(id: id, filePath: descriptor?.filePath),
+                visible: visible
+            )
+        }
+        .sorted { ($0.visible ? 0 : 1, $0.title.lowercased()) < ($1.visible ? 0 : 1, $1.title.lowercased()) }
 
         switch engine {
         case .depth:
@@ -280,8 +299,31 @@ final class MenuBarPopoverModel: ObservableObject {
     }
 
     func toggleLayoutEditing() {
+        close()
         host?.toggleLayoutEditing()
         refresh()
+    }
+
+    func toggleWidgetVisibility(_ id: String) {
+        guard let host else { return }
+        let currentlyHidden = host.settings(for: id).hidden
+        host.setHidden(!currentlyHidden, for: id)
+        refresh()
+    }
+
+    func refreshWidgets() {
+        host?.refreshWidgets()
+        refresh()
+    }
+
+    func openAddWidget() {
+        close()
+        onOpenAddWidget?()
+    }
+
+    func openWidgetsLibrary() {
+        close()
+        onOpenWidgetsLibrary?()
     }
 
     func toggleMusicDock() {

@@ -259,6 +259,10 @@ struct LockScreenStudioView: View {
     @ObservedObject var model: LockScreenStudioModel
     /// Live display geometry, shared with the Displays tab.
     @ObservedObject var topology: ScreenTopologyMonitor
+    /// True in the standalone window; false inside the 3-zone Studio where Zone 3 hosts Lock controls.
+    var showsEmbeddedInspector: Bool = true
+
+    @Environment(\.colorScheme) private var colorScheme
 
     /// The display the preview describes, in points: the cards are drawn at real size and the whole
     /// screen is scaled down, so a five-card stack is previewed at the size it will really be.
@@ -268,35 +272,33 @@ struct LockScreenStudioView: View {
         return size
     }
 
-    /// Sliders keep their own copy. A SwiftUI slider on macOS can call its binding's setter while
-    /// it is being laid out, so binding straight to the saved draft let a window opening write a
-    /// new value the user never chose.
-    @State private var scale: Double = 1
-    @State private var spacing: Double = 12
     /// 1 fits the whole display. The cards are drawn at real size, so at Fit they are the size
     /// they will really be — readable for layout, not for reading text; 2× is for that.
     @State private var zoom: Double = 1
     @State private var showingReveal = false
 
     private let sidebar: CGFloat = 200
+    private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
             HStack(spacing: 0) {
                 cardList
-                Divider()
+                Divider().overlay(AppColor.bentoHairline(isDark: isDark))
                 preview
-                Divider()
-                inspector
+                if showsEmbeddedInspector {
+                    Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+                    ScrollView {
+                        LockScreenInspectorControlsView(model: model)
+                            .padding(12)
+                    }
+                    .frame(width: sidebar)
+                }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear {
-            scale = model.settings.layout.scale
-            spacing = model.settings.layout.spacing
-        }
+        .background(AppColor.bentoCanvas(isDark: isDark))
         .sheet(isPresented: $showingReveal) {
             LockToDesktopPreviewSheet(
                 sceneImage: model.sceneImage,
@@ -412,7 +414,7 @@ struct LockScreenStudioView: View {
                 clockStyle: model.clockStyle,
                 clockTint: model.clockTint
             )
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Picker("Zoom", selection: $zoom) {
                     Text("Fit").tag(1.0)
                     Text("150%").tag(1.5)
@@ -421,18 +423,21 @@ struct LockScreenStudioView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
-                .frame(width: 150)
-                Text("Shown to scale · \(model.selectedDisplayName) · \(Int(display.width))×\(Int(display.height)) pt")
-                    .font(.system(size: 10))
+                .frame(width: 140)
+                Text("Shown to scale · \(Int(display.width))×\(Int(display.height))")
+                    .font(.system(size: 10.5))
                     .lineLimit(1)
-                Spacer()
-                Text(String(format: "x %.2f   y %.2f   scale %.2f",
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
+                Text(String(format: "x %.2f y %.2f · %.2f×",
                             model.settings.layout.anchorX,
                             model.settings.layout.anchorY,
                             model.settings.layout.scale))
                     .font(.system(size: 10, design: .monospaced))
-                Text(model.settings.layout.stacksVertically ? "Stacked" : "In a row")
-                    .font(.system(size: 10))
+                    .lineLimit(1)
+                Text(model.settings.layout.stacksVertically ? "Stack" : "Row")
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
             }
             .foregroundStyle(.secondary)
         }
@@ -441,156 +446,198 @@ struct LockScreenStudioView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-
-    // MARK: Right panel
-
-    private var inspector: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("Card style")
-                    ForEach(LockScreenCardStyle.allCases) { style in
-                        Button {
-                            model.setCardStyle(style)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: style.symbol)
-                                    .font(.system(size: 10))
-                                    .frame(width: 14)
-                                Text(style.title)
-                                    .font(.system(size: 11))
-                                Spacer(minLength: 0)
-                                if model.settings.cardStyle == style {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(Color.accentColor)
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(model.settings.cardStyle == style
-                                          ? Color.accentColor.opacity(0.12)
-                                          : Color.primary.opacity(0.05))
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help(style.detail)
-                    }
-                    Text("Override one card on its row in the list.")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("Lock wallpaper")
-                    Toggle("Match the desktop picture", isOn: Binding(
-                        get: { model.settings.matchesSystemWallpaper },
-                        set: { model.setMatchesSystemWallpaper($0) }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
-                    Text("Paints this scene's frame as the Mac's desktop picture, so the native lock screen shows it behind these cards and unlocking has no seam. Your own pictures come back when you turn this off.")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("Presets")
-                    ForEach(LockScreenPreset.all) { preset in
-                        Button {
-                            model.apply(preset)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(preset.title)
-                                    .font(.system(size: 12))
-                                Spacer(minLength: 0)
-                                Image(systemName: "arrow.right.circle")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.primary.opacity(0.05))
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help(preset.detail)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("Place")
-                    // One column: two columns truncated "Below the clock" to "Below the c…".
-                    VStack(spacing: 4) {
-                        ForEach(LockScreenLayoutPreset.all) { preset in
-                            Button(action: { model.apply(preset) }) {
-                                HStack(spacing: 6) {
-                                    Text(preset.title)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.primary.opacity(0.05))
-                            )
-                            .help(preset.detail)
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("Size")
-                    HStack(spacing: 6) {
-                        Text("Scale").font(.system(size: 11))
-                        Slider(value: $scale, in: LockScreenLayout.Limits.scale, step: 0.05,
-                               onEditingChanged: { editing in
-                                   model.setScale(scale)
-                                   if !editing { model.commit() }
-                               })
-                            .onChange(of: scale) { _, value in model.setScale(value) }
-                    }
-                    HStack(spacing: 6) {
-                        Text("Spacing").font(.system(size: 11))
-                        Slider(value: $spacing, in: LockScreenLayout.Limits.spacing, step: 1,
-                               onEditingChanged: { editing in
-                                   model.setSpacing(spacing)
-                                   if !editing { model.commit() }
-                               })
-                            .onChange(of: spacing) { _, value in model.setSpacing(value) }
-                    }
-                    Toggle("Stack down the screen", isOn: Binding(
-                        get: { model.settings.layout.stacksVertically },
-                        set: { model.setVertical($0) }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
-                }
-
-                Divider()
-                Button("Reset to defaults") { model.reset() }
-                    .controlSize(.small)
-            }
-            .padding(12)
-        }
-        .frame(width: sidebar)
-    }
-
     private func sectionTitle(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.system(size: 9, weight: .bold))
             .foregroundStyle(.secondary)
             .padding(.bottom, 1)
+    }
+}
+
+/// Reusable Lock Screen controls panel hosted either in the standalone Lock Screen Studio sidebar
+/// or in the main window's Zone 3 contextual Right Inspector.
+struct LockScreenInspectorControlsView: View {
+    @ObservedObject var model: LockScreenStudioModel
+    @State private var scale: Double = 1
+    @State private var spacing: Double = 12
+
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                sectionTitle("Card style")
+                ForEach(LockScreenCardStyle.allCases) { style in
+                    let selected = model.settings.cardStyle == style
+                    Button {
+                        model.setCardStyle(style)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: style.symbol)
+                                .font(.system(size: 11))
+                                .foregroundStyle(selected ? AppColor.skyText(isDark: isDark) : .secondary)
+                                .frame(width: 14)
+                            Text(style.title)
+                                .font(.caption.weight(selected ? .semibold : .medium))
+                            Spacer(minLength: 0)
+                            if selected {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(AppColor.skyText(isDark: isDark))
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(selected ? AppColor.skyAccent.opacity(isDark ? 0.16 : 0.12) : AppColor.bentoPill(isDark: isDark))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(selected ? AppColor.skyAccent.opacity(0.45) : AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(style.detail)
+                }
+                Text("Override one card on its row in the list.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                sectionTitle("Lock wallpaper")
+                BentoToggleRow(
+                    title: "Match desktop picture",
+                    isOn: Binding(
+                        get: { model.settings.matchesSystemWallpaper },
+                        set: { model.setMatchesSystemWallpaper($0) }
+                    )
+                )
+                Text("Paints this scene's frame as the desktop picture so unlocking has no seam.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                sectionTitle("Presets")
+                ForEach(LockScreenPreset.all) { preset in
+                    Button {
+                        model.apply(preset)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(preset.title)
+                                .font(.caption.weight(.medium))
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.right.circle")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(AppColor.bentoPill(isDark: isDark))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(preset.detail)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                sectionTitle("Place")
+                VStack(spacing: 4) {
+                    ForEach(LockScreenLayoutPreset.all) { preset in
+                        Button(action: { model.apply(preset) }) {
+                            HStack(spacing: 6) {
+                                Text(preset.title)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(AppColor.bentoPill(isDark: isDark))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
+                        )
+                        .help(preset.detail)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                sectionTitle("Size")
+                BentoSliderRow(
+                    title: "Scale",
+                    valueText: String(format: "%.2f×", scale),
+                    value: $scale,
+                    range: LockScreenLayout.Limits.scale,
+                    step: 0.05
+                )
+                .onChange(of: scale) { _, value in
+                    model.setScale(value)
+                }
+
+                BentoSliderRow(
+                    title: "Spacing",
+                    valueText: "\(Int(spacing.rounded())) pt",
+                    value: $spacing,
+                    range: LockScreenLayout.Limits.spacing,
+                    step: 1
+                )
+                .onChange(of: spacing) { _, value in
+                    model.setSpacing(value)
+                }
+
+                BentoToggleRow(
+                    title: "Stack down the screen",
+                    isOn: Binding(
+                        get: { model.settings.layout.stacksVertically },
+                        set: { model.setVertical($0) }
+                    )
+                )
+            }
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            BentoActionButton(title: "Reset to Defaults", symbol: "arrow.counterclockwise") {
+                model.reset()
+                scale = model.settings.layout.scale
+                spacing = model.settings.layout.spacing
+            }
+        }
+        .onAppear {
+            scale = model.settings.layout.scale
+            spacing = model.settings.layout.spacing
+        }
+        .onChange(of: model.settings.layout.scale) { _, newValue in
+            if abs(scale - newValue) > 0.001 { scale = newValue }
+        }
+        .onChange(of: model.settings.layout.spacing) { _, newValue in
+            if abs(spacing - newValue) > 0.5 { spacing = newValue }
+        }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 10, weight: .bold))
+            .tracking(0.6)
+            .foregroundStyle(.tertiary)
     }
 }
 

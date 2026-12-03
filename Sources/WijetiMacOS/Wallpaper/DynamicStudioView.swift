@@ -9,6 +9,8 @@ struct DynamicStudioView: View {
     @ObservedObject var model: DynamicStudioModel
 
     private static let gutter = AppMetrics.paneGutter
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,10 +27,10 @@ struct DynamicStudioView: View {
                 .padding(.top, 18)
                 .padding(.bottom, 24)
             }
-            Divider()
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
             actionBar
         }
-        .background(AppColor.windowSurface)
+        .background(AppColor.bentoCanvas(isDark: isDark))
         .onDrop(of: [.fileURL], isTargeted: $model.isDropTargeted) { providers in
             model.importProviders(providers)
             return true
@@ -197,20 +199,23 @@ struct DynamicStudioView: View {
             HStack(spacing: 6) {
                 TextField("Latitude", text: $model.latitudeText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 92)
+                    .frame(width: 88)
                     .onSubmit { model.commitLocationText() }
                 TextField("Longitude", text: $model.longitudeText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 92)
+                    .frame(width: 88)
                     .onSubmit { model.commitLocationText() }
                 Button("Apply") { model.commitLocationText() }
-                Button("Use Current Location") { model.useCurrentLocation() }
-                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             HStack(spacing: 8) {
+                Button("Use Current Location") { model.useCurrentLocation() }
+                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text(model.pack.locationName ?? "No place selected")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
                 DatePicker("", selection: Binding(
                     get: { model.selectedDate },

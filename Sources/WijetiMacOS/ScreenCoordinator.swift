@@ -69,6 +69,8 @@ public final class ScreenCoordinator {
     /// Per-display geometry authored in Edit Desktop Layout.
     private let layoutStore: WidgetLayoutStore
     private var editors: [String: WidgetLayoutEditorController] = [:]
+    private var editorHUD: WidgetLayoutEditorHUDController?
+    private var appActivationObserver: NSObjectProtocol?
     private var editingLayout = false
     /// Last DOM rectangles reported by each web layer, keyed `screen-layer`.
     private var webFrameCache: [String: [String: CGRect]] = [:]
@@ -77,6 +79,9 @@ public final class ScreenCoordinator {
     private var lastWebGeometrySignature = ""
     /// Called when the editor's Hide button is used; HostApp owns the settings message.
     public var onHideWidget: ((String) -> Void)?
+    public var onEditingLayoutChange: ((Bool) -> Void)?
+    public var onRequestAddWidgetFromEditor: (() -> Void)?
+    public var onRequestAutoArrangeFromEditor: (() -> Void)?
 
     var isDepthSceneActiveOnDisplay: (String) -> Bool = { _ in false }
     var isMusicDockVisibleOnDisplay: (String) -> Bool = { _ in false }
@@ -852,16 +857,46 @@ public final class ScreenCoordinator {
         editingLayout = enabled
         if enabled {
             reanchorLayouts()
+            let hud = editorHUD ?? WidgetLayoutEditorHUDController()
+            hud.onAddWidget = { [weak self] in self?.onRequestAddWidgetFromEditor?() }
+            hud.onAutoArrange = { [weak self] in
+                self?.onRequestAutoArrangeFromEditor?()
+                self?.autoArrange()
+            }
+            hud.onDone = { [weak self] in self?.setEditingLayout(false) }
+            editorHUD = hud
+            hud.show(count: 0)
+
+            let currentPID = ProcessInfo.processInfo.processIdentifier
+            appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.processIdentifier != currentPID else { return }
+                MainActor.assumeIsolated {
+                    self?.setEditingLayout(false)
+                }
+            }
+
             // Imported widgets only reveal their frames when asked, and the overlay has nothing
             // to draw without them: read the pages first, then build the overlays.
             captureWebFrames { [weak self] in
                 MainActor.assumeIsolated { self?.rebuildEditors() }
             }
+            onEditingLayoutChange?(true)
             NSLog("layout editor: on (%d display(s), %d stored widget(s))",
                   NSScreen.screens.count, layoutStore.document.displays.count)
         } else {
+            if let appActivationObserver {
+                NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
+                self.appActivationObserver = nil
+            }
+            editorHUD?.hide()
             for editor in editors.values { editor.hide() }
             editors.removeAll()
+            onEditingLayoutChange?(false)
             NSLog("layout editor: off")
         }
         applyCalmAlpha()
@@ -1049,22 +1084,35 @@ public final class ScreenCoordinator {
             editor.hide()
         }
         editors = wanted
+        let total = screens.enumerated().reduce(0) { sum, entry in
+            sum + editorItems(
+                screenIndex: entry.offset + 1,
+                screen: entry.element,
+                webFrames: cachedWebFrames(screenIndex: entry.offset + 1),
+                area: workArea(for: entry.element)
+            ).count
+        }
+        editorHUD?.updateCount(total)
     }
 
     @MainActor
     private func refreshEditors() {
         guard editingLayout else { return }
+        var total = 0
         for (index, screen) in NSScreen.screens.enumerated() {
             let uuid = ScreenIdentity.uuid(for: screen)
             guard let editor = editors[uuid] else { continue }
+            let items = editorItems(
+                screenIndex: index + 1, screen: screen,
+                webFrames: cachedWebFrames(screenIndex: index + 1), area: workArea(for: screen)
+            )
+            total += items.count
             editor.refresh(
-                items: editorItems(
-                    screenIndex: index + 1, screen: screen,
-                    webFrames: cachedWebFrames(screenIndex: index + 1), area: workArea(for: screen)
-                ),
+                items: items,
                 externalSnapFrames: externalSnapFramesProvider?(uuid) ?? []
             )
         }
+        editorHUD?.updateCount(total)
     }
 
     private func cachedWebFrames(screenIndex: Int) -> [String: CGRect] {
@@ -1100,7 +1148,8 @@ public final class ScreenCoordinator {
                 for (id, frame) in webFrames {
                     let geometry = layoutStore.geometry(for: id, display: uuid) ?? WidgetGeometry(frame: frame)
                     itemsByID[id] = WidgetLayoutEditorController.Item(
-                        id: id, title: lastState?.widgets[id]?.filePath ?? id,
+                        id: id,
+                        title: WidgetTitleFormatter.displayTitle(id: id, filePath: lastState?.widgets[id]?.filePath),
                         frame: geometry.frame, defaultFrame: frame,
                         geometry: geometry, isWeb: true
                     )

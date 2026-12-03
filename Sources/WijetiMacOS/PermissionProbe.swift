@@ -99,6 +99,10 @@ public final class PermissionProbe: NSObject, ObservableObject, CLLocationManage
         case "location":
             done(Self.locationStatus(locationManager.authorizationStatus))
         case "notifications":
+            guard Bundle.main.bundleURL.pathExtension == "app" else {
+                done(.unknown)
+                return
+            }
             UNUserNotificationCenter.current().getNotificationSettings { settings in
                 switch settings.authorizationStatus {
                 case .notDetermined: done(.notDetermined)
@@ -216,6 +220,7 @@ public final class PermissionProbe: NSObject, ObservableObject, CLLocationManage
         case ("location", .notDetermined):
             locationManager.requestWhenInUseAuthorization()
         case ("notifications", .notDetermined):
+            guard Bundle.main.bundleURL.pathExtension == "app" else { return }
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] _, _ in
                 Task { @MainActor in self?.refresh() }
             }

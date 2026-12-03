@@ -61,6 +61,13 @@ final class DesktopPictureModel: ObservableObject {
     @Published private(set) var cacheProgress: [String: Double] = [:]
     @Published private(set) var feedMessage = ""
 
+    // macOS system wallpaper bitmap cache
+    @Published private(set) var systemCacheBytes: Int64 = 0
+    @Published private(set) var systemCacheFileCount = 0
+    @Published private(set) var systemCacheReclaimableBytes: Int64 = 0
+    @Published private(set) var systemCacheMessage = ""
+    @Published private(set) var isClearingSystemCache = false
+
     private let host: HostApp
     private var videoObserver: NSObjectProtocol?
     private var overlayObserver: NSObjectProtocol?
@@ -177,6 +184,7 @@ final class DesktopPictureModel: ObservableObject {
     }
 
     func refresh() {
+        refreshSystemCacheStats()
         let settings = host.wallpaper.settings
         mode = settings.mode
         folder = settings.folderPath ?? ""
@@ -586,6 +594,38 @@ final class DesktopPictureModel: ObservableObject {
         videoMessage = freed > 0 ? "Cleared \(Self.bytesText(freed)) of cached video." : "The cache was already empty."
     }
 
+    func refreshSystemCacheStats() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let stats = SystemWallpaperCache.shared.stats()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.systemCacheBytes = stats.totalBytes
+                self.systemCacheFileCount = stats.fileCount
+                self.systemCacheReclaimableBytes = stats.reclaimableBytes
+            }
+        }
+    }
+
+    func clearSystemWallpaperCache() {
+        guard !isClearingSystemCache else { return }
+        isClearingSystemCache = true
+        systemCacheMessage = ""
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = SystemWallpaperCache.shared.clearStale()
+            let stats = SystemWallpaperCache.shared.stats()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isClearingSystemCache = false
+                self.systemCacheBytes = stats.totalBytes
+                self.systemCacheFileCount = stats.fileCount
+                self.systemCacheReclaimableBytes = stats.reclaimableBytes
+                self.systemCacheMessage = result.freedBytes > 0
+                    ? "Freed \(Self.bytesText(result.freedBytes)) (\(result.removedCount) file(s))."
+                    : "No stale cached files to clear."
+            }
+        }
+    }
+
     static func bytesText(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
@@ -680,39 +720,444 @@ extension DesktopPicturePane {
     }
 }
 
-/// The main window's Wallpaper page: the still scenes, the live video engine and the guards
-/// that keep either of them from costing battery when the desktop is not being looked at.
+/// The main window's Wallpaper visual studio: gallery grids for Depth Scenes, Aerial Videos,
+/// and Still Picture Packs, while Clock, Dock, and Layer fine-tuning live in the Right Inspector.
 struct DesktopPicturePane: View {
+    enum GalleryTab: String, CaseIterable, Identifiable {
+        case depth = "Depth Scenes"
+        case video = "Aerial Videos"
+        case still = "Still Packs"
+        var id: String { rawValue }
+    }
+
     @ObservedObject var model: DesktopPictureModel
+    var onOpenInspectorTab: ((WidgetLibraryModel.StudioInspectorTab) -> Void)? = nil
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var tab: GalleryTab = .depth
+    @State private var feedURL = ""
+    @State private var feedTitle = ""
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    private var activeIsCustom: Bool {
+        model.depth.customPacks.contains(where: { $0.id == model.depth.activePackID })
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            AppPaneHeading(
-                title: "Wallpaper",
-                subtitle: "Live video scenes, or a picture pack that follows the sun and the sky."
-            )
-            .padding(.horizontal, AppMetrics.windowGutter)
-            .padding(.top, 18)
-            .padding(.bottom, AppMetrics.sectionSpacing)
-
-            Divider()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: AppMetrics.sectionSpacing) {
-                    DesktopDepthSectionView(model: model)
-                    DesktopVideoSectionView(model: model, telemetry: model.videoTelemetry)
-                    DesktopOverlaySectionView(model: model)
-                    DesktopStillSectionView(model: model)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                headerRow
+                switch tab {
+                case .depth:
+                    depthGallery
+                case .video:
+                    videoGallery
+                case .still:
+                    stillGallery
                 }
-                .padding(.horizontal, AppMetrics.windowGutter)
-                .padding(.top, AppMetrics.sectionSpacing)
-                .padding(.bottom, 20)
             }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
         }
-        .background(AppColor.windowSurface)
+        .background(AppColor.bentoCanvas(isDark: isDark))
         .onAppear {
             model.refresh()
             model.refreshVideo()
         }
+    }
+
+    // MARK: - Header
+
+    private var headerRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Wallpaper")
+                    .font(.title2.weight(.semibold))
+                Text("Pick a 4-layer Depth Scene, Aerial video, or solar still pack. Fine-tune Clock & Dock layers in the inspector.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            BentoPillPicker(options: GalleryTab.allCases, selection: $tab, label: \.rawValue)
+        }
+    }
+
+    // MARK: - Depth Scenes Visual Grid
+
+    private var depthGallery: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                BentoToggleRow(
+                    title: "4-Layer Depth Engine",
+                    isOn: Binding(
+                        get: { model.depth.hasActiveDisplays },
+                        set: { model.setDepthEnabled($0) }
+                    )
+                )
+                .frame(maxWidth: 230)
+
+                Spacer(minLength: 8)
+
+                BentoActionButton(title: "Attach Custom Photo…", symbol: "photo.badge.plus") {
+                    model.importCustomDepthPhoto()
+                }
+                .disabled(model.depthBusy)
+
+                BentoActionButton(title: "Import 4-Phase Folder…", symbol: "folder.badge.plus") {
+                    model.importCustomDepthFolder()
+                }
+                .disabled(model.depthBusy)
+
+                BentoActionButton(title: "Clock & Dock", symbol: "slider.horizontal.3", prominent: true) {
+                    onOpenInspectorTab?(.clock)
+                }
+            }
+            .padding(12)
+            .bentoCardSurface(radius: 13)
+
+            if !model.depthMessage.isEmpty {
+                Text(model.depthMessage)
+                    .font(.caption)
+                    .foregroundStyle(AppColor.skyText(isDark: isDark))
+            }
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 230, maximum: 340), spacing: 12)],
+                spacing: 12
+            ) {
+                ForEach(model.depthPacks) { pack in
+                    depthPackCard(pack)
+                }
+            }
+
+            if activeIsCustom || model.connectedDisplays.count > 1 {
+                HStack(spacing: 12) {
+                    if model.connectedDisplays.count > 1 {
+                        ForEach(model.connectedDisplays, id: \.uuid) { display in
+                            HStack(spacing: 6) {
+                                Text(display.name)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Picker(display.name, selection: Binding(
+                                    get: {
+                                        model.depth.displaySceneAssignments[display.uuid]
+                                            ?? model.depth.preset(forDisplayUUID: display.uuid)?.packId
+                                            ?? "__default__"
+                                    },
+                                    set: { value in
+                                        model.setDisplaySceneAssignment(
+                                            displayUUID: display.uuid,
+                                            packID: value == "__default__" ? nil : value
+                                        )
+                                    }
+                                )) {
+                                    Text("Follow default").tag("__default__")
+                                    ForEach(model.depthPacks) { pack in
+                                        Text(pack.name).tag(pack.id)
+                                    }
+                                }
+                                .labelsHidden()
+                                .controlSize(.small)
+                                .frame(maxWidth: 150)
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if activeIsCustom {
+                        BentoActionButton(title: "Custom Mask PNG…") {
+                            model.setCustomMaskOverride()
+                        }
+                        BentoActionButton(title: "Remove", role: .destructive) {
+                            model.deleteActiveCustomPack()
+                        }
+                    }
+                }
+                .padding(12)
+                .bentoCardSurface(radius: 13)
+            }
+        }
+    }
+
+    private func depthPackCard(_ pack: DepthScenePack) -> some View {
+        let active = model.depth.activePackID == pack.id && model.depth.hasActiveDisplays
+        let selected = model.depth.activePackID == pack.id
+        let previewPhase = pack.resolvedPhase(
+            at: Date(),
+            overridePhase: model.depth.phaseOverride,
+            overrideMinutes: model.depth.scrubberMinutes,
+            latitude: model.depth.latitude,
+            longitude: model.depth.longitude
+        ) ?? pack.phases.first
+        let thumbURL = previewPhase.flatMap { model.resolveDepthAssetURL($0.baseUrl) }
+
+        return Button {
+            model.setDepthPack(pack.id)
+            if !model.depth.hasActiveDisplays {
+                model.setDepthEnabled(true)
+            }
+            onOpenInspectorTab?(.scene)
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .topTrailing) {
+                    Color.clear
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .overlay {
+                            CachedThumbnailView(url: thumbURL, maxPixelSize: 560) {
+                                LinearGradient(
+                                    colors: [AppColor.bentoElevated(isDark: true), AppColor.bentoStageWell(isDark: isDark)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            }
+                        }
+                        .clipped()
+
+                    AppStatusBadge(
+                        text: active ? "Active" : (pack.isCustom ? "Custom" : "4-Layer Depth"),
+                        tone: active ? .positive : .accent
+                    )
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(8)
+                }
+
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(pack.name)
+                            .font(.callout.weight(.semibold))
+                            .lineLimit(1)
+                        Text("\(pack.phases.count) phase(s) · Depth clock & cutout")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Text(selected ? "Selected" : "Apply")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AppColor.skyText(isDark: isDark))
+                }
+                .padding(11)
+            }
+            .bentoCardSurface(radius: 14, selected: selected)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Aerial Videos Gallery
+
+    private var videoGallery: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                BentoToggleRow(
+                    title: "Live Video Engine",
+                    isOn: Binding(
+                        get: { model.video.isEnabled },
+                        set: { model.setVideoEnabled($0) }
+                    )
+                )
+                .frame(maxWidth: 210)
+
+                Spacer(minLength: 8)
+
+                BentoActionButton(title: model.videoTelemetry.videoPaused ? "Play" : "Pause", symbol: model.videoTelemetry.videoPaused ? "play.fill" : "pause.fill") {
+                    model.primaryPlaybackAction()
+                }
+                .disabled(!model.video.isEnabled)
+
+                BentoActionButton(title: "Videos Folder…", symbol: "folder") {
+                    model.chooseVideosFolder()
+                }
+
+                BentoActionButton(title: "Import Catalogue…", symbol: "square.and.arrow.down", prominent: true) {
+                    model.importCatalogue()
+                }
+            }
+            .padding(12)
+            .bentoCardSurface(radius: 13)
+
+            if model.filteredCatalogue.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "film.stack")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No Aerial Catalogue Loaded")
+                        .font(.headline)
+                    Text("Choose a folder of .mp4/.mov clips or import an Aerial videos.json catalogue to browse video scenes visually.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                    HStack(spacing: 8) {
+                        BentoActionButton(title: "Import Aerial Catalogue…", symbol: "square.and.arrow.down", prominent: true) {
+                            model.importCatalogue()
+                        }
+                        BentoActionButton(title: "Choose Videos Folder…", symbol: "folder") {
+                            model.chooseVideosFolder()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 44)
+                .bentoCardSurface(radius: 14)
+            } else {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 12)],
+                    spacing: 12
+                ) {
+                    ForEach(model.filteredCatalogue.prefix(60)) { video in
+                        aerialVideoCard(video)
+                    }
+                }
+            }
+
+            // Live Stream Feeds
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Live Streams (.mp4 / HLS .m3u8)")
+                    .font(.callout.weight(.semibold))
+                HStack(spacing: 8) {
+                    TextField("https://example.com/stream.m3u8", text: $feedURL)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Title", text: $feedTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 140)
+                    BentoActionButton(title: "Add Feed", prominent: true) {
+                        model.addFeed(title: feedTitle, urlString: feedURL, durationMinutes: "")
+                        feedURL = ""
+                        feedTitle = ""
+                    }
+                    .disabled(feedURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if !model.video.feeds.isEmpty {
+                    ForEach(model.video.feeds) { feed in
+                        HStack {
+                            Text(feed.title).font(.caption.weight(.semibold))
+                            Text(feed.kind.title).font(.caption2).foregroundStyle(.secondary)
+                            Spacer()
+                            BentoActionButton(title: "Remove", role: .destructive) {
+                                model.removeFeed(feed.id)
+                            }
+                        }
+                    }
+                }
+                if !model.feedMessage.isEmpty {
+                    Text(model.feedMessage).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .padding(13)
+            .bentoCardSurface(radius: 14)
+        }
+    }
+
+    private func aerialVideoCard(_ video: WallpaperVideo) -> some View {
+        let cached = model.isCached(video)
+        return VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .topTrailing) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [AppColor.bentoElevated(isDark: true), AppColor.bentoStageWell(isDark: isDark)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .aspectRatio(16 / 10, contentMode: .fit)
+                    .overlay {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(.white.opacity(0.78))
+                    }
+                if cached {
+                    AppStatusBadge(text: "Cached", tone: .positive)
+                        .padding(8)
+                }
+            }
+
+            Text(video.title)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+            HStack {
+                Text(video.pack ?? video.timeOfDay?.title ?? video.scene?.capitalized ?? "Aerial")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                BentoActionButton(title: "Play", prominent: true) {
+                    model.play(video)
+                }
+                if !cached {
+                    BentoActionButton(title: "Cache") {
+                        model.cacheVideo(video)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .bentoCardSurface(radius: 14)
+    }
+
+    // MARK: - Still Packs Gallery
+
+    private var stillGallery: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                BentoPillPicker(
+                    options: WallpaperMode.allCases,
+                    selection: Binding(
+                        get: { model.mode },
+                        set: { model.setMode($0) }
+                    ),
+                    label: \.title
+                )
+                Spacer(minLength: 8)
+                BentoActionButton(title: model.folder.isEmpty ? "Choose Folder…" : "Change Folder…", symbol: "folder", prominent: true) {
+                    model.chooseFolder()
+                }
+                if !model.folder.isEmpty {
+                    BentoActionButton(title: "Show in Finder") { model.revealFolder() }
+                    BentoActionButton(title: "Built-in Pack") { model.clearFolder() }
+                }
+            }
+            .padding(12)
+            .bentoCardSurface(radius: 13)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(model.summary)
+                    .font(.callout.weight(.medium))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                    ForEach(["Dawn", "Day", "Golden", "Dusk", "Night"], id: \.self) { phase in
+                        VStack(alignment: .leading, spacing: 6) {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(phaseSwatchGradient(phase))
+                                .aspectRatio(16 / 10, contentMode: .fit)
+                                .overlay(alignment: .bottomLeading) {
+                                    Text(phase)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(8)
+                                }
+                        }
+                    }
+                }
+            }
+            .padding(14)
+            .bentoCardSurface(radius: 14)
+        }
+    }
+
+    private func phaseSwatchGradient(_ phase: String) -> LinearGradient {
+        let colors: [Color] = switch phase {
+        case "Dawn": [Color(red: 0.25, green: 0.27, blue: 0.45), Color(red: 0.90, green: 0.56, blue: 0.43)]
+        case "Day": [Color(red: 0.16, green: 0.48, blue: 0.78), Color(red: 0.45, green: 0.78, blue: 0.96)]
+        case "Golden": [Color(red: 0.34, green: 0.24, blue: 0.38), Color(red: 0.95, green: 0.63, blue: 0.27)]
+        case "Dusk": [Color(red: 0.14, green: 0.17, blue: 0.32), Color(red: 0.54, green: 0.28, blue: 0.46)]
+        default: [Color(red: 0.05, green: 0.07, blue: 0.15), Color(red: 0.12, green: 0.18, blue: 0.30)]
+        }
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }

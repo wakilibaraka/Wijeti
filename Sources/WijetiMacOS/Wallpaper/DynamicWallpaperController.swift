@@ -1,6 +1,5 @@
 import AppKit
 import CoreGraphics
-import CoreImage
 import Foundation
 import WijetiCore
 
@@ -31,6 +30,7 @@ public final class DynamicWallpaperController {
     private var videoObserver: NSObjectProtocol?
     private var lastPaintedPath: String?
     private var fadeGeneration = 0
+    private var fadeWindows: [NSWindow] = []
 
     private static let activePackKey = "DynamicWallpaper.activePackID"
 
@@ -47,6 +47,7 @@ public final class DynamicWallpaperController {
     // MARK: - Lifecycle
 
     public func start() {
+        cleanFadeFiles()
         installObservers()
         guard let raw = UserDefaults.standard.string(forKey: Self.activePackKey),
               let id = UUID(uuidString: raw),
@@ -77,6 +78,7 @@ public final class DynamicWallpaperController {
         timer?.invalidate()
         timer = nil
         fadeGeneration += 1
+        dismissFadeWindows()
         guard isActive else { return }
         isActive = false
         activeFrameIndex = nil
@@ -174,14 +176,16 @@ public final class DynamicWallpaperController {
         timer?.tolerance = 5
     }
 
-    private nonisolated static let blendCIContext = CIContext(options: [.workingColorSpace: NSNull()])
-
-    /// A short in-app dissolve: macOS has no cross-fade API for a changing desktop picture, so
-    /// Wijeti writes the intermediate blends itself and swaps them in.
+    /// Cross-fades using an ephemeral desktop-level overlay window so macOS only receives a single
+    /// `setDesktopImageURL` call with the stable target frame URL (never temporary fade files).
     private func paint(frame: DynamicFrame, fadingFrom previous: DynamicFrame?) {
         guard forceDesktopPictures() else { return }
         guard let previous, previous.url != frame.url else {
-            setDesktopPicture(frame.url)
+            fadeGeneration += 1
+            dismissFadeWindows()
+            if setDesktopPicture(frame.url) {
+                SystemWallpaperCacheMaintenance.schedulePruneIfDue()
+            }
             return
         }
 
@@ -189,50 +193,74 @@ public final class DynamicWallpaperController {
         fadeGeneration = generation
         let fromURL = previous.url
         let toURL = frame.url
-        let cache = cacheDirectory
-        let steps = 5
-        for step in 1...steps {
-            let progress = Double(step) / Double(steps)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16 * Double(step)) { [weak self] in
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let previousImage = NSImage(contentsOf: fromURL)
+            Task { @MainActor [weak self] in
                 guard let self, self.fadeGeneration == generation, self.isActive else { return }
-                if progress >= 1 {
-                    self.setDesktopPicture(toURL)
-                    self.cleanFadeFiles()
-                    return
+                self.dismissFadeWindows()
+
+                if let previousImage {
+                    self.presentFadeWindows(showing: previousImage)
                 }
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    let blended = Self.blend(from: fromURL, to: toURL, progress: progress, cache: cache)
-                    Task { @MainActor [weak self] in
-                        guard let self, self.fadeGeneration == generation, self.isActive else { return }
-                        if let blended, self.setDesktopPicture(blended) {
-                            return
-                        }
-                        self.setDesktopPicture(toURL)
+
+                if self.setDesktopPicture(toURL) {
+                    SystemWallpaperCacheMaintenance.schedulePruneIfDue()
+                }
+
+                guard !self.fadeWindows.isEmpty else { return }
+                let activeWindows = self.fadeWindows
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.65
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    for window in activeWindows {
+                        window.animator().alphaValue = 0
                     }
-                }
+                }, completionHandler: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.fadeGeneration == generation else { return }
+                        self.dismissFadeWindows()
+                    }
+                })
             }
         }
     }
 
-    private nonisolated static func blend(from fromURL: URL, to toURL: URL, progress: Double, cache: URL) -> URL? {
-        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        guard let from = CIImage(contentsOf: fromURL),
-              let to = CIImage(contentsOf: toURL),
-              let filter = CIFilter(name: "CIDissolveTransition") else { return nil }
-        filter.setValue(from, forKey: kCIInputImageKey)
-        filter.setValue(to, forKey: kCIInputTargetImageKey)
-        filter.setValue(progress, forKey: kCIInputTimeKey)
-        guard let output = filter.outputImage else { return nil }
-        guard let image = blendCIContext.createCGImage(output, from: output.extent) else { return nil }
-        let url = cache.appendingPathComponent("fade-\(UUID().uuidString).jpg")
-        guard let destination = CGImageDestinationCreateWithURL(
-            url as CFURL, "public.jpeg" as CFString, 1, nil
-        ) else { return nil }
-        CGImageDestinationAddImage(destination, image, [
-            kCGImageDestinationLossyCompressionQuality: 0.9
-        ] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return url
+    private func presentFadeWindows(showing image: NSImage) {
+        let level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+        var created: [NSWindow] = []
+        for screen in NSScreen.screens {
+            let window = NSWindow(
+                contentRect: screen.frame,
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false
+            )
+            window.level = level
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.ignoresMouseEvents = true
+            window.hasShadow = false
+            window.isReleasedWhenClosed = false
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            let imageView = NSImageView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            imageView.autoresizingMask = [.width, .height]
+            imageView.imageScaling = .scaleProportionallyUpOrDown
+            imageView.image = image
+            window.contentView = imageView
+            window.orderFrontRegardless()
+            created.append(window)
+        }
+        fadeWindows = created
+    }
+
+    private func dismissFadeWindows() {
+        let existing = fadeWindows
+        fadeWindows.removeAll()
+        for window in existing {
+            window.orderOut(nil)
+            window.close()
+        }
     }
 
     /// Returns true when at least one display accepted the picture, so the caller can skip the
@@ -247,8 +275,9 @@ public final class DynamicWallpaperController {
         var painted = false
         for screen in NSScreen.screens {
             do {
-                try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
-                painted = true
+                if try DesktopPictureSetter.applyIfNeeded(url, to: screen) {
+                    painted = true
+                }
             } catch {
                 NSLog("dynamic wallpaper: could not set %@ on %@: %@",
                       url.lastPathComponent, screen.localizedName, error.localizedDescription)
@@ -280,7 +309,7 @@ public final class DynamicWallpaperController {
         for screen in NSScreen.screens {
             guard let uuid = Self.displayUUID(for: screen),
                   let url = capture.urls(forDisplayUUID: uuid) else { continue }
-            try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+            _ = try? DesktopPictureSetter.applyIfNeeded(url, to: screen)
         }
         cleanFadeFiles()
         lastPaintedPath = nil

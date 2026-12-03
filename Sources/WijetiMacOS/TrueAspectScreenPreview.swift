@@ -65,16 +65,32 @@ final class ScreenTopologyMonitor: ObservableObject {
     }
 }
 
-/// True-aspect Virtual Screen Stage for Desktop (`4-Layer Depth` + `9:19` + `Music Dock`).
+/// Interactive widget proxy rendered at 1:1 logical coordinates inside Home's Virtual Screen Canvas.
+struct CanvasWidgetItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let frame: CGRect
+    let isHidden: Bool
+}
+
+/// True-aspect Virtual Screen Stage for Desktop (`4-Layer Depth` + `9:19` + `Music Dock` + Canvas Widgets).
 struct DesktopVirtualScreenView: View {
     let logicalSize: CGSize
     @ObservedObject var desktop: DesktopPictureModel
     let installedCount: Int
     let calmDesktop: Bool
     let formattedTime: String
+    var canvasWidgets: [CanvasWidgetItem] = []
+    var editingCanvas: Bool = false
+    var selectedCanvasWidgetID: String? = nil
+    var onMoveCanvasWidget: ((String, CGRect) -> Void)? = nil
+    var onSelectCanvasWidget: ((String) -> Void)? = nil
     var onSelectLayer: ((WidgetLibraryModel.StudioInspectorTab) -> Void)?
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let isDark = colorScheme == .dark
         let phase = desktop.activeDepthPhase()
         let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
             .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 960) }
@@ -88,7 +104,7 @@ struct DesktopVirtualScreenView: View {
             )
 
             ZStack {
-                AppColor.bentoStageWell
+                AppColor.bentoStageWell(isDark: isDark)
 
                 virtualDesktopScreen(
                     baseImg: baseImg,
@@ -101,9 +117,9 @@ struct DesktopVirtualScreenView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
+                        .strokeBorder(isDark ? Color.white.opacity(0.22) : Color.black.opacity(0.16), lineWidth: 1.5)
                 )
-                .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
+                .shadow(color: .black.opacity(isDark ? 0.6 : 0.22), radius: 18, y: 8)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -230,6 +246,18 @@ struct DesktopVirtualScreenView: View {
                     }
                     .frame(width: logicalSize.width, height: logicalSize.height)
                 }
+
+                // L3b: Active Desktop Widgets rendered at 1:1 logical coordinates
+                ForEach(canvasWidgets.filter { !$0.isHidden }) { item in
+                    CanvasWidgetProxyView(
+                        item: item,
+                        boundsSize: logicalSize,
+                        editing: editingCanvas,
+                        selected: selectedCanvasWidgetID == item.id,
+                        onSelect: { onSelectCanvasWidget?(item.id) },
+                        onCommitFrame: { nextFrame in onMoveCanvasWidget?(item.id, nextFrame) }
+                    )
+                }
             }
             .frame(width: logicalSize.width, height: logicalSize.height)
             .opacity(calmDesktop ? 0.38 : 1.0)
@@ -296,6 +324,124 @@ struct DesktopVirtualScreenView: View {
     }
 }
 
+private struct CanvasWidgetProxyView: View {
+    let item: CanvasWidgetItem
+    let boundsSize: CGSize
+    let editing: Bool
+    let selected: Bool
+    let onSelect: () -> Void
+    let onCommitFrame: (CGRect) -> Void
+
+    @State private var draftFrame: CGRect?
+
+    private var activeFrame: CGRect { draftFrame ?? item.frame }
+
+    var body: some View {
+        let frame = clamp(activeFrame)
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(
+                            editing
+                                ? (selected ? AppColor.skyAccent : AppColor.skyAccent.opacity(0.75))
+                                : Color.white.opacity(0.22),
+                            lineWidth: editing ? 3 : 1.2
+                        )
+                )
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(AppColor.mintAccent)
+                        .frame(width: 8, height: 8)
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    if editing {
+                        Text("\(Int(frame.width))×\(Int(frame.height))")
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                }
+                Spacer(minLength: 0)
+                if editing {
+                    Text("Drag to move · Corner to resize")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            .padding(14)
+
+            if editing {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(AppColor.skyAccent)
+                            .frame(width: 18, height: 18)
+                            .overlay(
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(Color(red: 0.03, green: 0.07, blue: 0.11))
+                            )
+                            .padding(6)
+                            .gesture(
+                                DragGesture(minimumDistance: 1)
+                                    .onChanged { value in
+                                        var next = item.frame
+                                        next.size.width = max(WidgetGeometry.minimumSize.width, item.frame.width + value.translation.width)
+                                        next.size.height = max(WidgetGeometry.minimumSize.height, item.frame.height + value.translation.height)
+                                        draftFrame = clamp(next)
+                                    }
+                                    .onEnded { value in
+                                        var next = item.frame
+                                        next.size.width = max(WidgetGeometry.minimumSize.width, item.frame.width + value.translation.width)
+                                        next.size.height = max(WidgetGeometry.minimumSize.height, item.frame.height + value.translation.height)
+                                        let clamped = clamp(next)
+                                        draftFrame = nil
+                                        onCommitFrame(clamped)
+                                    }
+                            )
+                    }
+                }
+            }
+        }
+        .frame(width: frame.width, height: frame.height)
+        .position(x: frame.midX, y: frame.midY)
+        .contentShape(Rectangle())
+        .onTapGesture { onSelect() }
+        .gesture(
+            editing
+                ? DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        onSelect()
+                        let moved = item.frame.offsetBy(dx: value.translation.width, dy: value.translation.height)
+                        draftFrame = clamp(moved)
+                    }
+                    .onEnded { value in
+                        let moved = item.frame.offsetBy(dx: value.translation.width, dy: value.translation.height)
+                        let clamped = clamp(moved)
+                        draftFrame = nil
+                        onCommitFrame(clamped)
+                    }
+                : nil
+        )
+    }
+
+    private func clamp(_ rect: CGRect) -> CGRect {
+        let w = min(max(rect.width, WidgetGeometry.minimumSize.width), boundsSize.width)
+        let h = min(max(rect.height, WidgetGeometry.minimumSize.height), boundsSize.height)
+        let x = min(max(rect.minX, 0), max(0, boundsSize.width - w))
+        let y = min(max(rect.minY, 0), max(0, boundsSize.height - h))
+        return CGRect(x: x, y: y, width: w, height: h)
+    }
+}
+
 /// True-aspect Virtual Screen Stage for Lock Screen inside the Hero Stage.
 struct LockScreenVirtualScreenView: View {
     let logicalSize: CGSize
@@ -303,7 +449,10 @@ struct LockScreenVirtualScreenView: View {
     @ObservedObject var lockStudio: LockScreenStudioModel
     let formattedTime: String
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let isDark = colorScheme == .dark
         let phase = desktop.activeDepthPhase()
         let baseImg = phase.flatMap { desktop.resolveDepthAssetURL($0.baseUrl) }
             .flatMap { ThumbnailCache.shared.cachedOrSyncDownscaled(url: $0, maxPixelSize: 960) }
@@ -315,7 +464,7 @@ struct LockScreenVirtualScreenView: View {
             )
 
             ZStack {
-                AppColor.bentoStageWell
+                AppColor.bentoStageWell(isDark: isDark)
 
                 ZStack {
                     if let baseImg {
@@ -385,6 +534,7 @@ struct DisplaysTopologyStageView: View {
     @ObservedObject var desktop: DesktopPictureModel
 
     /// Set while a scene is being dragged over a display, for the drop outline.
+    @Environment(\.colorScheme) private var colorScheme
     @State private var dropTarget: String?
 
     private var isDepthActive: Bool { desktop.depth.hasActiveDisplays }
@@ -482,7 +632,7 @@ struct DisplaysTopologyStageView: View {
 
             sceneDragStrip
         }
-        .background(AppColor.bentoStageWell)
+        .background(AppColor.bentoStageWell(isDark: colorScheme == .dark))
     }
 
     @ViewBuilder

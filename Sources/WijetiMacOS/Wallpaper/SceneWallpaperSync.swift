@@ -144,7 +144,9 @@ final class SceneWallpaperSync {
 
     private func setDesktopPicture(_ url: URL, on screen: NSScreen) {
         do {
-            try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+            if try DesktopPictureSetter.applyIfNeeded(url, to: screen) {
+                SystemWallpaperCacheMaintenance.schedulePruneIfDue()
+            }
         } catch {
             NSLog("scene wallpaper: could not set %@: %@",
                   url.lastPathComponent, String(describing: error))

@@ -25,7 +25,8 @@ struct HomeCommandCenterView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var heroSurface: HeroSurface = .desktop
-    @State private var readinessDismissed = false
+    @State private var editingCanvas = false
+    @State private var selectedCanvasWidgetID: String?
     @State private var peerStatus: BridgePeerStatus = .notInstalled
     @State private var delegatedSurfaces: [BridgeSurface] = []
     @State private var showingLockReveal = false
@@ -36,17 +37,6 @@ struct HomeCommandCenterView: View {
         TakeoverAssessment(peerStatus: peerStatus, delegatedSurfaces: delegatedSurfaces)
     }
 
-    private var pendingPermissionsCount: Int {
-        let keyIDs = Set(["location", "accessibility", "calendars"])
-        return PermissionCatalog.all
-            .filter { keyIDs.contains($0.id) }
-            .filter {
-                let st = probe.status(for: $0)
-                return st == .notDetermined || st == .denied
-            }
-            .count
-    }
-
     private var activeEngineTitle: String {
         if desktop.depth.hasActiveDisplays { return "4-Layer Depth" }
         if desktop.video.isEnabled { return "Live Video" }
@@ -55,84 +45,42 @@ struct HomeCommandCenterView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if !readinessDismissed && (pendingPermissionsCount > 0 || takeoverAssessment.needsTakeover) {
-                    readinessBanner
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    heroStageCard
+                    telemetryBentoRow
+                    HomeSystemSettingsSection(
+                        model: model,
+                        prefs: model.preferencesModel,
+                        desktop: desktop,
+                        probe: probe,
+                        takeoverAssessment: takeoverAssessment,
+                        onNavigate: onNavigate
+                    )
+                    .id("home-system-settings")
                 }
-                heroStageCard
-                telemetryBentoRow
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .onChange(of: model.settingsFocusRequestID) { _, _ in
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    scrollProxy.scrollTo("home-system-settings", anchor: .top)
+                }
+            }
         }
         .background(AppColor.bentoCanvas(isDark: isDark))
         .onAppear {
             probe.refresh()
             refreshBridge()
             topology.refresh()
+            model.preferencesModel.reload()
         }
     }
 
     private func refreshBridge() {
         peerStatus = bridge.katiKatiStatus()
         delegatedSurfaces = bridge.katiKatiState?.delegatedSurfaces ?? []
-    }
-
-    // MARK: - Readiness Banner
-
-    private var readinessBanner: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "info.circle.fill")
-                .foregroundStyle(AppColor.skyAccent)
-                .font(.system(size: 14))
-            Text("Setup readiness:")
-                .font(.callout.weight(.semibold))
-                + Text(" " + readinessSummary)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            if pendingPermissionsCount > 0 {
-                Button("Grant Permissions") {
-                    model.preferencesModel.selectedTab = .permissions
-                    onNavigate(.settings)
-                }
-                .controlSize(.small)
-            }
-            if takeoverAssessment.needsTakeover {
-                Button("Review KatiKati") {
-                    onNavigate(.katikatiBridge)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            }
-            Button("Dismiss") { readinessDismissed = true }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(AppColor.skyAccent.opacity(isDark ? 0.11 : 0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(AppColor.skyAccent.opacity(0.28), lineWidth: 1)
-                )
-        )
-    }
-
-    private var readinessSummary: String {
-        var parts: [String] = []
-        if pendingPermissionsCount > 0 {
-            parts.append("\(pendingPermissionsCount) macOS permission(s) pending")
-        }
-        if takeoverAssessment.needsTakeover {
-            let names = takeoverAssessment.overlap.map(\.title).joined(separator: ", ")
-            parts.append("KatiKati overlap on \(names)")
-        }
-        return parts.joined(separator: " · ")
     }
 
     // MARK: - Hero Stage
@@ -171,47 +119,59 @@ struct HomeCommandCenterView: View {
             }
 
             heroPreviewCanvas(logicalSize: screenSize)
-                .frame(height: 326)
+                .frame(height: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(AppColor.bentoHairlineStrong(isDark: isDark), lineWidth: 1)
                 )
 
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(desktop.activeDepthPack()?.name ?? "Desktop Composition")
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(desktop.activeDepthPhase()?.phase.title ?? "Day") phase · \(model.installed.count) widget(s) · \(lockStudio.settings.widgets.count) lock card(s)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(desktop.activeDepthPack()?.name ?? "Desktop Composition")
+                            .font(.subheadline.weight(.semibold))
+                        Text("\(desktop.activeDepthPhase()?.phase.title ?? "Day") phase · \(model.installed.count) widget(s) · \(lockStudio.settings.widgets.count) lock card(s)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
 
-                Button(desktop.depth.isEnabled ? "Apply Scene" : "Enable Depth") {
-                    if desktop.depth.hasActiveDisplays {
-                        // Already on: `setDepthEnabled(true)` returned at its guard, so the button
-                        // was silent. Re-applying the active scene is the action the label
-                        // promises — it also re-writes the lock facet and the wallpaper match.
-                        if let active = model.scenePresets.first(where: { $0.id == model.activeScenePresetID }) {
-                            model.applyScenePreset(active.id)
+                    Spacer(minLength: 8)
+
+                    BentoActionButton(
+                        title: desktop.depth.isEnabled ? "Apply Scene" : "Enable Depth",
+                        prominent: true
+                    ) {
+                        if desktop.depth.hasActiveDisplays {
+                            if let active = model.scenePresets.first(where: { $0.id == model.activeScenePresetID }) {
+                                model.applyScenePreset(active.id)
+                            } else {
+                                desktop.updateDepth { _ in }
+                            }
                         } else {
-                            desktop.updateDepth { _ in }
+                            desktop.setDepthEnabled(true)
                         }
-                    } else {
-                        desktop.setDepthEnabled(true)
+                    }
+
+                    if heroSurface == .desktop {
+                        BentoActionButton(
+                            title: editingCanvas ? "Done Canvas" : "Edit Canvas",
+                            symbol: editingCanvas ? "checkmark.circle.fill" : "arrow.up.and.down.and.arrow.left.and.right",
+                            prominent: editingCanvas
+                        ) {
+                            editingCanvas.toggle()
+                        }
+                    }
+
+                    BentoActionButton(title: "Add Widget", symbol: "plus") {
+                        model.showAddWidgetSheet = true
+                    }
+
+                    BentoActionButton(title: "Customize Layers", symbol: "slider.horizontal.3") {
+                        model.inspectorTab = .clock
+                        model.inspectorVisible = true
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppColor.skyAccent)
-                .controlSize(.small)
-
-                Button("Customize Layers") {
-                    model.inspectorTab = .clock
-                    model.inspectorVisible = true
-                }
-                .controlSize(.small)
-
-                Spacer(minLength: 6)
 
                 sceneSwitcherStrip
             }
@@ -246,6 +206,21 @@ struct HomeCommandCenterView: View {
                 installedCount: model.installed.count,
                 calmDesktop: model.calmDesktop,
                 formattedTime: formattedHeroTime,
+                canvasWidgets: model.canvasWidgetItems(for: logicalSize),
+                editingCanvas: editingCanvas,
+                selectedCanvasWidgetID: selectedCanvasWidgetID,
+                onMoveCanvasWidget: { id, rect in
+                    var geom = model.geometry(for: id) ?? WidgetGeometry(frame: rect)
+                    geom.x = rect.minX
+                    geom.y = rect.minY
+                    geom.width = rect.width
+                    geom.height = rect.height
+                    model.applyGeometry(geom, for: id)
+                },
+                onSelectCanvasWidget: { id in
+                    selectedCanvasWidgetID = id
+                    model.selectInstalledWidgetForInspection(id)
+                },
                 onSelectLayer: { tab in
                     model.inspectorTab = tab
                     model.inspectorVisible = true
@@ -328,48 +303,50 @@ struct HomeCommandCenterView: View {
     }
 
     private var sceneSwitcherStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                ForEach(model.scenePresets.prefix(4)) { preset in
-                    let active = model.activeScenePresetID == preset.id
-                    let pack = desktop.depthPacks.first { $0.id == preset.packId } ?? desktop.depthPacks.first
-                    let thumbPath = pack?.phases.first { $0.phase.rawValue == preset.phaseMode }?.baseUrl ?? pack?.phases.first?.baseUrl
-                    let thumbURL = thumbPath.flatMap { desktop.resolveDepthAssetURL($0) }
-                    Button {
-                        model.applyScenePreset(preset.id)
-                    } label: {
-                        HStack(spacing: 7) {
-                            CachedThumbnailView(url: thumbURL, maxPixelSize: 160) {
-                                Color(wijetiHex: preset.swatchHex, fallback: AppColor.skyAccent)
-                            }
-                            .frame(width: 34, height: 24)
-                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(preset.name)
-                                    .font(.caption.weight(.semibold))
-                                    .lineLimit(1)
-                                Text("\(preset.phaseMode.capitalized)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
+        HStack(spacing: 8) {
+            ForEach(model.scenePresets.prefix(4)) { preset in
+                let active = model.activeScenePresetID == preset.id
+                let pack = desktop.depthPacks.first { $0.id == preset.packId } ?? desktop.depthPacks.first
+                let thumbPath = pack?.phases.first { $0.phase.rawValue == preset.phaseMode }?.baseUrl ?? pack?.phases.first?.baseUrl
+                let thumbURL = thumbPath.flatMap { desktop.resolveDepthAssetURL($0) }
+                Button {
+                    model.applyScenePreset(preset.id)
+                } label: {
+                    HStack(spacing: 8) {
+                        CachedThumbnailView(url: thumbURL, maxPixelSize: 160) {
+                            Color(wijetiHex: preset.swatchHex, fallback: AppColor.skyAccent)
                         }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(active ? AppColor.skyAccent.opacity(0.16) : AppColor.bentoPill(isDark: isDark))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(active ? AppColor.skyAccent : AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
-                        )
+                        .frame(width: 34, height: 24)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(preset.name)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Text("\(preset.phaseMode.capitalized)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(active ? AppColor.skyAccent.opacity(isDark ? 0.16 : 0.12) : AppColor.bentoPill(isDark: isDark))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(active ? AppColor.skyAccent : AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
+                    )
                 }
+                .buttonStyle(.plain)
             }
         }
-        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity)
     }
 
     private var formattedHeroTime: String {
@@ -413,7 +390,7 @@ struct HomeCommandCenterView: View {
                 var baseline = Path()
                 baseline.move(to: start)
                 baseline.addLine(to: end)
-                context.stroke(baseline, with: .color(.white.opacity(0.14)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                context.stroke(baseline, with: .color(.primary.opacity(isDark ? 0.14 : 0.12)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
                 var arc = Path()
                 arc.move(to: start)
@@ -441,8 +418,7 @@ struct HomeCommandCenterView: View {
                         }
                     }
                 ),
-                in: 0...1439,
-                step: 1
+                in: 0...1439
             )
             .controlSize(.small)
 
@@ -473,7 +449,7 @@ struct HomeCommandCenterView: View {
                 Spacer()
                 Text(desktop.depth.clockStyle.autoTint ? "Auto Sky · \(phase.defaultClockTint)" : "Custom Color")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(AppColor.mintAccent)
+                    .foregroundStyle(AppColor.mintText(isDark: isDark))
             }
         }
         .padding(13)
@@ -482,11 +458,15 @@ struct HomeCommandCenterView: View {
     }
 
     private var layersAndKatiKatiCard: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let sortedInstalled = model.installed.sorted { ($0.visible ? 0 : 1, $0.title) < ($1.visible ? 0 : 1, $1.title) }
+        return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Label("Active Layers & KatiKati", systemImage: "square.3.layers.3d")
                     .font(.callout.weight(.semibold))
                 Spacer()
+                BentoActionButton(title: "Add", symbol: "plus") {
+                    model.showAddWidgetSheet = true
+                }
                 Button("Bridge") { onNavigate(.katikatiBridge) }
                     .controlSize(.small)
                     .buttonStyle(.borderless)
@@ -506,6 +486,33 @@ struct HomeCommandCenterView: View {
                      visible: desktop.depth.clockStyle.opacity > 0.25,
                      tab: .clock) {
                 desktop.updateDepth { $0.clockStyle.opacity = $0.clockStyle.opacity > 0.25 ? 0.20 : 0.52 }
+            }
+
+            if !sortedInstalled.isEmpty {
+                Divider()
+                ForEach(sortedInstalled.prefix(2)) { widget in
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(widget.visible ? AppTone.positive.color : .secondary.opacity(0.4))
+                            .frame(width: 6, height: 6)
+                        Text(WidgetTitleFormatter.displayTitle(id: widget.id, filePath: widget.folder))
+                            .font(.caption)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button {
+                            model.setVisible(!widget.visible, for: widget.id)
+                        } label: {
+                            Image(systemName: widget.visible ? "eye" : "eye.slash")
+                                .font(.caption)
+                                .foregroundStyle(widget.visible ? AppColor.skyText(isDark: isDark) : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        model.selectInstalledWidgetForInspection(widget.id)
+                    }
+                }
             }
 
             Divider()
@@ -632,6 +639,358 @@ private struct HomeGuardsCard: View {
         }
         .padding(13)
         .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+}
+
+// MARK: - System & Settings Bento Section on Home
+
+private struct HomeSystemSettingsSection: View {
+    @ObservedObject var model: WidgetLibraryModel
+    @ObservedObject var prefs: PreferencesModel
+    @ObservedObject var desktop: DesktopPictureModel
+    @ObservedObject var probe: PermissionProbe
+    @ObservedObject private var updates = UpdateController.shared
+    let takeoverAssessment: TakeoverAssessment
+    let onNavigate: (WidgetLibraryModel.StudioSection) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var staleStatusMessage = ""
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                AppSectionTitle(
+                    text: WijetiL10n.localized(.homeSystemSettingsTitle),
+                    accent: AppColor.skyAccent
+                )
+                Spacer()
+                Text("⌘,")
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(AppColor.bentoPill(isDark: isDark)))
+                    .overlay(Capsule().strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+            }
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(minimum: 280), spacing: 12, alignment: .top),
+                    GridItem(.flexible(minimum: 280), spacing: 12, alignment: .top),
+                ],
+                spacing: 12
+            ) {
+                permissionsReadinessCard
+                generalAndUpdatesCard
+                guardsAndLayoutCard
+                storageAndAdvancedCard
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    // MARK: 1. Permissions & Readiness
+
+    private var permissionsReadinessCard: some View {
+        let keyIDs = ["location", "accessibility", "screenRecording"]
+        let specs = keyIDs.compactMap { PermissionCatalog.spec(id: $0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Permissions & Readiness", systemImage: "hand.raised.fill")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                BentoActionButton(title: WijetiL10n.localized(.permissionsRefresh), symbol: "arrow.clockwise") {
+                    probe.refresh()
+                }
+            }
+
+            VStack(spacing: 7) {
+                ForEach(specs) { spec in
+                    let status = probe.status(for: spec)
+                    HStack(spacing: 8) {
+                        Text(spec.title)
+                            .font(.caption.weight(.medium))
+                        Spacer(minLength: 4)
+                        PermissionBadge(status: status)
+                        if status != .granted {
+                            BentoActionButton(
+                                title: status == .notDetermined ? "Grant" : "Open",
+                                prominent: status == .notDetermined
+                            ) {
+                                probe.request(spec)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+                }
+            }
+
+            if takeoverAssessment.needsTakeover {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(AppTone.warning.color)
+                    Text("KatiKati overlap on \(takeoverAssessment.overlap.map(\.title).joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    BentoActionButton(title: "Review KatiKati", prominent: true) {
+                        onNavigate(.katikatiBridge)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppTone.warning.fill))
+            }
+
+            if !staleStatusMessage.isEmpty {
+                Text(staleStatusMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 8) {
+                BentoActionButton(title: WijetiL10n.localized(.homeFixStalePermissionButton), symbol: "wrench.and.screwdriver") {
+                    PermissionResetter.confirmAndResetStalePermissions(probe: probe) { message in
+                        staleStatusMessage = message
+                    }
+                }
+                BentoActionButton(title: "Privacy Settings") {
+                    PermissionResetter.openPrivacySettings()
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+
+    // MARK: 2. General & Updates
+
+    private var generalAndUpdatesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("General & Updates", systemImage: "gearshape.2.fill")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                AppStatusBadge(text: updates.versionDescription, tone: .neutral)
+            }
+
+            BentoToggleRow(
+                title: "Launch at login",
+                subtitle: "Start Wijeti silently in your menu bar",
+                isOn: Binding(
+                    get: { prefs.launchAtLogin },
+                    set: { prefs.setLaunchAtLogin($0) }
+                )
+            )
+
+            BentoToggleRow(
+                title: "Check for updates automatically",
+                isOn: Binding(
+                    get: { updates.automaticallyChecks },
+                    set: { updates.automaticallyChecks = $0 }
+                ),
+                disabled: !updates.isAvailable
+            )
+
+            HStack(spacing: 8) {
+                Text("Menu Bar style")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                BentoPillPicker(
+                    options: MenuBarDisplayMode.allCases,
+                    selection: Binding(
+                        get: { model.menuBarDisplayMode },
+                        set: { model.setMenuBarDisplayMode($0) }
+                    ),
+                    label: \.title
+                )
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 8) {
+                BentoActionButton(title: "Check Now", symbol: "arrow.down.circle") {
+                    updates.checkForUpdates()
+                }
+                .disabled(!updates.canCheckForUpdates)
+
+                BentoActionButton(title: "Welcome Tour", symbol: "sparkles") {
+                    model.showOnboarding()
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+
+    // MARK: 3. Guards & Layout
+
+    private var guardsAndLayoutCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Guards & Layout", systemImage: "shield.checkered")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                AppStatusBadge(
+                    text: desktop.video.guards.pauseWhenCovered ? "Guard On" : "Off",
+                    tone: desktop.video.guards.pauseWhenCovered ? .positive : .neutral
+                )
+            }
+
+            BentoToggleRow(
+                title: "Pause when wallpaper is covered",
+                isOn: Binding(
+                    get: { desktop.video.guards.pauseWhenCovered },
+                    set: { on in desktop.updateGuards { $0.pauseWhenCovered = on } }
+                )
+            )
+
+            BentoSliderRow(
+                title: "Occlusion threshold",
+                valueText: "\(Int((desktop.video.guards.clampedThreshold * 100).rounded()))%",
+                value: Binding(
+                    get: { desktop.video.guards.clampedThreshold },
+                    set: { val in desktop.updateGuards { $0.coverageThreshold = val } }
+                ),
+                range: 0.2...1.0,
+                step: 0.05
+            )
+
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                spacing: 6
+            ) {
+                BentoToggleRow(
+                    title: "Battery",
+                    isOn: Binding(
+                        get: { desktop.video.guards.pauseOnBattery },
+                        set: { on in desktop.updateGuards { $0.pauseOnBattery = on } }
+                    )
+                )
+                BentoToggleRow(
+                    title: "Low Power",
+                    isOn: Binding(
+                        get: { desktop.video.guards.pauseInLowPowerMode },
+                        set: { on in desktop.updateGuards { $0.pauseInLowPowerMode = on } }
+                    )
+                )
+                BentoToggleRow(
+                    title: "Thermal",
+                    isOn: Binding(
+                        get: { desktop.video.guards.pauseUnderThermalPressure },
+                        set: { on in desktop.updateGuards { $0.pauseUnderThermalPressure = on } }
+                    )
+                )
+                BentoToggleRow(
+                    title: "Camera",
+                    isOn: Binding(
+                        get: { desktop.video.guards.pauseWhileCameraInUse },
+                        set: { on in desktop.updateGuards { $0.pauseWhileCameraInUse = on } }
+                    )
+                )
+            }
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            BentoToggleRow(
+                title: "Auto-Arrange desktop widgets",
+                isOn: Binding(
+                    get: { prefs.autoArrange },
+                    set: { prefs.setAutoArrange($0) }
+                )
+            )
+
+            BentoToggleRow(
+                title: "Overlap warning toast",
+                isOn: Binding(
+                    get: { prefs.warnOnOverlap },
+                    set: { prefs.setWarnOnOverlap($0) }
+                )
+            )
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+
+    // MARK: 4. Storage & Advanced
+
+    private var storageAndAdvancedCard: some View {
+        let displayPath = (prefs.widgetDirectory as NSString).abbreviatingWithTildeInPath
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Storage & Advanced", systemImage: "externaldrive.fill")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                AppStatusBadge(
+                    text: prefs.serverHealthy ? "Engine Live" : "Standby",
+                    tone: prefs.serverHealthy ? .positive : .neutral
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Widgets Folder")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(displayPath)
+                    .font(.caption2.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColor.bentoElevated(isDark: isDark)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1))
+            }
+
+            Text(prefs.serverStatus.isEmpty ? "Node widget runtime ready." : prefs.serverStatus)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 0)
+
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                spacing: 8
+            ) {
+                BentoActionButton(title: "Open Widgets Folder", symbol: "folder") {
+                    prefs.revealWidgetDirectory()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                BentoActionButton(title: "Choose Folder…", symbol: "folder.badge.gearshape") {
+                    prefs.chooseWidgetDirectory()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                BentoActionButton(title: "Refresh All", symbol: "arrow.triangle.2.circlepath") {
+                    prefs.refreshAll()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                BentoActionButton(title: WijetiL10n.localized(.homeResetLayoutButton), symbol: "arrow.counterclockwise", role: .destructive) {
+                    model.resetAllWidgetLayouts()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .bentoCardSurface()
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WijetiCore
 
 /// The menu-bar item, ported from `-[UBAppDelegate addStatusItemToMenu:]` plus the
@@ -33,6 +34,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
     public var onShowPreferences: (() -> Void)?
     public var onOpenLibrary: (() -> Void)?
+    public var onOpenWidgetsLibrary: (() -> Void)?
     public var onAddWidgets: (() -> Void)?
     public var onQuit: (() -> Void)?
 
@@ -281,6 +283,14 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
             controller?.close()
             self?.onShowPreferences?()
         }
+        controller.model.onOpenAddWidget = { [weak controller, weak self] in
+            controller?.close()
+            self?.onAddWidgets?()
+        }
+        controller.model.onOpenWidgetsLibrary = { [weak controller, weak self] in
+            controller?.close()
+            (self?.onOpenWidgetsLibrary ?? self?.onOpenLibrary)?()
+        }
         controller.model.onQuit = { [weak controller, weak self] in
             controller?.close()
             self?.onQuit?()
@@ -288,6 +298,29 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         controller.model.onModeChanged = { [weak self] in self?.refreshStatusItem() }
         popoverController = controller
         return controller
+    }
+
+    @MainActor
+    public func snapshotPopoverForCapture() -> NSImage? {
+        let controller = menuBarPopover()
+        controller.model.start()
+        let size = NSSize(width: MenuBarPopoverView.width, height: MenuBarPopoverView.height)
+        let hostView = NSHostingView(rootView: MenuBarPopoverView(model: controller.model))
+        hostView.frame = NSRect(origin: .zero, size: size)
+        let win = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        win.contentView = hostView
+        win.backgroundColor = .windowBackgroundColor
+        win.orderBack(nil)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        let img = WindowSnapshot.capture(win)
+        win.orderOut(nil)
+        controller.model.stop()
+        return img
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {

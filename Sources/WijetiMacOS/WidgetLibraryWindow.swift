@@ -78,11 +78,16 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
         fatalError("WidgetLibraryWindow should not be loaded from a nib")
     }
 
-    /// "Add Widgets…" from the menu bar: bring the library forward, then pick files.
+    /// "Add Widgets…" from the menu bar: bring the studio forward and open the Add Widget sheet.
     @MainActor
     public func addWidgets() {
+        openAddWidgetSheet()
+    }
+
+    @MainActor
+    public func openAddWidgetSheet() {
         show()
-        model.chooseFilesToImport()
+        model.showAddWidgetSheet = true
     }
 
     /// Diagnostic entry point for `--dynamic-studio-samples`.
@@ -108,6 +113,16 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
         model.selectedCategory = nil
         model.selectedPreset = nil
         model.selectedCustomFolder = nil
+    }
+
+    /// Opens the library on Home and scrolls directly to System & Settings (`⌘,`).
+    @MainActor
+    public func focusHomeSettings() {
+        show()
+        model.selectedSection = .home
+        model.preferencesModel.reload()
+        model.permissionProbe.refresh()
+        model.settingsFocusRequestID += 1
     }
 
     /// Public entry point used by the app delegate and the verification runner.
@@ -411,6 +426,12 @@ public final class WidgetLibraryModel: ObservableObject {
     @Published public var communityCategory = "All"
     @Published public var communitySourceFilter: CommunitySourceFilter = .all
     @Published public var communityLimit = 60
+    @Published public var installingWidgetIDs: Set<String> = []
+    @Published public var pendingCommandReviewWidget: CommunityWidget?
+    @Published public var showAddWidgetSheet = false
+    @Published public var addWidgetURLText = ""
+    @Published public var addWidgetBusy = false
+    @Published public var addWidgetMessage = ""
     /// Whole-Mac Scene Presets (`ScenePresets.json`) synced with `wijeti-v5.html`.
     let scenePresetStore: WholeMacScenePresetStore
     @Published public private(set) var scenePresets: [WholeMacScenePreset] = []
@@ -423,10 +444,33 @@ public final class WidgetLibraryModel: ObservableObject {
         }
     }
     @Published public var inspectorVisible = true
-    @Published public var inspectorTab: StudioInspectorTab = .clock
+    @Published public var inspectorTab: StudioInspectorTab = .scene {
+        didSet {
+            if inspectorTab == .widget, selectedPreset != nil, !previewReady {
+                beginPreview()
+                if let preset = selectedPreset {
+                    previewController.show(preset, from: libraryDirectory)
+                }
+            }
+        }
+    }
+    @Published public var settingsFocusRequestID = 0
     @Published var selectedWidgetInstanceID: String?
     private var syncingCalmDesktop = false
     private var calmObserver: NSObjectProtocol?
+
+    public var menuBarDisplayMode: MenuBarDisplayMode {
+        MenuBarPreferences.load().mode
+    }
+
+    public func setMenuBarDisplayMode(_ mode: MenuBarDisplayMode) {
+        var prefs = MenuBarPreferences.load()
+        guard prefs.mode != mode else { return }
+        prefs.mode = mode
+        prefs.save()
+        NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
+        objectWillChange.send()
+    }
 
     var widgetInstances: [WidgetInstance] { host.coordinator.editableInstances }
 
@@ -794,6 +838,195 @@ public final class WidgetLibraryModel: ObservableObject {
         }
     }
 
+    public func isCommunityWidgetInstalled(_ widget: CommunityWidget) -> Bool {
+        if let bundled = matchingBundledPreset(for: widget), isInstalled(bundled) {
+            return true
+        }
+        let targetName = widget.name.lowercased()
+        let targetID = widget.id.lowercased()
+        return installed.contains { item in
+            item.title.lowercased() == targetName
+                || item.id.lowercased().contains(targetID)
+                || (item.folder?.lowercased().contains(targetID) ?? false)
+        }
+    }
+
+    public func installCommunityWidget(_ widget: CommunityWidget, bypassReview: Bool = false) {
+        if let bundled = matchingBundledPreset(for: widget) {
+            if !isInstalled(bundled) {
+                install(bundled)
+            }
+            select(bundled, navigateToGallery: false)
+            return
+        }
+        if !bypassReview, widget.needsCommandReview {
+            pendingCommandReviewWidget = widget
+            return
+        }
+        guard let rawURL = widget.downloadUrl ?? widget.repoUrl,
+              let resolved = WidgetURLResolver.resolve(rawURL) else {
+            status = "No downloadable package for \(widget.name)."
+            return
+        }
+        guard !installingWidgetIDs.contains(widget.id) else { return }
+        installingWidgetIDs.insert(widget.id)
+        status = "Downloading \(widget.name)…"
+
+        Task { @MainActor in
+            defer { self.installingWidgetIDs.remove(widget.id) }
+            do {
+                let imported = try await self.downloadAndImport(resolved: resolved, suggestedName: widget.name)
+                if imported.installed.isEmpty && !imported.skipped.isEmpty {
+                    self.status = "\(widget.name) is already installed."
+                } else if !imported.installed.isEmpty {
+                    self.status = "Installed \(widget.name)."
+                } else {
+                    self.status = imported.failures.first?.reason ?? "Could not install \(widget.name)."
+                }
+            } catch {
+                self.status = "Install failed for \(widget.name): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    public func installWidgetFromURL(_ rawURL: String) {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let resolved = WidgetURLResolver.resolve(trimmed) else {
+            addWidgetMessage = "Enter a valid https:// GitHub repository, .zip archive, .jsx, or .html URL."
+            return
+        }
+        addWidgetBusy = true
+        addWidgetMessage = "Downloading widget package…"
+        Task { @MainActor in
+            defer { self.addWidgetBusy = false }
+            do {
+                let result = try await self.downloadAndImport(resolved: resolved, suggestedName: "widget")
+                if !result.installed.isEmpty {
+                    self.addWidgetMessage = "Installed \(result.installed.count) widget(s)."
+                    self.addWidgetURLText = ""
+                    self.status = self.addWidgetMessage
+                } else if !result.skipped.isEmpty {
+                    self.addWidgetMessage = "Already installed: \(result.skipped.joined(separator: ", "))."
+                } else {
+                    self.addWidgetMessage = result.failures.first?.reason ?? "Package contained no valid widget entry."
+                }
+            } catch {
+                self.addWidgetMessage = "Download failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func downloadAndImport(
+        resolved: WidgetURLResolver.ResolvedSource,
+        suggestedName: String
+    ) async throws -> WidgetImporter.Result {
+        let urls: [URL]
+        let isArchive: Bool
+        switch resolved {
+        case .zipArchive(let candidates):
+            urls = candidates
+            isArchive = true
+        case .singleFile(let url):
+            urls = [url]
+            isArchive = false
+        }
+
+        var lastError: Error?
+        var downloadedTempFile: URL?
+        var chosenSourceURL: URL?
+
+        for candidate in urls {
+            do {
+                let (tempURL, response) = try await URLSession.shared.download(from: candidate)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    try? FileManager.default.removeItem(at: tempURL)
+                    lastError = NSError(
+                        domain: "WijetiDownload",
+                        code: http.statusCode,
+                        userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) from \(candidate.lastPathComponent)"]
+                    )
+                    continue
+                }
+                downloadedTempFile = tempURL
+                chosenSourceURL = candidate
+                break
+            } catch {
+                lastError = error
+            }
+        }
+
+        guard let downloadedTempFile, let chosenSourceURL else {
+            throw lastError ?? NSError(
+                domain: "WijetiDownload",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Could not download widget."]
+            )
+        }
+
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Wijeti-Remote-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let filename = chosenSourceURL.lastPathComponent.isEmpty
+            ? (isArchive ? "\(suggestedName).zip" : "\(suggestedName).jsx")
+            : chosenSourceURL.lastPathComponent
+        let stagedFile = staging.appendingPathComponent(filename)
+        try FileManager.default.moveItem(at: downloadedTempFile, to: stagedFile)
+
+        let importTargets: [URL]
+        if isArchive || stagedFile.pathExtension.lowercased() == "zip" {
+            let extractDir = staging.appendingPathComponent("extracted", isDirectory: true)
+            try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+            importTargets = try WidgetArchive().extract(stagedFile, into: extractDir)
+        } else {
+            importTargets = [stagedFile]
+        }
+
+        let result = try importer.importWidgets(at: importTargets)
+        for id in result.installed {
+            host.updateSettings(id) { $0.hidden = false }
+        }
+        if !result.installed.isEmpty {
+            host.reloadWidgets()
+            reload()
+        }
+        return result
+    }
+
+    func canvasWidgetItems(for logicalSize: CGSize) -> [CanvasWidgetItem] {
+        installed.enumerated().map { idx, widget in
+            let saved = geometry(for: widget.id)?.frame
+            let fallbackX = max(24, min(logicalSize.width - 344, 36 + CGFloat((idx % 3) * 340)))
+            let fallbackY = max(60, min(logicalSize.height - 220, 110 + CGFloat((idx / 3) * 200)))
+            let frame = saved ?? CGRect(x: fallbackX, y: fallbackY, width: 320, height: 180)
+            return CanvasWidgetItem(
+                id: widget.id,
+                title: WidgetTitleFormatter.displayTitle(id: widget.id, filePath: widget.folder),
+                frame: frame,
+                isHidden: !widget.visible
+            )
+        }
+    }
+
+    public func selectInstalledWidgetForInspection(_ widgetID: String) {
+        inspectorVisible = true
+        if widgetInstances.contains(where: { $0.id == widgetID }) {
+            selectWidgetInstance(widgetID)
+            return
+        }
+        if let widget = installed.first(where: { $0.id == widgetID }) {
+            if let folder = widget.folder, let preset = preset(forKey: folder) {
+                select(preset, navigateToGallery: false)
+                return
+            }
+            selectedPreset = nil
+            selectedWidgetInstanceID = nil
+            selectedCustomFolder = widget.folder
+            inspectorTab = .widget
+        }
+    }
+
     public func selectCommunityWidget(_ widget: CommunityWidget) {
         selectedWidgetInstanceID = nil
         selectedCommunityWidget = widget
@@ -832,7 +1065,7 @@ public final class WidgetLibraryModel: ObservableObject {
     // MARK: - Preview selection
 
     /// Selects a preset and shows it in the preview pane. Nothing is installed.
-    public func select(_ preset: Preset, navigateToGallery: Bool = true) {
+    public func select(_ preset: Preset, navigateToGallery: Bool = true, switchInspectorTab: Bool = true) {
         if navigateToGallery {
             switch selectedSection {
             case .allWidgets, .katikatiOriginals, .installedWidgets, .category:
@@ -841,12 +1074,14 @@ public final class WidgetLibraryModel: ObservableObject {
                 selectedSection = .allWidgets
             }
         }
-        inspectorTab = .widget
         selectedCustomFolder = nil
         selectedWidgetInstanceID = nil
         selectedPreset = preset
-        beginPreview()
-        previewController.show(preset, from: libraryDirectory)
+        if switchInspectorTab {
+            inspectorTab = .widget
+            beginPreview()
+            previewController.show(preset, from: libraryDirectory)
+        }
     }
 
     /// Clears the last preview outcome before a new request. The failure flag used to survive a
@@ -860,11 +1095,11 @@ public final class WidgetLibraryModel: ObservableObject {
         previewStatus = previewReady ? "Switching preview…" : "Starting preview…"
     }
 
-    /// First run of the window: pick something so the gallery preview is never dead space,
-    /// without navigating away from the Home Command Center on launch.
+    /// First run of the window: seed a preset quietly without stealing the inspector tab away
+    /// from `Scene` or starting a loading spinner on launch.
     public func autoSelectIfNeeded() {
         guard selectedPreset == nil, let first = catalog.presets.first else { return }
-        select(first, navigateToGallery: false)
+        select(first, navigateToGallery: false, switchInspectorTab: false)
     }
 
     /// Re-issues the current selection after a stop (the window was closed).
@@ -1379,6 +1614,15 @@ public final class WidgetLibraryModel: ObservableObject {
         guard let screen = NSScreen.main else { return }
         host.coordinator.resetGeometry(for: widgetID, on: screen)
         status = "Reset \(widgetID) to its default position"
+    }
+
+    public func resetAllWidgetLayouts() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        for widget in installed {
+            host.coordinator.resetGeometry(for: widget.id, on: screen)
+        }
+        host.coordinator.refresh()
+        status = "Reset widget layouts to defaults."
     }
 
     public func centerOnScreen(_ widgetID: String) {

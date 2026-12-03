@@ -160,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appliedState = false
     private var pendingPreferences = false
     private var pendingLibrary = false
+    private var studioHiddenForLayoutEdit = false
     private var onboarding: OnboardingWindowController
     private var takeover: TakeoverWindowController
     private var presetVerifier: PresetVerifier?
@@ -217,8 +218,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         super.init()
 
-        tray.onShowPreferences = { [weak self] in self?.preferences.show() }
+        host.coordinator.onEditingLayoutChange = { [weak self] editing in
+            guard let self else { return }
+            if editing {
+                if self.library.window?.isVisible == true {
+                    self.studioHiddenForLayoutEdit = true
+                    self.library.window?.orderOut(nil)
+                }
+            } else if self.studioHiddenForLayoutEdit {
+                self.studioHiddenForLayoutEdit = false
+                self.library.show()
+            }
+        }
+        host.coordinator.onRequestAddWidgetFromEditor = { [weak self] in
+            guard let self else { return }
+            self.studioHiddenForLayoutEdit = false
+            self.host.coordinator.setEditingLayout(false)
+            self.library.openAddWidgetSheet()
+        }
+
+        tray.onShowPreferences = { [weak self] in self?.library.focusHomeSettings() }
         tray.onOpenLibrary = { [weak self] in self?.library.show() }
+        tray.onOpenWidgetsLibrary = { [weak self] in
+            self?.library.show()
+            self?.library.model.selectedSection = .allWidgets
+        }
         tray.onAddWidgets = { [weak self] in self?.library.addWidgets() }
         tray.onQuit = { NSApp.terminate(nil) }
         preferences.onOpenLibrary = { [weak self] in self?.library.show() }
@@ -258,7 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.library.show()
                     self.libraryDidShow()
                 } else {
-                    self.preferences.show()
+                    self.library.focusHomeSettings()
                 }
             }
             self.scheduleSnapshotIfNeeded()
@@ -449,7 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.library.show()
                     self.libraryDidShow()
                 } else {
-                    self.preferences.show()
+                    self.library.focusHomeSettings()
                 }
             }
         }
@@ -651,7 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Menu item targets stay `nil` so AppKit resolves them through the responder chain, which
     // ends here at the app delegate — the same route the status menu already relies on.
-    @objc private func showPreferences(_ sender: Any?) { preferences.show() }
+    @objc private func showPreferences(_ sender: Any?) { library.focusHomeSettings() }
     @objc private func showLibrary(_ sender: Any?) { library.show() }
     @objc private func showLockStudio(_ sender: Any?) { host.lockScreenStudio.show() }
     @objc private func toggleLayoutEditing(_ sender: Any?) { host.toggleLayoutEditing() }
@@ -706,11 +730,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.appearance = appearance.appearance
                 settle()
 
-                // Regular width: Home Command Center + Settings.
+                // Regular width: Home Command Center + Settings + Menu Bar Popover.
                 NSLog("ui capture: settings layout (regular) — %@", self.preferences.layoutSummary)
                 self.library.model.selectedSection = .home
                 settle(0.5)
                 captures.append(("library-\(appearance.suffix).png", self.library.snapshotWindowImage()))
+                captures.append(("menubar-popover-\(appearance.suffix).png", self.tray.snapshotPopoverForCapture()))
                 for tab in PreferencesModel.Tab.allCases {
                     self.preferences.select(tab: tab)
                     settle(0.5)
@@ -721,9 +746,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 captures.append(("onboarding-\(appearance.suffix).png", self.onboarding.snapshotWindowImage()))
 
-                // Every library section, including Settings embedded in the library. This is
-                // where the single rail, the pane picker (no nested sidebar) and the card
-                // surface are visible together.
                 let sections: [(name: String, section: WidgetLibraryModel.StudioSection)] = [
                     ("wallpapers", .wallpapers),
                     ("lock", .lockScreen),
@@ -732,7 +754,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     ("originals", .katikatiOriginals),
                     ("installed", .installedWidgets),
                     ("katikati", .katikatiBridge),
-                    ("settings-embedded", .settings),
                     ("home", .home),
                 ]
                 for entry in sections {
@@ -744,17 +765,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     ))
                 }
 
-                // Every pane inside the embedded Settings, not just the one the picker opens
-                // on. This is what proves the pane picker never leaves an empty detail column.
-                self.library.model.selectedSection = .settings
-                for tab in PreferencesModel.Tab.allCases {
-                    self.library.model.preferencesModel.selectedTab = tab
-                    settle(0.6)
-                    captures.append((
-                        "library-settings-\(tab.rawValue)-\(appearance.suffix).png",
-                        self.library.snapshotWindowImage()
-                    ))
-                }
+                // Home System & Settings Bento section (⌘, focus target).
+                self.library.focusHomeSettings()
+                settle(0.8)
+                captures.append((
+                    "library-home-settings-\(appearance.suffix).png",
+                    self.library.snapshotWindowImage()
+                ))
 
                 // A half-screen tile: test compact Widget Gallery and Preview panes.
                 self.library.model.selectedSection = .allWidgets
@@ -781,6 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSLog("ui capture: settings layout — %@", self.preferences.layoutSummary)
 
                 self.library.model.selectedSection = .home
+                self.library.model.inspectorTab = .scene
                 self.library.window?.setContentSize(regularSize)
                 self.preferences.resizeForCapture(width: 860, height: 640)
                 settle(0.5)

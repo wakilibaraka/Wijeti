@@ -290,3 +290,15 @@
 "desktopWarningDockSingle" = "{count} 個のウィジェットが Dock の下に隠れる可能性があります（{names}）。";
 "desktopWarningDockPlural" = "{count} 個のウィジェットが Dock の下に隠れる可能性があります（{names}）。";
 "desktopWarningAction" = "自動整列で移動するか、デスクトップウィジェットでこの警告をオフにしてください。";
+
+// Home System & Settings + Bento studio updates
+"studioCommunitySidebar" = "コミュニティ";
+"homeSystemSettingsTitle" = "システムと設定";
+"homeFixStalePermissionButton" = "古い権限を修復…";
+"homeResetLayoutButton" = "レイアウトをリセット";
+"katikatiOriginalsSubtitle" = "同梱の KatiKati デスクトップウィジェットをすぐに追加できます。";
+"katikatiBuiltInWidgetsTitle" = "内蔵 KatiKati ウィジェット";
+"installedEmptyTitle" = "ウィジェットが未インストール";
+"installedEmptySubtitle" = "555件以上のコミュニティウィジェットと KatiKati Originals を探しましょう。";
+"installedBrowseCommunityButton" = "コミュニティを見る";
+"addWidgetSheetTitle" = "ウィジェットを追加";

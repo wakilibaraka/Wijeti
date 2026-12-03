@@ -73,4 +73,59 @@ final class StudioNavigationTests: XCTestCase {
         model.select(preset)
         XCTAssertEqual(model.selectedSection, .category("Weather"))
     }
+
+    func testInspectorDefaultsToSceneAndSettingsFocusUpdatesHome() {
+        let model = WidgetLibraryModel(host: host, presetsDirectory: scratch)
+        XCTAssertEqual(model.inspectorTab, .scene)
+
+        let preset = Preset(
+            id: "digital-clock",
+            title: "Digital Clock",
+            category: "Clock",
+            description: "Clock",
+            entry: "index.jsx",
+            source: "Bundled"
+        )
+        model.select(preset, navigateToGallery: false, switchInspectorTab: false)
+        XCTAssertEqual(model.inspectorTab, .scene)
+
+        let window = WidgetLibraryWindow(model: model)
+        let before = model.settingsFocusRequestID
+        model.selectedSection = .allWidgets
+        window.focusHomeSettings()
+        XCTAssertEqual(model.selectedSection, .home)
+        XCTAssertEqual(model.settingsFocusRequestID, before + 1)
+
+        model.resetAllWidgetLayouts()
+        XCTAssertEqual(model.status, "Reset widget layouts to defaults.")
+    }
+
+    func testEditLayoutWindowStaysBelowNormalApps() {
+        let controller = WidgetLayoutEditorController(
+            displayUUID: "test-display",
+            workArea: CGRect(x: 0, y: 0, width: 1200, height: 800)
+        )
+        XCTAssertLessThan(controller.windowLevel.rawValue, NSWindow.Level.normal.rawValue)
+    }
+
+    func testMenuBarPopoverListsActiveWidgetsAndTogglesVisibility() {
+        host.state = WidgetStateResponse(
+            widgets: [
+                "getting-started-index-jsx": WidgetDescriptor(id: "getting-started-index-jsx", filePath: "getting-started/index.jsx", mtime: "0"),
+                "digital-clock-index-jsx": WidgetDescriptor(id: "digital-clock-index-jsx", filePath: "digital-clock/index.jsx", mtime: "0"),
+            ],
+            settings: [
+                "getting-started-index-jsx": WidgetSettings(hidden: true),
+                "digital-clock-index-jsx": WidgetSettings(hidden: false),
+            ],
+            screens: [1]
+        )
+        let popover = MenuBarPopoverModel(host: host)
+        popover.refresh()
+        XCTAssertEqual(popover.activeWidgets.map(\.title), ["Digital Clock", "Getting Started"])
+        XCTAssertEqual(popover.activeWidgets.map(\.visible), [true, false])
+
+        popover.toggleWidgetVisibility("getting-started-index-jsx")
+        XCTAssertEqual(popover.activeWidgets.first(where: { $0.id == "getting-started-index-jsx" })?.visible, true)
+    }
 }

@@ -157,7 +157,7 @@ struct KatiKatiBridgePane: View {
     private var domesticatedCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Domesticated KatiKati Originals")
+                Text(WijetiL10n.localized(.katikatiBuiltInWidgetsTitle))
                     .font(.headline)
                 Spacer()
                 Button("Browse All Widgets") {

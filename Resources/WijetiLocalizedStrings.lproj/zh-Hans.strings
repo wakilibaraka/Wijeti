@@ -290,3 +290,15 @@
 "desktopWarningDockSingle" = "{count} 个小组件可能位于 Dock 下方（{names}）。";
 "desktopWarningDockPlural" = "{count} 个小组件可能位于 Dock 下方（{names}）。";
 "desktopWarningAction" = "“自动排列”会将它们移开，或在桌面小组件中关闭此警告。";
+
+// Home System & Settings + Bento studio updates
+"studioCommunitySidebar" = "社区";
+"homeSystemSettingsTitle" = "系统与设置";
+"homeFixStalePermissionButton" = "修复失效权限…";
+"homeResetLayoutButton" = "重置布局";
+"katikatiOriginalsSubtitle" = "内置 KatiKati 桌面小组件，即刻添加使用。";
+"katikatiBuiltInWidgetsTitle" = "内置 KatiKati 小组件";
+"installedEmptyTitle" = "尚未安装小组件";
+"installedEmptySubtitle" = "浏览 555+ 社区小组件和 KatiKati Originals 来添加第一个小组件。";
+"installedBrowseCommunityButton" = "浏览社区";
+"addWidgetSheetTitle" = "添加小组件";

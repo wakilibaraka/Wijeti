@@ -8,6 +8,7 @@ struct DesktopStillSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppMetrics.sectionSpacing) {
             pictureCard
+            systemCacheCard
             lockScreenCard
             followsCard
         }
@@ -56,6 +57,28 @@ struct DesktopStillSectionView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(model.folder)
+            }
+        }
+    }
+
+    private var systemCacheCard: some View {
+        PaneCard(
+            title: "macOS Wallpaper Cache",
+            note: "macOS stores an uncompressed bitmap for each desktop picture you apply. Wijeti automatically trims stale copies above 250 MB and keeps the active display pictures intact."
+        ) {
+            HStack(spacing: 10) {
+                Text("Cached: \(DesktopPictureModel.bytesText(model.systemCacheBytes)) (\(model.systemCacheFileCount) file(s))")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button("Clear Cache") { model.clearSystemWallpaperCache() }
+                    .disabled(model.isClearingSystemCache || model.systemCacheReclaimableBytes == 0)
+            }
+
+            if !model.systemCacheMessage.isEmpty {
+                Text(model.systemCacheMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
