@@ -290,3 +290,5 @@
 "desktopWarningDockSingle" = "{count} 個小工具可能位於 Dock 下方（{names}）。";
 "desktopWarningDockPlural" = "{count} 個小工具可能位於 Dock 下方（{names}）。";
 "desktopWarningAction" = "「自動排列」會將它們移開，或在桌面小工具中關閉此警告。";
+
+"shareInlineWidgets" = "與 KatiKati 分享時鐘和今日進度";

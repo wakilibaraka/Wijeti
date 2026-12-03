@@ -1348,6 +1348,7 @@ public final class ScreenCoordinator {
             overlap: placement.overlap.rawValue
         )
         let screens = NSScreen.screens
+        let shareInline = UserDefaults.standard.bool(forKey: InlineWidgetKind.sharingKey)
         var publications: [WidgetPublication] = []
         for (key, entry) in nativeCanvases.sorted(by: { $0.key < $1.key }) {
             guard let screenID = Int(key.split(separator: "-").first ?? ""),
@@ -1356,6 +1357,11 @@ public final class ScreenCoordinator {
             for card in entry.controller.placements {
                 let frame = entry.controller.frames[card.id]
                     ?? CGRect(x: card.x, y: card.y, width: card.width, height: card.height)
+                let inlineKind: InlineWidgetKind? = switch (shareInline, card.kind) {
+                case (true, .digitalClock), (true, .flipClock): .clock
+                case (true, .dayProgress): .dayProgress
+                default: nil
+                }
                 publications.append(WidgetPublication(
                     id: card.id,
                     title: card.kind.rawValue,
@@ -1367,7 +1373,8 @@ public final class ScreenCoordinator {
                         y: area.maxY - frame.maxY,
                         width: frame.width,
                         height: frame.height
-                    )
+                    ),
+                    inlineKind: inlineKind
                 ))
             }
         }
@@ -1390,7 +1397,7 @@ public final class ScreenCoordinator {
                 rect: BridgeRect(workArea(for: screen))
             )
         }
-        let signature = layout.dockClearance + "|" + layout.overlap + "|"
+        let signature = layout.dockClearance + "|" + layout.overlap + "|" + String(shareInline) + "|"
             + publications.map { "\($0.id)@\($0.frame?.x ?? 0),\($0.frame?.y ?? 0),\($0.frame?.width ?? 0)x\($0.frame?.height ?? 0)" }
                 .joined(separator: ";")
             + "|roles=" + roles.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }

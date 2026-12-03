@@ -290,3 +290,5 @@
 "desktopWarningDockSingle" = "{count} widget peut se trouver sous le Dock ({names}).";
 "desktopWarningDockPlural" = "{count} widgets peuvent se trouver sous le Dock ({names}).";
 "desktopWarningAction" = "Ranger automatiquement les dégage, ou désactivez cet avertissement dans Widgets du bureau.";
+
+"shareInlineWidgets" = "Partager l’horloge et la progression de la journée avec KatiKati";

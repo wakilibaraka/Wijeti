@@ -290,3 +290,5 @@
 "desktopWarningDockSingle" = "{count} Widget könnte unter dem Dock liegen ({names}).";
 "desktopWarningDockPlural" = "{count} Widgets könnten unter dem Dock liegen ({names}).";
 "desktopWarningAction" = "Automatisch anordnen räumt sie weg, oder schalte diese Warnung in Desktop-Widgets aus.";
+
+"shareInlineWidgets" = "Uhr und Tagesfortschritt mit KatiKati teilen";

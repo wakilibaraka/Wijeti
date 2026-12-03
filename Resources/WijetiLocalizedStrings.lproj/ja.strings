@@ -290,3 +290,5 @@
 "desktopWarningDockSingle" = "{count} 個のウィジェットが Dock の下に隠れる可能性があります（{names}）。";
 "desktopWarningDockPlural" = "{count} 個のウィジェットが Dock の下に隠れる可能性があります（{names}）。";
 "desktopWarningAction" = "自動整列で移動するか、デスクトップウィジェットでこの警告をオフにしてください。";
+
+"shareInlineWidgets" = "時計と一日の進み具合をKatiKatiと共有";

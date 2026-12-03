@@ -290,3 +290,5 @@
 "desktopWarningDockSingle" = "{count} widget puede quedar bajo el Dock ({names}).";
 "desktopWarningDockPlural" = "{count} widgets pueden quedar bajo el Dock ({names}).";
 "desktopWarningAction" = "Organizar automáticamente los despeja, o desactiva este aviso en Widgets de escritorio.";
+
+"shareInlineWidgets" = "Compartir el reloj y el progreso del día con KatiKati";

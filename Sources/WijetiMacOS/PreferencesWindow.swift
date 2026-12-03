@@ -227,6 +227,7 @@ public final class PreferencesModel: ObservableObject {
 }
 
 struct WidgetSettingsView: View {
+    @AppStorage(InlineWidgetKind.sharingKey) private var sharesInlineWidgets = false
     @ObservedObject var model: PreferencesModel
     @ObservedObject var probe: PermissionProbe
     @ObservedObject var sources: DataSourceSettings
@@ -436,6 +437,11 @@ struct WidgetSettingsView: View {
                 + "add ⌥ for an 8 pt grid."
         ) {
             VStack(alignment: .leading, spacing: 10) {
+                Toggle(isOn: $sharesInlineWidgets) {
+                    Text(verbatim: WijetiL10n.localized(.shareInlineWidgets))
+                }
+                    .toggleStyle(.checkbox)
+
                 Toggle("Arrange automatically", isOn: Binding(
                     get: { model.autoArrange },
                     set: { model.setAutoArrange($0) }

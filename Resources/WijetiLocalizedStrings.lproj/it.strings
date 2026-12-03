@@ -290,3 +290,5 @@
 "desktopWarningDockSingle" = "{count} widget potrebbe finire sotto il Dock ({names}).";
 "desktopWarningDockPlural" = "{count} widget potrebbero finire sotto il Dock ({names}).";
 "desktopWarningAction" = "Disponi automaticamente li libera, oppure disattiva questo avviso in Widget desktop.";
+
+"shareInlineWidgets" = "Condividi l’orologio e l’avanzamento della giornata con KatiKati";

@@ -290,3 +290,5 @@
 "desktopWarningDockSingle" = "{count} 个小组件可能位于 Dock 下方（{names}）。";
 "desktopWarningDockPlural" = "{count} 个小组件可能位于 Dock 下方（{names}）。";
 "desktopWarningAction" = "“自动排列”会将它们移开，或在桌面小组件中关闭此警告。";
+
+"shareInlineWidgets" = "与 KatiKati 共享时钟和今日进度";
