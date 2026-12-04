@@ -1553,9 +1553,7 @@ public final class WidgetLibraryModel: ObservableObject {
     /// extracted there), a bare `.jsx` / `.coffee` / `.js`, an `.html` page, or markdown/text.
     /// A rejected file gets a visible, localized message instead of a silent nothing.
     public func importDropped(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        let usable = urls.filter { importer.canImport($0) || WidgetImporter.isStandaloneManifest($0) }
-        guard !usable.isEmpty else {
+        guard !urls.isEmpty else {
             status = WijetiL10n.localized(.widgetDropUnsupported)
             return
         }
@@ -1564,7 +1562,7 @@ public final class WidgetLibraryModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             do {
-                let result = try self.importer.importWidgets(at: usable)
+                let result = try self.importer.importWidgets(at: urls)
                 DispatchQueue.main.async { self.finishImport(result) }
             } catch {
                 DispatchQueue.main.async {
@@ -1583,10 +1581,12 @@ public final class WidgetLibraryModel: ObservableObject {
         if !result.skipped.isEmpty {
             parts.append("\(WijetiL10n.localized(.widgetDropAlreadyInstalled)): \(result.skipped.joined(separator: ", "))")
         }
-        if let failure = result.failures.first {
-            parts.append("\(WijetiL10n.localized(.widgetDropImportFailed)): \(failure.reason)")
+        for failure in result.failures {
+            parts.append("\(WijetiL10n.localized(.widgetDropImportFailed)): \(failure.url.lastPathComponent) — \(failure.reason)")
         }
         status = parts.isEmpty ? WijetiL10n.localized(.widgetDropImportFailed) : parts.joined(separator: " · ")
+        // The packaged drop run greps this line to prove what the drop path did.
+        NSLog("import: %@", status)
         guard !result.installed.isEmpty else { return }
         host.reloadWidgets()
         reload()
@@ -1740,11 +1740,15 @@ public final class WidgetLibraryModel: ObservableObject {
             NSWorkspace.shared.activateFileViewerSelecting([directory])
             return
         }
-        guard NSWorkspace.shared.open(entry) else {
-            status = "Nothing is set to open \(entry.lastPathComponent) — use Reveal and pick an app."
+        guard let editor = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else {
+            status = "No text editor was found. Use Reveal to open the file in your editor."
             return
         }
-        status = "Editing \(entry.lastPathComponent)."
+        NSWorkspace.shared.open([entry], withApplicationAt: editor, configuration: .init()) { [weak self] _, error in
+            DispatchQueue.main.async {
+                self?.status = error.map { $0.localizedDescription } ?? "Editing \(entry.lastPathComponent)."
+            }
+        }
     }
 
     /// Opens a bundled widget's entry file in whatever the user has set as their editor.

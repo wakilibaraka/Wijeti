@@ -129,7 +129,7 @@ struct AddWidgetSheet: View {
                 Image(systemName: "arrow.down.doc")
                     .font(.system(size: 30, weight: .light))
                     .foregroundStyle(AppColor.skyText(isDark: isDark))
-                Text("Drop a .widget folder, .zip archive, .jsx, .coffee, or .html file")
+                Text(WijetiL10n.localized(.widgetDropUnsupported))
                     .font(.callout.weight(.medium))
                 Text("Widgets are copied cleanly into your Wijeti widgets folder.")
                     .font(.caption)

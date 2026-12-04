@@ -198,8 +198,32 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
     }
 
     func snapshot(completion: @escaping (NSImage?) -> Void) {
-        webView.takeSnapshot(with: nil) { image, _ in
-            completion(image)
+        webView.takeSnapshot(with: nil) { [weak self] image, _ in
+            if let image {
+                completion(image)
+                return
+            }
+            // WebKit refuses a snapshot while the window is not on screen (another Space,
+            // a locked display, a full-screen app over the desktop). The print renderer does
+            // not need a backing store, so the automated check still gets pixels.
+            guard let self else { completion(nil); return }
+            self.snapshotViaPDF(completion: completion)
+        }
+    }
+
+    private func snapshotViaPDF(completion: @escaping (NSImage?) -> Void) {
+        webView.createPDF { result in
+            guard case let .success(data) = result,
+                  let document = NSPDFImageRep(data: data),
+                  let page = document.pageCount > 0 ? NSImage(size: document.bounds.size) : nil
+            else {
+                completion(nil)
+                return
+            }
+            page.lockFocus()
+            document.draw(in: document.bounds)
+            page.unlockFocus()
+            completion(page)
         }
     }
 
@@ -212,7 +236,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         guard message.name == "uebersicht", let body = message.body as? String else { return }
         switch body {
         case "widgetEnter":
-            window?.ignoresMouseEvents = false
+            window?.ignoresMouseEvents = !widgetsInteractive
         case "widgetLeave":
             // With Interactive Widgets on, leaving the hovered element must not close the window
             // again — the desktop stays yours only while the switch is off.
