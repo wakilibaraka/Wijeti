@@ -13,7 +13,7 @@ Investigation first, then increments. Everything below was checked against a pac
 | 4 | Widget **buttons cannot be clicked**. Every desktop window sets `ignoresMouseEvents = true` except while Edit Desktop Layout is on. | `DesktopWindow.setType`, `WidgetWebViewController:212`. | `DesktopWindow.swift` |
 | 5 | There is **no code editor path**: installed widgets and presets offer "Reveal" only, and community widgets are installed JSX copies, so the source exists but nothing opens it for editing. | `WidgetLibraryView` rows: `Reveal`, `Reveal Source`. | `WidgetLibraryModel.revealSource(for:)` |
 | 6 | Imports already accept `.widget` folders, `.zip`, `.jsx`, `.coffee`, `.js`, `.html`/`.htm` — but only through the Add Widget sheet's drop target and the library window drop. HTML is wrapped into a generated `index.jsx`. | `WidgetImporter.entryExtensions` / `htmlExtensions`; `AddWidgetSheet` copy. | `WidgetImporter.swift` |
-| 7 | The Depth clock and widget cards share the same canvas: nothing reserves the clock band, so a card can land on the big clock. | `NativeWidgetLayout.placements` only knows card rects and the canvas. | `NativeWidgetLayout` |
+| 7 | The Depth clock and widget cards share the same canvas: nothing reserved the clock band, so a card could land on the big clock. | `NativeWidgetLayout.placements` only knew card rects and the canvas. | `NativeWidgetLayout` — **fixed** (see increment 5) |
 
 The crash seen mid-investigation was self-inflicted: an interrupted `build-app.sh` had left an
 incomplete bundle (no `Info.plist`, no presets). A complete rebuild runs clean; not a product bug.
@@ -32,8 +32,14 @@ incomplete bundle (no `Info.plist`, no presets). A complete rebuild runs clean; 
    2 s cadence.
 4. **Buttons.** The global Interactive Widgets switch enables mouse input; hover-gated or
    per-widget interaction is still open.
-5. **Clock band.** `NativeWidgetLayout.placements(…, avoiding: CGRect?)` pushes cards out of the
-   Depth clock's rect; `HostApp` supplies the clock rect from the active depth settings.
+5. **Clock band.** ✅ Done. `DepthClockStyle.clockExclusion(in:)` turns the painted clock (font
+   size, vertical offset, centred five-glyph width) into a `NativeWidgetExclusion`, `HostApp`
+   supplies it per display from the active depth settings (scene preset clock first, then the
+   shared style), and `NativeWidgetLayout.placements(…, avoiding:)` packs cards into the strip
+   below the clock. If that strip is too short the cards use the strip above it; a canvas too
+   short for either scales the cards into the lower strip so they still never cover the clock.
+   Stack mode also starts below the clock, because the clock band is not the user's overlap
+   choice. Tests in `WidgetPlacementTests` pin the geometry, non-overlap and determinism.
 6. **Drop everywhere.** ✅ Done for the app's main window (the library) and the Add Widget sheet:
    one `WidgetImporter` now installs `.widget` folders, `.zip` bundles, `.jsx`, `.coffee`, `.js`,
    `.html`, `.md` and `.txt`. Zips are validated and extracted by `WidgetArchive` before anything
@@ -78,7 +84,11 @@ best-effort fallback when the primary snapshot is unavailable; a blank fallback 
   whole layer to the page, so native cards on that layer vanish.
 - Native card design pass (spacing, type tokens, contrast) is untouched.
 - Real Finder drag and physical-click smoke checks, external editor launch, and a fresh visual
-  pass on the depth-clock/calendar composition. Native calendar placement around the clock band
-  is still open.
+  pass on the depth-clock/calendar composition.
+- Clock-band verification is numeric, not visual: the packaged run logs the clock band
+  (`clock=y:51 w:1442 x:113 h:517`) and every card (`cards=weather@1382,584+260x150,
+  calendar@1382,750+240x180`), which is clear of the band on both displays. The depth wallpaper
+  snapshot from that isolated run came back white, so the painted clock itself is not in the
+  capture; a screen-recording-permitted run on the real desktop would close that gap.
 - ZIP extraction validates paths, entry count and size (5,000 entries, 200 MB) and times out;
   this is not a malware scan. Only import widgets from trusted sources.
