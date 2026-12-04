@@ -1736,12 +1736,35 @@ public final class WidgetLibraryModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    /// Opens an installed widget's entry file in whatever the user has set as their editor.
+    ///
+    /// Community widgets are installed as ordinary folders, so this is the same path a
+    /// hand-written widget takes: find `index.jsx` / `index.coffee` / a single code file and open
+    /// it. Falling back to Reveal keeps the action useful when no editor is configured.
+    public func editSource(for widget: Installed) {
+        guard let folder = widget.folder, !folder.isEmpty else {
+            status = "Could not locate \(widget.title) on disk."
+            return
+        }
+        let directory = host.widgetDirectoryURL.appendingPathComponent(folder)
+        guard let entry = WidgetSourceFile.entry(in: directory) else {
+            status = "\(widget.title) has no editable source file."
+            NSWorkspace.shared.activateFileViewerSelecting([directory])
+            return
+        }
+        guard NSWorkspace.shared.open(entry) else {
+            status = "Nothing is set to open \(entry.lastPathComponent) — use Reveal and pick an app."
+            return
+        }
+        status = "Editing \(entry.lastPathComponent)."
+    }
+
     /// Opens a bundled widget's entry file in whatever the user has set as their editor.
     ///
     /// A stock macOS has no handler for `.jsx`, so failing here is a normal outcome and is
     /// reported rather than swallowed.
     public func openSource(for preset: Preset) {
-        let target = sourceFile(for: preset)
+        let target = WidgetSourceFile.entry(in: sourceRoot(for: preset)) ?? sourceFile(for: preset)
         guard FileManager.default.fileExists(atPath: target.path) else {
             status = "\(preset.title) is no longer on disk."
             return

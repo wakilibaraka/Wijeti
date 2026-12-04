@@ -1023,12 +1023,14 @@ struct WidgetLibraryView: View {
             Button(widget.visible ? WijetiL10n.localized(.widgetHideFromDesktop) : WijetiL10n.localized(.widgetShowOnDesktop)) {
                 model.setVisible(!widget.visible, for: widget.id)
             }
+            Button("Edit Code…") { model.editSource(for: widget) }
             Button(WijetiL10n.localized(.widgetRemoveFromDesktopButton), role: .destructive) {
                 model.confirmRemove(widget)
             }
         } else if let preset = item.preset {
             Button(WijetiL10n.localized(.widgetLibraryAddToDesktop)) { model.doInstall(preset) }
             Button(WijetiL10n.localized(.widgetPreviewButton)) { model.select(preset) }
+            Button("Edit Code…") { model.openSource(for: preset) }
             Button(WijetiL10n.localized(.widgetRevealSourceButton)) { model.revealSource(for: preset) }
         }
     }
@@ -1128,6 +1130,7 @@ struct WidgetLibraryView: View {
                 onReset: { model.resetGeometry(for: widget.id) }
             )
             HStack {
+                Button("Edit Code…") { model.editSource(for: widget) }
                 Button("Reveal") { model.revealOnDisk(widget) }
                 Spacer()
                 Button("Remove…", role: .destructive) { model.confirmRemove(widget) }
@@ -1219,6 +1222,7 @@ struct WidgetLibraryView: View {
             }
 
             HStack {
+                Button("Edit Code…") { model.openSource(for: preset) }
                 Button("Reveal") { model.revealSource(for: preset) }
                 Spacer()
                 if model.isInstalled(preset) {
