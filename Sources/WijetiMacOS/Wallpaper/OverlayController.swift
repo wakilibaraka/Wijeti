@@ -14,6 +14,9 @@ public struct OverlayHUDData: Equatable {
     public var isPlaying: Bool
     public var batteryLevel: Double?
     public var locationCaption: String?
+    /// Live throughput, bytes per second, read only while a Network module is enabled.
+    public var networkDownBytesPerSecond: Double?
+    public var networkUpBytesPerSecond: Double?
     /// GPU utilization, 0…1, read only while a GPU module is enabled.
     public var gpuUtilization: Double?
     /// The five-state media answer, so the HUD can say "no player" instead of "nothing playing".
@@ -22,6 +25,7 @@ public struct OverlayHUDData: Equatable {
     public init(city: String? = nil, temperatureCelsius: Double? = nil, condition: String? = nil,
                 trackTitle: String? = nil, artist: String? = nil, isPlaying: Bool = false,
                 batteryLevel: Double? = nil, locationCaption: String? = nil,
+                networkDownBytesPerSecond: Double? = nil, networkUpBytesPerSecond: Double? = nil,
                 gpuUtilization: Double? = nil, nowPlayingState: NowPlayingState = .idle) {
         self.city = city
         self.temperatureCelsius = temperatureCelsius
@@ -31,6 +35,8 @@ public struct OverlayHUDData: Equatable {
         self.isPlaying = isPlaying
         self.batteryLevel = batteryLevel
         self.locationCaption = locationCaption
+        self.networkDownBytesPerSecond = networkDownBytesPerSecond
+        self.networkUpBytesPerSecond = networkUpBytesPerSecond
         self.gpuUtilization = gpuUtilization
         self.nowPlayingState = nowPlayingState
     }
@@ -55,6 +61,8 @@ final class OverlayController: ObservableObject {
     /// without repeating the same line every 20 seconds.
     private var lastLoggedGPU: Double?
     private var hasLoggedGPU = false
+    /// Its own counter sampler, so the HUD's interval is not consumed by the canvas' reader.
+    private let networkSampler = NetworkRateSampler()
 
     var onStateChange: (() -> Void)?
 
@@ -133,6 +141,9 @@ final class OverlayController: ObservableObject {
         )
         // The driver is touched only when the user has put a GPU module on the HUD: an idle
         // desktop with no GPU consumer does no IOKit work at all.
+        // Throughput is the same rule: nothing is read unless the user put the module on the HUD.
+        let wantsNetwork = layout.modules.contains { $0.isEnabled && $0.kind == .network }
+        let rates: (down: Double?, up: Double?) = wantsNetwork ? networkSampler.rates() : (nil, nil)
         let wantsGPU = layout.modules.contains { $0.isEnabled && $0.kind == .gpu }
         let gpu = wantsGPU ? SystemTelemetryProvider.gpuUtilization() : nil
         if wantsGPU, !hasLoggedGPU || gpu != lastLoggedGPU {
@@ -149,6 +160,8 @@ final class OverlayController: ObservableObject {
             isPlaying: state.isPlaying,
             batteryLevel: Self.batteryLevel(),
             locationCaption: data.locationCaption,
+            networkDownBytesPerSecond: rates.down,
+            networkUpBytesPerSecond: rates.up,
             gpuUtilization: gpu,
             nowPlayingState: state
         )
@@ -315,6 +328,8 @@ struct OverlayModuleView: View {
                 Text(module.text)
             case .gpu:
                 Text(Self.gpu(data))
+            case .network:
+                Text(Self.network(data))
             }
         }
         .font(.system(size: module.style.clampedFontSize, weight: Self.weight(module.style.weight),
@@ -369,6 +384,16 @@ struct OverlayModuleView: View {
             return TelemetryPlaceholder.missing
         }
         return "GPU \(TelemetryFormat.percent(utilization))"
+    }
+
+    static func network(_ data: OverlayHUDData) -> String {
+        guard data.networkDownBytesPerSecond != nil || data.networkUpBytesPerSecond != nil else {
+            return TelemetryPlaceholder.missing
+        }
+        return TelemetryFormat.network(
+            down: data.networkDownBytesPerSecond,
+            up: data.networkUpBytesPerSecond
+        )
     }
 
     static func battery(_ data: OverlayHUDData) -> String {

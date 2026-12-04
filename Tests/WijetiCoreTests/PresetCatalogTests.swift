@@ -35,6 +35,15 @@ final class PresetCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.groups.flatMap(\.presets).map(\.id), ["ok"])
     }
 
+    /// The Network & IP category is not alphabetical filler: the new speed card must land next to
+    /// the other system readouts, before the extra categories that sort after the known list.
+    func testNetworkCategorySortsWithTheSystemReadouts() throws {
+        let labels = PresetCatalog.preferredOrder
+        let system = try XCTUnwrap(labels.firstIndex(of: "System"))
+        let network = try XCTUnwrap(labels.firstIndex(of: "Network & IP"))
+        XCTAssertEqual(network, system + 1)
+    }
+
     func testGroupingPrefersKnownCategoryOrder() throws {
         let root = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

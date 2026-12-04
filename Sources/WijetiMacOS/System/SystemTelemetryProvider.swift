@@ -11,8 +11,8 @@ import WijetiCore
 /// "no fan" and "0 rpm".
 @MainActor
 final class SystemTelemetryProvider {
-    /// The previous cumulative network sample, so a rate can be a delta rather than a lifetime total.
-    private var lastNetwork: (down: UInt64, up: UInt64, at: Date)?
+    /// The interface counters, kept per consumer so a rate is a delta rather than a lifetime total.
+    private let network = NetworkRateSampler()
 
     /// Every local read for one tick.
     ///
@@ -20,7 +20,7 @@ final class SystemTelemetryProvider {
     /// module is actually on screen, so a desktop without one never touches the driver.
     func read(now: Date = Date(), includeGPU: Bool = false) -> SystemTelemetryReading {
         let disk = Self.diskCapacity()
-        let rates = networkRates(now: now)
+        let rates = network.rates(now: now)
         return SystemTelemetryReading(
             cpuLoad: Self.cpuLoad(),
             ramUsedFraction: Self.ramUsedFraction(),
@@ -115,10 +115,23 @@ final class SystemTelemetryProvider {
         return (gigabytes(.systemFreeSize), gigabytes(.systemSize))
     }
 
-    // MARK: - Network
+}
+
+/// A bytes-per-second delta between two reads of the interface counters.
+///
+/// Split out of `SystemTelemetryProvider` so the HUD's Network module can sample throughput
+/// without also reading CPU, fans and the disk — and without the provider's main-actor isolation.
+/// Each consumer keeps its own sampler, because a shared counter would make two readers steal each
+/// other's interval.
+final class NetworkRateSampler {
+    private var last: (down: UInt64, up: UInt64, at: Date)?
+    /// The last rate that had a usable interval. Two consumers on one clock (a desktop card and a
+    /// library preview) can read within the same second; the later one gets this instead of `nil`,
+    /// which is how a card stopped saying "Measuring…" forever while a preview walked the catalog.
+    private var lastRate: (down: Double, up: Double)?
 
     /// Cumulative bytes across the live interfaces, loopback excluded.
-    private static func networkTotals() -> (down: UInt64, up: UInt64) {
+    static func totals() -> (down: UInt64, up: UInt64) {
         var pointer: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&pointer) == 0, let first = pointer else { return (0, 0) }
         defer { freeifaddrs(pointer) }
@@ -138,17 +151,30 @@ final class SystemTelemetryProvider {
         return (down, up)
     }
 
-    /// Bytes per second since the previous tick. A counter that wrapped or an interface that went
+    /// Bytes per second since the previous read. A counter that wrapped or an interface that went
     /// away reports 0 for that interval rather than a negative or absurd rate.
-    private func networkRates(now: Date) -> (down: Double?, up: Double?) {
-        let totals = Self.networkTotals()
-        defer { lastNetwork = (totals.down, totals.up, now) }
-        guard let previous = lastNetwork else { return (nil, nil) }
+    func rates(now: Date = Date()) -> (down: Double?, up: Double?) {
+        evaluate(totals: Self.totals(), now: now)
+    }
+
+    /// The pure half: a counter sample plus a clock, no syscall, so the interval rules are
+    /// testable on any machine.
+    func evaluate(totals: (down: UInt64, up: UInt64), now: Date) -> (down: Double?, up: Double?) {
+        guard let previous = last else {
+            last = (totals.down, totals.up, now)
+            return (nil, nil)
+        }
         let interval = now.timeIntervalSince(previous.at)
-        guard interval > 0.2 else { return (nil, nil) }
+        guard interval > 0.2 else {
+            // Too soon to divide. Keep the older baseline *and* answer with the last good rate.
+            return lastRate.map { ($0.down, $0.up) } ?? (nil, nil)
+        }
+        last = (totals.down, totals.up, now)
         let downDelta = totals.down >= previous.down ? totals.down - previous.down : 0
         let upDelta = totals.up >= previous.up ? totals.up - previous.up : 0
-        return (Double(downDelta) / interval, Double(upDelta) / interval)
+        let rate = (down: Double(downDelta) / interval, up: Double(upDelta) / interval)
+        lastRate = rate
+        return rate
     }
 }
 

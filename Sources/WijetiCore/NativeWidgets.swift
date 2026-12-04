@@ -25,6 +25,8 @@ public enum NativeWidgetKind: String, CaseIterable, Codable, Sendable {
     case systemTelemetry
     /// GPU utilization from the graphics driver, or an explicit unavailable state.
     case gpu
+    /// Live download/upload throughput, measured from the interface counters.
+    case networkSpeed
 }
 
 extension NativeWidgetKind {
@@ -58,7 +60,8 @@ public enum NativeWidgetRouting {
         "FlipClock.widget": .flipClock,
         "PhotoFrame.widget": .photo,
         "SystemTelemetry.widget": .systemTelemetry,
-        "GPULoad.widget": .gpu
+        "GPULoad.widget": .gpu,
+        "NetworkSpeed.widget": .networkSpeed
     ]
 
     /// The kind for a preset id or an installed widget id, tolerating the suffixes and paths the
@@ -147,6 +150,9 @@ public struct NativeWidgetStyle: Equatable, Sendable {
             // A colder violet than the telemetry card's teal, so the two system readouts are
             // recognisable at a glance rather than being the same card twice.
             return .init(accentHex: "#A78BFA", surfaceHex: "#0D0A18", cornerRadius: 20, usesBlur: true, isDark: true)
+        case .networkSpeed:
+            // Signal blue: the one card that is about traffic rather than load.
+            return .init(accentHex: "#5BC0FF", surfaceHex: "#08121B", cornerRadius: 16, usesBlur: true, isDark: true)
         }
     }
 }
@@ -309,6 +315,7 @@ public enum NativeWidgetContent: Equatable, Sendable {
         network: String, thermal: String, thermalLevel: WidgetStressLevel, fan: String?
     )
     case gpu(utilization: String, fraction: Double, level: WidgetStressLevel, caption: String)
+    case networkSpeed(down: String, up: String, caption: String)
 }
 
 public enum NativeWidgetModel {
@@ -471,6 +478,17 @@ public enum NativeWidgetModel {
                 thermalLevel: TelemetryThresholds.thermalLevel(data.thermalPressure),
                 fan: TelemetryFormat.fan(data.fanRPM)
             )
+        case .networkSpeed:
+            // The first tick has no previous counter to subtract, so it says it is measuring
+            // rather than printing a fabricated 0 B/s.
+            guard data.networkDownBytesPerSecond != nil || data.networkUpBytesPerSecond != nil else {
+                return .networkSpeed(down: placeholder, up: placeholder, caption: "Measuring…")
+            }
+            return .networkSpeed(
+                down: TelemetryFormat.bytesPerSecond(data.networkDownBytesPerSecond),
+                up: TelemetryFormat.bytesPerSecond(data.networkUpBytesPerSecond),
+                caption: "Download · Upload"
+            )
         case .gpu:
             guard let fraction = data.gpuUtilization, fraction.isFinite else {
                 // The honest empty state: this Mac's driver exposes no utilization counter.
@@ -541,6 +559,7 @@ public enum NativeWidgetLayout {
         case .photo: return NativeWidgetSize(width: 320, height: 220)
         case .systemTelemetry: return NativeWidgetSize(width: 280, height: 200)
         case .gpu: return NativeWidgetSize(width: 240, height: 140)
+        case .networkSpeed: return NativeWidgetSize(width: 240, height: 130)
         }
     }
 

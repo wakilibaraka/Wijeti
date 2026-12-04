@@ -10,7 +10,7 @@ final class NativeWidgetTests: XCTestCase {
         "DayProgress.widget", "SongLyrics.widget", "CryptoTicker.widget",
         "QuoteOfTheDay.widget", "Magic8Ball.widget",
         "FlipClock.widget", "PhotoFrame.widget", "SystemTelemetry.widget",
-        "GPULoad.widget"
+        "GPULoad.widget", "NetworkSpeed.widget"
     ]
 
     // MARK: - Routing
@@ -125,6 +125,11 @@ final class NativeWidgetTests: XCTestCase {
                 XCTAssertEqual(caption, "")
             case (.systemTelemetry, .systemTelemetry(_, _, _, _, _, _, _, _, _, _, _, _)):
                 break
+            case (.networkSpeed, .networkSpeed(let down, let up, let caption)):
+                // No counters in this fixture, so the card says it is measuring, not "0 B/s".
+                XCTAssertEqual(down, NativeWidgetModel.placeholder)
+                XCTAssertEqual(up, NativeWidgetModel.placeholder)
+                XCTAssertEqual(caption, "Measuring…")
             case (.gpu, .gpu(let utilization, let fraction, let level, let caption)):
                 // No telemetry was supplied, so the card must not invent a reading.
                 XCTAssertEqual(utilization, NativeWidgetModel.placeholder)
@@ -169,6 +174,48 @@ final class NativeWidgetTests: XCTestCase {
         XCTAssertTrue(NativeWidgetKind.requestsGPU([.weather, .gpu]))
         XCTAssertFalse(NativeWidgetKind.requestsGPU([.weather, .systemTelemetry, .nowPlaying]))
         XCTAssertFalse(NativeWidgetKind.requestsGPU([]))
+    }
+
+    // MARK: - Network speed
+
+    func testNetworkCardPrintsBothDirections() {
+        guard case .networkSpeed(let down, let up, let caption) = NativeWidgetModel.content(
+            for: .networkSpeed,
+            data: NativeWidgetData(
+                networkDownBytesPerSecond: 1_572_864,
+                networkUpBytesPerSecond: 102_400
+            ),
+            at: Date()
+        ) else { return XCTFail("networkSpeed kind did not produce a network card") }
+        XCTAssertEqual(down, "1.5 MB/s")
+        XCTAssertEqual(up, "100.0 KB/s")
+        XCTAssertEqual(caption, "Download · Upload")
+    }
+
+    func testNetworkCardSaysItIsMeasuringBeforeItHasTwoSamples() {
+        guard case .networkSpeed(let down, let up, let caption) = NativeWidgetModel.content(
+            for: .networkSpeed, data: NativeWidgetData(), at: Date()
+        ) else { return XCTFail("networkSpeed kind did not produce a network card") }
+        XCTAssertEqual(down, NativeWidgetModel.placeholder)
+        XCTAssertEqual(up, NativeWidgetModel.placeholder)
+        XCTAssertEqual(caption, "Measuring…")
+    }
+
+    /// A zero reading is real (an idle link), so it must print as a rate, not as "—".
+    func testNetworkCardPrintsZeroAsAZeroRate() {
+        guard case .networkSpeed(let down, let up, _) = NativeWidgetModel.content(
+            for: .networkSpeed,
+            data: NativeWidgetData(networkDownBytesPerSecond: 0, networkUpBytesPerSecond: 0),
+            at: Date()
+        ) else { return XCTFail("networkSpeed kind did not produce a network card") }
+        XCTAssertEqual(down, "0 B/s")
+        XCTAssertEqual(up, "0 B/s")
+    }
+
+    func testNetworkSpeedWidgetIsRoutedAndIsASystemReadout() {
+        XCTAssertEqual(NativeWidgetRouting.kind(forPresetID: "NetworkSpeed.widget"), .networkSpeed)
+        XCTAssertEqual(WidgetRoleResolver.role(for: .networkSpeed), .system)
+        XCTAssertEqual(WidgetRoleResolver.role(widgetID: "NetworkSpeed.widget"), .system)
     }
 
     func testEmptyDataStillDrawsSomethingReadable() {

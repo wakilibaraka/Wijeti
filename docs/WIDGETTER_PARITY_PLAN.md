@@ -59,7 +59,7 @@ Effort key: **S** ≤1 day, **M** 1–3 days, **L** 1–2 weeks, **XL** 2+ weeks
 |---|---|---|---|
 | 4 | Curated theme packs | - [ ] Define pack schema (wallpaper + layout + widget set)<br>- [ ] Ship 3 initial packs reusing Aerial catalog<br>- [ ] Pack picker UI in settings<br>- [ ] Import/export pack as JSON | **M** |
 | 5 | Resizable library window | - [x] Already `.resizable`; `AppMetrics.libraryMinimum` (780×520) pinned by `LibraryLayoutTests` against one full card column<br>- [x] Standard SwiftUI `ScrollView` throughout (no custom scrollbar)<br>- [x] VoiceOver labels/values/hints on rail buttons, gallery cards, grids and search<br>- [ ] Manual VoiceOver pass and "Show scroll bars: Always" check | **S** |
-| 6 | Internet speed widget | - [ ] Confirm exists in Network & IP category<br>- [ ] Promote in picker + onboarding<br>- [ ] Add to HUD module list | **S** |
+| 6 | Internet speed widget | - [x] Audit: no first-party speed preset shipped — the 33 Network & IP entries were all community widgets, and the only speed readout was a line inside System Telemetry<br>- [x] `NetworkSpeed.widget` ships natively (card + JSX fallback) with its own routing, style, size and honest "Measuring…" first tick<br>- [x] Pickable under **Network & IP**, ordered right after System, with a copy that says it measures local counters only<br>- [x] HUD module `OverlayModuleKind.network` (`↓ 1.5 MB/s  ↑ 100 KB/s`, or `—` before two samples)<br>- [ ] Onboarding/website copy mention | **S** |
 | 7 | Monetization policy | - [x] `docs/FUNDING_AND_PRIVACY.md`: every feature free/unlocked, funding strictly passive<br>- [x] No persistent nag surfaces, enforced by `check-no-nag.sh` | **S** (policy) |
 
 ### P2
@@ -97,14 +97,19 @@ Landed, with the surface that carries each one:
 - **WT-05 — Library accessibility.** Labels/values/hints across the rail, gallery cards, both
   grids and the search field; `AppMetrics.libraryCardMinimumWidth` plus `LibraryLayoutTests` pin
   the minimum window against one full card column.
+- **WT-06 — Network speed.** `NetworkSpeed.widget` ships as a first-party preset in the Network &
+  IP category: native card (`NativeWidgetKind.networkSpeed`) plus the JSX fallback for mixed
+  layers, drawn from `NetworkRateSampler` (a split-out interface-counter delta, so the HUD does not
+  pay for a full telemetry read). The HUD gains an `OverlayModuleKind.network` line. The honest
+  empty state is "Measuring…" on the first tick, and a real idle link prints `0 B/s`, not `—`.
 - **WT-07 / WT-10 (documentation half).** `docs/FUNDING_AND_PRIVACY.md` with every outbound
   endpoint, the funding policy, and the boundary between Wijeti's guarantees and user-installed
   widgets; README block linking both policies.
 
 Still open, with the gate that blocks each: **WT-01a** (packaged hardware probe), **WT-04** (scene
-schema + snapshot/restore design), **WT-06** (provider terms of service), **WT-08** (Developer ID
-credentials + clean-machine install), **WT-09** (availability audit before lowering the floor),
-**WT-10** (traffic trace and copy sync across About, onboarding and the website).
+schema + snapshot/restore design), **WT-08** (Developer ID credentials + clean-machine install),
+**WT-09** (availability audit before lowering the floor), **WT-10** (traffic trace and copy sync
+across About, onboarding and the website).
 
 ### Defects the packaged run found (fixed)
 
@@ -124,6 +129,16 @@ that unit tests could not see. All four are fixed and covered:
 4. **`--snapshot-dir` skipped native canvases.** `allWindows` only knows web windows, so a
    natively drawn desktop captured a blank image. `ScreenCoordinator.nativeCanvasWindows` and
    `NativeWidgetCanvasController.snapshotImage()` now write `native-<layer>-screen<N>.png`.
+
+With WT-06 landed the packaged walk covers 23 presets; `NetworkSpeed-widget.png` renders the card,
+and the desktop canvas capture shows the same card reading live bytes (`8.8 KB/s` down,
+`6.6 KB/s` up while the preview walk was running).
+
+5. **A live Network card could stay on "Measuring…" forever.** The rate sampler reset its counter
+   baseline on every read, so a library preview walking the catalog (same process, same clock)
+   kept re-baselining the desktop card's sampler. A read inside the minimum interval now answers
+   with the last good rate and keeps the older baseline, and the sampling half is a pure
+   `evaluate(totals:now:)` covered by `NetworkRateSamplerTests`.
 
 Regression cover added: `NativeWidgetKind.requestsGPU` (only the GPU card asks), canvas data
 without a GPU request carries no reading, the canvas bitmap renders, the HUD module prints

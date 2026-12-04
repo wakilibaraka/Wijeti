@@ -186,6 +186,8 @@ public struct NativeWidgetCardView: View {
             )
         case let .gpu(utilization, fraction, level, caption):
             gpuCard(utilization: utilization, fraction: fraction, level: level, caption: caption)
+        case let .networkSpeed(down, up, caption):
+            networkCard(down: down, up: up, caption: caption)
         }
     }
 
@@ -353,6 +355,45 @@ public struct NativeWidgetCardView: View {
                 .font(font(size: 9.5))
                 .foregroundStyle(secondary)
                 .lineLimit(2)
+        }
+    }
+
+    /// The Network card: the two directions as equal partners, because an upload-only backup is
+    /// as much a network event as a download.
+    @ViewBuilder
+    private func networkCard(down: String, up: String, caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("NETWORK")
+                    .font(font(size: 9, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(secondary)
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(font(size: 9, weight: .semibold))
+                    .foregroundStyle(accent.opacity(0.7))
+            }
+            networkRow(symbol: "arrow.down", value: down)
+            networkRow(symbol: "arrow.up", value: up)
+            Text(caption)
+                .font(font(size: 9.5))
+                .foregroundStyle(secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func networkRow(symbol: String, value: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(font(size: 10, weight: .semibold))
+                .foregroundStyle(accent)
+                .frame(width: 12)
+            Text(value)
+                .font(font(size: 20, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 

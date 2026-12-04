@@ -160,6 +160,15 @@
     "role": "system"
   },
   {
+    "id": "NetworkSpeed.widget",
+    "title": "Network Speed",
+    "category": "Network & IP",
+    "description": "Live download and upload throughput, measured from this Mac's interface counters — no speed test, no account, no traffic leaves the machine.",
+    "entry": "index.jsx",
+    "source": "Wijeti",
+    "role": "system"
+  },
+  {
     "id": "KatiKatiStorageGlance.widget",
     "title": "Storage Glance",
     "category": "System",

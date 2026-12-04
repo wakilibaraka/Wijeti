@@ -40,6 +40,8 @@ public enum WidgetRoleResolver {
         "GettingStarted.jsx": .onboarding,
         "GPULoad": .system,
         "GPULoad.widget": .system,
+        "NetworkSpeed": .system,
+        "NetworkSpeed.widget": .system,
     ]
 
     public static func role(for kind: NativeWidgetKind) -> WidgetRole {
@@ -49,7 +51,7 @@ public enum WidgetRoleResolver {
         case .calendar: return .calendar
         case .weather: return .weather
         case .battery, .diskLoad, .dayProgress, .lyrics, .crypto, .quote, .magic8Ball,
-             .systemTelemetry, .gpu:
+             .systemTelemetry, .gpu, .networkSpeed:
             return .system
         // A desktop flip clock and a photo frame are not the Depth Clock: nothing owns them, so
         // several may sit side by side without the role policy fighting them.

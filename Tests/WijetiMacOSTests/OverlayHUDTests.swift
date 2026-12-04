@@ -15,6 +15,20 @@ final class OverlayHUDTests: XCTestCase {
         XCTAssertEqual(OverlayModuleView.gpu(OverlayHUDData(gpuUtilization: .nan)), "—")
     }
 
+    func testNetworkModulePrintsBothDirections() {
+        let data = OverlayHUDData(
+            networkDownBytesPerSecond: 1_572_864,
+            networkUpBytesPerSecond: 102_400
+        )
+        let text = OverlayModuleView.network(data)
+        XCTAssertTrue(text.contains("↓ 1.5 MB/s"), text)
+        XCTAssertTrue(text.contains("↑ 100.0 KB/s"), text)
+    }
+
+    func testNetworkModulePrintsAnEmDashBeforeItHasTwoSamples() {
+        XCTAssertEqual(OverlayModuleView.network(OverlayHUDData()), "—")
+    }
+
     func testTheHUDLeavesTheDriverAloneWithoutAGPUModule() throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("wijeti-hud-\(UUID().uuidString)", isDirectory: true)
