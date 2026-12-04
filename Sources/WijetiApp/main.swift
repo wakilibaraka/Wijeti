@@ -12,6 +12,9 @@ struct Options {
     var port: Int?
     var pollInterval: TimeInterval = 1.0
     var snapshotDirectory: URL?
+    /// `--snapshot-delay <seconds>`: wait before `--snapshot-dir` draws. A web-rendered layer
+    /// needs its page to settle; native cards are ready in a second.
+    var snapshotDelay: TimeInterval = 5
     var exitAfterSnapshot = false
     var installPresets = false
     var showPreferences = false
@@ -118,6 +121,9 @@ struct Options {
                 consumedValue = true
             case "--drag-smoke" where value != nil:
                 dragSmokeReport = URL(fileURLWithPath: value!)
+                consumedValue = true
+            case "--snapshot-delay" where value != nil:
+                snapshotDelay = TimeInterval(value ?? "") ?? 5
                 consumedValue = true
             case "--exit-after-snapshot":
                 exitAfterSnapshot = true
@@ -820,10 +826,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func scheduleSnapshotIfNeeded() {
         guard let directory = options.snapshotDirectory, !snapshotStarted, appliedState else { return }
         snapshotStarted = true
-        NSLog("snapshot: scheduled in 5s — %@", directory.path)
+        NSLog("snapshot: scheduled in %.0fs — %@", options.snapshotDelay, directory.path)
         let work = DispatchWorkItem { [weak self] in self?.writeSnapshots(to: directory) }
         snapshotWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + options.snapshotDelay, execute: work)
     }
 
     private func writeSnapshots(to directory: URL) {
