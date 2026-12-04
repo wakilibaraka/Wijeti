@@ -562,6 +562,26 @@ public final class WidgetLibraryModel: ObservableObject {
         // the render the user actually sees — which is how the library came up as
         // "0 widgets bundled" and only filled in after some later action triggered a reload.
         loadCatalog()
+        // A scene pack is wallpaper + clock + dock + widgets. The library owns the importer and
+        // the catalog, so the host asks it for the widget half rather than growing a second
+        // install path; the menu bar and the Studio then apply identical packs.
+        host.installSceneWidgets = { [weak self] ids in
+            guard let self else { return }
+            let presets = self.catalog.presets.filter { ids.contains($0.id) }
+            let missing = presets.filter { !self.isInstalled($0) }
+            guard !missing.isEmpty else { return }
+            self.install(missing)
+            NSLog("scene: installed %d widget(s) — %@", missing.count,
+                  missing.map(\.id).joined(separator: ", "))
+        }
+        // One line at launch so a relaunch check can prove which pack persisted, and not only
+        // that a highlight survived.
+        if let scene = scenePresets.first(where: { $0.id == activeScenePresetID }) {
+            NSLog("scene: active=%@ pack=%@ phase=%@ widgets=%d",
+                  scene.id, scene.packId, scene.phaseMode, scene.installedWidgetIDs.count)
+        } else {
+            NSLog("scene: active=none")
+        }
         host.coordinator.onSelectInstance = { [weak self] id in
             self?.selectWidgetInstance(id)
         }

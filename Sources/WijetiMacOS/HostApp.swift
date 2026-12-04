@@ -354,6 +354,14 @@ public final class HostApp {
         }
     }
 
+    /// Installs the widget set a scene preset names.
+    ///
+    /// A pack is wallpaper + clock + dock + widgets, but only the library owns the importer and
+    /// the bundled catalog, so the host asks it rather than growing a second install path. Set by
+    /// `WidgetLibraryModel` at launch; a scene applied from the menu bar installs the same widgets
+    /// as one applied in the Studio.
+    public var installSceneWidgets: (([String]) -> Void)?
+
     /// Applies a Whole-Mac Scene Preset to the desktop.
     ///
     /// Lives here rather than in the library model so the popover and the Studio perform exactly
@@ -375,6 +383,9 @@ public final class HostApp {
             if !settings.isEnabled { settings.isEnabled = true }
         }, animated: true)
         rememberActiveScenePreset(preset.id)
+        if !preset.installedWidgetIDs.isEmpty {
+            installSceneWidgets?(preset.installedWidgetIDs)
+        }
     }
 
     @MainActor

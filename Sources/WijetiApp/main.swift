@@ -44,6 +44,9 @@ struct Options {
     /// `--restore-presets`: run the library's Restore Bundled Widgets action, log what it did
     /// and exit. Lets a packaged build prove its recovery path without a mouse.
     var restorePresets = false
+    /// `--apply-scene <id>`: apply one bundled theme pack at launch, so a packaged run can show
+    /// what the pack actually paints without clicking its tile.
+    var scenePresetID: String?
     /// `--edit-layout`: open Edit Desktop Layout once the widgets are planned, for captures and
     /// for checking the overlay without pressing ⌘E.
     var editLayout = false
@@ -102,6 +105,9 @@ struct Options {
                 consumedValue = true
             case "--restore-presets":
                 restorePresets = true
+            case "--apply-scene" where value != nil:
+                scenePresetID = value
+                consumedValue = true
             case "--edit-layout":
                 editLayout = true
             case "--frame-poll-report" where value != nil:
@@ -703,6 +709,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         library.show()
         onboarding.show()
+        if let sceneID = options.scenePresetID {
+            library.model.applyScenePreset(sceneID)
+            NSLog("ui capture: applied scene %@", sceneID)
+        }
         NSLog("ui capture: windows shown, drawing in 3s")
         // Let the split view settle and the preview server come up before drawing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in

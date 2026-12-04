@@ -95,6 +95,9 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
                                    autoTint: false, opacity: 0.92, trackingEm: -0.06,
                                    offsetYPercent: 10, use24Hour: false),
             dockTheme: .frostedDark,
+            // The pack's widget set: a scene is wallpaper + clock + dock + widgets, so selecting
+            // it installs what the look was composed with.
+            installedWidgetIDs: ["WeatherNow.widget"],
             lock: LockScreenThemeFacet(
                 widgets: [.weather, .music, .battery, .calendar],
                 layout: LockScreenLayout(anchorX: 0.2, anchorY: 0.5, scale: 0.9,
@@ -114,6 +117,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
                                    autoTint: false, opacity: 0.34, trackingEm: 0.02,
                                    offsetYPercent: -18, use24Hour: false),
             dockTheme: .frostedDark,
+            installedWidgetIDs: ["NowPlaying.widget"],
             lock: LockScreenThemeFacet(
                 // The Portal reference shows the track and nothing else; the cards follow the
                 // playback into the desktop and the HUD carries the rest.
@@ -131,8 +135,9 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             phaseMode: "dusk",
             minutes: 1206,
             clock: DepthClockStyle(fontFamily: .sfProRounded, fontSizeVw: 16, fontWeight: 500,
-                                   opacity: 0.42, offsetYPercent: -14, use24Hour: false),
+                                   opacity: 0.42,                                    offsetYPercent: -14, use24Hour: false),
             dockTheme: .vinylTurntable,
+            installedWidgetIDs: ["NetworkSpeed.widget"],
             lock: LockScreenThemeFacet(
                 // The iPad reference: the album in the middle, the day's lists beside it. The
                 // cards carry the weather and the next event; the clock stays out of the way.
@@ -195,6 +200,17 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             if let autoTint = clockObj["autoTint"] as? Bool { style.autoTint = autoTint }
             if let use24 = (clockObj["use24Hour"] as? Bool) ?? (clockObj["use24h"] as? Bool) { style.use24Hour = use24 }
             if let color = (clockObj["colorHex"] as? String) ?? (clockObj["color"] as? String) { style.colorHex = color }
+            // Letter-spacing is part of the look (a wide thin clock versus a tight monospaced one),
+            // and both payload shapes are in the wild: a number, or a `-0.04em` string.
+            if let tracking = (clockObj["trackingEm"] as? Double) ?? Self.emValue(clockObj["tracking"]) {
+                style.trackingEm = tracking
+            }
+            if let occlusion = clockObj["depthOcclusionEnabled"] as? Bool {
+                style.depthOcclusionEnabled = occlusion
+            }
+            if let strength = clockObj["depthOcclusionStrength"] as? Double {
+                style.depthOcclusionStrength = strength
+            }
         }
 
         return WholeMacScenePreset(
@@ -239,9 +255,22 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
                 "autoTint": clock.autoTint,
                 "color": clock.colorHex,
                 "use24h": clock.use24Hour,
+                "trackingEm": clock.trackingEm,
+                "depthOcclusionEnabled": clock.depthOcclusionEnabled,
+                "depthOcclusionStrength": clock.depthOcclusionStrength,
             ],
         ]
         return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    /// `"-0.04em"` → `-0.04`; a bare number is accepted too. Anything else is ignored rather than
+    /// silently becoming zero tracking.
+    static func emValue(_ raw: Any?) -> Double? {
+        if let number = raw as? Double { return number }
+        guard let text = raw as? String else { return nil }
+        let stripped = text.trimmingCharacters(in: .whitespaces).lowercased()
+            .replacingOccurrences(of: "em", with: "")
+        return Double(stripped)
     }
 }
 

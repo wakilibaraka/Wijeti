@@ -57,7 +57,7 @@ Effort key: **S** ≤1 day, **M** 1–3 days, **L** 1–2 weeks, **XL** 2+ weeks
 
 | # | Feature | Checklist | Est. |
 |---|---|---|---|
-| 4 | Curated theme packs | - [ ] Define pack schema (wallpaper + layout + widget set)<br>- [ ] Ship 3 initial packs reusing Aerial catalog<br>- [ ] Pack picker UI in settings<br>- [ ] Import/export pack as JSON | **M** |
+| 4 | Curated theme packs | - [x] Pack schema already existed as `WholeMacScenePreset` (wallpaper pack + phase + clock + dock theme + widget set + lock facet); no second schema was added<br>- [x] The three reference looks (Alpine Depth, Portal Window, Ambient Album) now carry their own widget sets: selecting a pack installs them through the library's importer<br>- [x] Picker surfaces: Studio → Home scene strip and the Library rail's **Scene Presets** list (both mark the active pack); the menu bar popover applies the same packs<br>- [x] Import/export JSON round-trips the pack, now including letter-spacing and depth occlusion (a test caught the loss)<br>- [ ] Aerial video wallpapers as pack backgrounds (the shipped catalogue is the Depth scene catalogue, not Aerial video; see report) | **M** |
 | 5 | Resizable library window | - [x] Already `.resizable`; `AppMetrics.libraryMinimum` (780×520) pinned by `LibraryLayoutTests` against one full card column<br>- [x] Standard SwiftUI `ScrollView` throughout (no custom scrollbar)<br>- [x] VoiceOver labels/values/hints on rail buttons, gallery cards, grids and search<br>- [ ] Manual VoiceOver pass and "Show scroll bars: Always" check | **S** |
 | 6 | Internet speed widget | - [x] Audit: no first-party speed preset shipped — the 33 Network & IP entries were all community widgets, and the only speed readout was a line inside System Telemetry<br>- [x] `NetworkSpeed.widget` ships natively (card + JSX fallback) with its own routing, style, size and honest "Measuring…" first tick<br>- [x] Pickable under **Network & IP**, ordered right after System, with a copy that says it measures local counters only<br>- [x] HUD module `OverlayModuleKind.network` (`↓ 1.5 MB/s  ↑ 100 KB/s`, or `—` before two samples)<br>- [ ] Onboarding/website copy mention | **S** |
 | 7 | Monetization policy | - [x] `docs/FUNDING_AND_PRIVACY.md`: every feature free/unlocked, funding strictly passive<br>- [x] No persistent nag surfaces, enforced by `check-no-nag.sh` | **S** (policy) |
@@ -97,6 +97,7 @@ Landed, with the surface that carries each one:
 - **WT-05 — Library accessibility.** Labels/values/hints across the rail, gallery cards, both
   grids and the search field; `AppMetrics.libraryCardMinimumWidth` plus `LibraryLayoutTests` pin
   the minimum window against one full card column.
+- **WT-04 — Theme packs.** The repo already had the pack schema and picker (`WholeMacScenePreset`, seven built-ins, Studio scene strip, Library rail, menu-bar popover, JSON import/export, `ScenePresets.json` persistence), so this slice did not add a parallel mechanism. What it added: the pack's **widget set is applied** when a pack is selected (`HostApp.installSceneWidgets` → the library's importer), widget sets on the three reference packs so each look is more than a wallpaper, and a fixed export/import round trip for `trackingEm` and the depth-occlusion fields. `ScenePresetPackTests` pins that every built-in pack names a wallpaper pack that actually ships, that looks and swatch colours are distinct, and that the widget sets are installable presets.
 - **WT-06 — Network speed.** `NetworkSpeed.widget` ships as a first-party preset in the Network &
   IP category: native card (`NativeWidgetKind.networkSpeed`) plus the JSX fallback for mixed
   layers, drawn from `NetworkRateSampler` (a split-out interface-counter delta, so the HUD does not
@@ -106,8 +107,7 @@ Landed, with the surface that carries each one:
   endpoint, the funding policy, and the boundary between Wijeti's guarantees and user-installed
   widgets; README block linking both policies.
 
-Still open, with the gate that blocks each: **WT-01a** (packaged hardware probe), **WT-04** (scene
-schema + snapshot/restore design), **WT-08** (Developer ID credentials + clean-machine install),
+Still open, with the gate that blocks each: **WT-01a** (packaged hardware probe), **WT-08** (Developer ID credentials + clean-machine install),
 **WT-09** (availability audit before lowering the floor), **WT-10** (traffic trace and copy sync
 across About, onboarding and the website).
 
