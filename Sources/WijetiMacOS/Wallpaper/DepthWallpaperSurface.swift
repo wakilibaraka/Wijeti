@@ -316,6 +316,11 @@ struct DepthClockCanvasView: View {
                         .foregroundStyle(resolvedColor)
                         .opacity(style.clampedOpacity)
                         .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 4)
+                        // One line, inside the screen: a wide font at 24 vw must not spill past
+                        // the display edges or under whatever sits beside it.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: proxy.size.width)
                         .padding(.top, max(24, proxy.size.height * 0.14 + verticalOffset))
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)

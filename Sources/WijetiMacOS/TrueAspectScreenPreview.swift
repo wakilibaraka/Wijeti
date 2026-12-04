@@ -149,6 +149,13 @@ struct DesktopVirtualScreenView: View {
             let verticalOffset = logicalSize.height * CGFloat(style.clampedOffsetYPercent / 100.0)
             let clockColor = Color(wijetiHex: style.autoTint ? (clockTint ?? style.colorHex) : style.colorHex, fallback: .white)
 
+            // The big clock shares the top band with the battery/calendar card. Keep it clear of
+            // that card instead of letting the oversized time run underneath it: the text gets
+            // the free width and scales down rather than colliding.
+            let companionsShown = desktop.depth.companions.showBatteryWidget
+                || desktop.depth.companions.showCalendarWidget
+            let companionReserve: CGFloat = companionsShown ? 300 : 0
+
             VStack {
                 Text(formattedTime)
                     .font(resolvedClockFont(style: style, size: fontPoints))
@@ -156,6 +163,9 @@ struct DesktopVirtualScreenView: View {
                     .tracking(fontPoints * CGFloat(style.trackingEm))
                     .foregroundStyle(clockColor.opacity(style.clampedOpacity))
                     .shadow(color: .black.opacity(0.22), radius: 24, y: 8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .frame(maxWidth: max(120, logicalSize.width - companionReserve))
                     .padding(.top, max(24, logicalSize.height * 0.14 + verticalOffset))
                 Spacer()
             }
