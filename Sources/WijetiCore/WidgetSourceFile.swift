@@ -17,6 +17,12 @@ public enum WidgetSourceFile {
     /// Falls back to the first code file in the folder sorted by name, so a widget that keeps its
     /// original file name (`clock.coffee`) is still editable.
     public static func entry(in folder: URL, fileManager: FileManager = .default) -> URL? {
+        // A widget's own manifest wins: a community widget can keep its original file name.
+        if let manifest = WidgetImporter.manifestEntry(in: folder),
+           codeExtensions.contains((manifest as NSString).pathExtension.lowercased()),
+           fileManager.fileExists(atPath: folder.appendingPathComponent(manifest).path) {
+            return folder.appendingPathComponent(manifest)
+        }
         for name in entryNames {
             let url = folder.appendingPathComponent(name)
             if fileManager.fileExists(atPath: url.path) { return url }

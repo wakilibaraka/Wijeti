@@ -92,6 +92,8 @@ public struct WidgetImporter: Equatable, Sendable {
         case notAWidget(String)
         case destinationExists(String)
         case containsSymlink(String)
+        case manifestNeedsFiles(String)
+        case archiveFailed(String)
 
         public var errorDescription: String? {
             switch self {
@@ -101,6 +103,10 @@ public struct WidgetImporter: Equatable, Sendable {
                 return "\(name) is already installed."
             case let .containsSymlink(name):
                 return "\(name) contains a symbolic link, which cannot be imported."
+            case let .manifestNeedsFiles(name):
+                return "\(name) is a widget manifest on its own. Drop the folder or .zip it describes."
+            case let .archiveFailed(detail):
+                return detail
             }
         }
     }
@@ -109,6 +115,10 @@ public struct WidgetImporter: Equatable, Sendable {
     static let entryExtensions = ["jsx", "coffee", "js"]
     /// Plain web pages are accepted too: they are wrapped in a tiny widget that shows them in a frame.
     static let htmlExtensions = ["html", "htm"]
+    /// Markdown and plain text are shown as a wrapped page, like HTML.
+    static let textExtensions = ["md", "markdown", "txt"]
+    static let archiveExtensions = ["zip"]
+    public static let manifestName = "widget.json"
 
     /// The server derives widget ids from the path: the widget's location relative to the
     /// root, with `/` and `.` turned into `-` (`server/src/resolveWidget.js`). We must match
@@ -140,7 +150,15 @@ public struct WidgetImporter: Equatable, Sendable {
             return entryFile(in: url) != nil
         }
         let ext = url.pathExtension.lowercased()
-        return Self.entryExtensions.contains(ext) || Self.htmlExtensions.contains(ext)
+        return Self.entryExtensions.contains(ext)
+            || Self.htmlExtensions.contains(ext)
+            || Self.textExtensions.contains(ext)
+            || Self.archiveExtensions.contains(ext)
+    }
+
+    /// True when a dropped file is a widget manifest rather than a widget.
+    public static func isStandaloneManifest(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "json" && url.lastPathComponent.lowercased().hasSuffix("widget.json")
     }
 
     /// The widget source that displays `html` in a frame. The page is embedded as a JSON string so
@@ -181,6 +199,10 @@ public struct WidgetImporter: Equatable, Sendable {
 
     /// Copies each URL into the widget directory. Existing widgets of the same name are
     /// left alone rather than silently overwritten — a user's edits are theirs to keep.
+    ///
+    /// This is the one install path for every surface (library drop, open panel, app drop), so it
+    /// owns all the shapes a widget arrives in: a folder, a `.zip`, a plain source file, an HTML
+    /// page, or markdown/text. Each failure is reported per URL instead of aborting the batch.
     public func importWidgets(at urls: [URL]) throws -> Result {
         var result = Result(installed: [], skipped: [], failures: [])
         try fileManager.createDirectory(at: widgetDirectory, withIntermediateDirectories: true)
@@ -192,8 +214,8 @@ public struct WidgetImporter: Equatable, Sendable {
                 result.failures.append(Result.Failure(url: url, reason: "No longer exists."))
                 continue
             }
+            let ext = url.pathExtension.lowercased()
 
-            let destination: URL
             if isDirectory.boolValue {
                 guard entryFile(in: url) != nil else {
                     result.failures.append(
@@ -201,58 +223,217 @@ public struct WidgetImporter: Equatable, Sendable {
                     )
                     continue
                 }
-                destination = widgetDirectory.appendingPathComponent(name)
-            } else if Self.htmlExtensions.contains(url.pathExtension.lowercased()) {
-                let stem = url.deletingPathExtension().lastPathComponent
-                let folder = widgetDirectory.appendingPathComponent("\(stem).widget")
-                if fileManager.fileExists(atPath: folder.path) {
-                    result.skipped.append(folder.lastPathComponent)
-                    continue
-                }
+                installFolder(url, name: name, into: &result)
+                continue
+            }
+
+            if Self.archiveExtensions.contains(ext) {
+                installArchive(url, into: &result)
+                continue
+            }
+
+            if Self.htmlExtensions.contains(ext) || Self.textExtensions.contains(ext) {
                 do {
-                    let html = try String(contentsOf: url, encoding: .utf8)
-                    try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-                    try Self.htmlWrapperSource(html: html, title: stem)
-                        .write(to: folder.appendingPathComponent("index.jsx"), atomically: true, encoding: .utf8)
-                    result.installed.append(
-                        Self.widgetID(for: folder.appendingPathComponent("index.jsx"), root: widgetDirectory)
+                    let contents = try String(contentsOf: url, encoding: .utf8)
+                    let page = Self.htmlExtensions.contains(ext)
+                        ? contents
+                        : Self.textPageSource(text: contents, title: url.deletingPathExtension().lastPathComponent)
+                    try installWrappedPage(
+                        page: page,
+                        original: url,
+                        title: url.deletingPathExtension().lastPathComponent,
+                        into: &result
                     )
-                    result.installedFolders.append(folder.lastPathComponent)
                 } catch {
-                    try? fileManager.removeItem(at: folder)
                     result.failures.append(Result.Failure(url: url, reason: error.localizedDescription))
                 }
                 continue
-            } else {
-                guard Self.entryExtensions.contains(url.pathExtension.lowercased()) else {
-                    result.failures.append(
-                        Result.Failure(url: url, reason: ImportError.notAWidget(name).localizedDescription)
-                    )
-                    continue
-                }
-                destination = widgetDirectory.appendingPathComponent(name)
             }
 
-            if fileManager.fileExists(atPath: destination.path) {
-                result.skipped.append(name)
+            if Self.isStandaloneManifest(url) {
+                result.failures.append(
+                    Result.Failure(url: url, reason: ImportError.manifestNeedsFiles(name).localizedDescription)
+                )
                 continue
             }
 
-            do {
-                try copy(from: url, to: destination, isDirectory: isDirectory.boolValue)
-                let entryTarget: URL
-                if isDirectory.boolValue {
-                    entryTarget = entryFile(in: destination).map { destination.appendingPathComponent($0) } ?? destination
-                } else {
-                    entryTarget = destination.appendingPathComponent(url.lastPathComponent)
-                }
-                result.installed.append(Self.widgetID(for: entryTarget, root: widgetDirectory))
-                result.installedFolders.append(destination.lastPathComponent)
-            } catch {
-                result.failures.append(Result.Failure(url: url, reason: error.localizedDescription))
+            guard Self.entryExtensions.contains(ext) else {
+                result.failures.append(
+                    Result.Failure(url: url, reason: ImportError.notAWidget(name).localizedDescription)
+                )
+                continue
             }
+            installBareSource(url, into: &result)
         }
         return result
+    }
+
+    // MARK: - Per-shape installers
+
+    private func installFolder(_ url: URL, name: String, into result: inout Result) {
+        let destination = widgetDirectory.appendingPathComponent(name)
+        guard !fileManager.fileExists(atPath: destination.path) else {
+            result.skipped.append(name)
+            return
+        }
+        do {
+            try copy(from: url, to: destination, isDirectory: true)
+            guard let entry = entryFile(in: destination) else {
+                try? fileManager.removeItem(at: destination)
+                result.failures.append(
+                    Result.Failure(url: url, reason: ImportError.notAWidget(name).localizedDescription)
+                )
+                return
+            }
+            result.installed.append(
+                Self.widgetID(for: destination.appendingPathComponent(entry), root: widgetDirectory)
+            )
+            result.installedFolders.append(destination.lastPathComponent)
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            result.failures.append(Result.Failure(url: url, reason: error.localizedDescription))
+        }
+    }
+
+    /// A bare `.jsx` / `.coffee` / `.js` file becomes its own folder, keeping the file name so the
+    /// id the server derives matches. A small manifest records where the source came from.
+    private func installBareSource(_ url: URL, into result: inout Result) {
+        let destination = widgetDirectory.appendingPathComponent(url.lastPathComponent)
+        guard !fileManager.fileExists(atPath: destination.path) else {
+            result.skipped.append(destination.lastPathComponent)
+            return
+        }
+        do {
+            try copy(from: url, to: destination, isDirectory: false)
+            try writeManifest(
+                in: destination,
+                title: url.deletingPathExtension().lastPathComponent,
+                entry: url.lastPathComponent,
+                kind: "source"
+            )
+            result.installed.append(
+                Self.widgetID(for: destination.appendingPathComponent(url.lastPathComponent), root: widgetDirectory)
+            )
+            result.installedFolders.append(destination.lastPathComponent)
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            result.failures.append(Result.Failure(url: url, reason: error.localizedDescription))
+        }
+    }
+
+    /// HTML, markdown and text are installed as `<name>.widget` holding the generated wrapper
+    /// (the loader has no HTML renderer), the original page next to it, and a manifest.
+    private func installWrappedPage(page: String, original: URL, title: String, into result: inout Result) throws {
+        let folder = widgetDirectory.appendingPathComponent("\(Self.safeStem(title)).widget")
+        guard !fileManager.fileExists(atPath: folder.path) else {
+            result.skipped.append(folder.lastPathComponent)
+            return
+        }
+        do {
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Self.htmlWrapperSource(html: page, title: title)
+                .write(to: folder.appendingPathComponent("index.jsx"), atomically: true, encoding: .utf8)
+            // Keep the page the user dropped so it can be opened, compared and copied later.
+            let suffix = original.pathExtension.lowercased()
+            let keptName = Self.htmlExtensions.contains(suffix) ? "page.html" : "page.\(suffix)"
+            try fileManager.copyItem(at: original, to: folder.appendingPathComponent(keptName))
+            try writeManifest(in: folder, title: title, entry: "index.jsx", kind: "page")
+            result.installed.append(
+                Self.widgetID(for: folder.appendingPathComponent("index.jsx"), root: widgetDirectory)
+            )
+            result.installedFolders.append(folder.lastPathComponent)
+        } catch {
+            try? fileManager.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    /// A `.zip` is unpacked into a scratch directory (validated by `WidgetArchive`) and each
+    /// widget-shaped thing inside is installed through the same folder path as a drop.
+    private func installArchive(_ zip: URL, into result: inout Result) {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Wijeti-Import-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fileManager.removeItem(at: scratch) }
+        do {
+            let extracted = try WidgetArchive().extract(zip, into: scratch)
+            guard !extracted.isEmpty else {
+                result.failures.append(Result.Failure(url: zip, reason: WidgetArchive.ArchiveError.empty.localizedDescription))
+                return
+            }
+            var installedAny = false
+            for item in extracted {
+                var isDirectory: ObjCBool = false
+                guard fileManager.fileExists(atPath: item.path, isDirectory: &isDirectory) else { continue }
+                let itemName = item.lastPathComponent
+                if isDirectory.boolValue {
+                    guard entryFile(in: item) != nil else { continue }
+                    installFolder(item, name: itemName, into: &result)
+                    installedAny = true
+                } else {
+                    let ext = item.pathExtension.lowercased()
+                    if Self.entryExtensions.contains(ext) {
+                        installBareSource(item, into: &result)
+                        installedAny = true
+                    } else if Self.htmlExtensions.contains(ext) || Self.textExtensions.contains(ext) {
+                        do {
+                            let contents = try String(contentsOf: item, encoding: .utf8)
+                            let page = Self.htmlExtensions.contains(ext)
+                                ? contents
+                                : Self.textPageSource(text: contents,
+                                                      title: item.deletingPathExtension().lastPathComponent)
+                            try installWrappedPage(
+                                page: page, original: item,
+                                title: item.deletingPathExtension().lastPathComponent,
+                                into: &result
+                            )
+                            installedAny = true
+                        } catch {
+                            result.failures.append(Result.Failure(url: item, reason: error.localizedDescription))
+                        }
+                    }
+                }
+            }
+            if !installedAny, result.failures.isEmpty {
+                result.failures.append(
+                    Result.Failure(url: zip, reason: ImportError.notAWidget(zip.lastPathComponent).localizedDescription)
+                )
+            }
+        } catch {
+            result.failures.append(Result.Failure(url: zip, reason: error.localizedDescription))
+        }
+    }
+
+    /// A single hidden-ish file next to the entry: title, entry and origin, for the UI's
+    /// "Edit Code" action and for a user who opens the folder later.
+    private func writeManifest(in folder: URL, title: String, entry: String, kind: String) throws {
+        let manifest: [String: String] = ["title": title, "entry": entry, "kind": kind]
+        let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: folder.appendingPathComponent(Self.manifestName), options: .atomic)
+    }
+
+    /// Folder names are one path component; keep letters, digits, `-`, `_` and spaces.
+    static func safeStem(_ raw: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "- _"))
+        let cleaned = String(raw.unicodeScalars.filter { allowed.contains($0) })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Widget" : String(cleaned.prefix(80))
+    }
+
+    /// Text and markdown have no renderer either: show them as preformatted text in the wrapper.
+    static func textPageSource(text: String, title: String) -> String {
+        let escaped = text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let safeTitle = title
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><title>\(safeTitle)</title></head>
+        <body style="margin:0;font:13px/1.5 -apple-system,sans-serif;color:#eee;background:transparent">
+        <pre style="white-space:pre-wrap;margin:0">\(escaped)</pre></body></html>
+        """
     }
 
     /// Removes an installed widget and reports the id the server will drop.
@@ -289,6 +470,12 @@ public struct WidgetImporter: Equatable, Sendable {
     /// one — can ask the same question without constructing an importer.
     public static func entryFile(in directory: URL) -> String? {
         let fileManager = FileManager.default
+        // A manifest may name an entry that is not `index.*` (a community widget's own file name).
+        if let manifestEntry = manifestEntry(in: directory),
+           entryExtensions.contains((manifestEntry as NSString).pathExtension.lowercased()),
+           fileManager.fileExists(atPath: directory.appendingPathComponent(manifestEntry).path) {
+            return manifestEntry
+        }
         for name in entryNames where fileManager.fileExists(
             atPath: directory.appendingPathComponent(name).path
         ) {
@@ -296,6 +483,17 @@ public struct WidgetImporter: Equatable, Sendable {
         }
         let contents = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
         return contents.sorted().first { entryExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+    }
+
+    /// The `entry` a widget's own `widget.json` names, if it has one.
+    public static func manifestEntry(in directory: URL) -> String? {
+        let url = directory.appendingPathComponent(manifestName)
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entry = object["entry"] as? String,
+              !entry.isEmpty, !entry.contains("/"), !entry.contains("\\"), !entry.contains("..")
+        else { return nil }
+        return entry
     }
 
     private func copy(from source: URL, to destination: URL, isDirectory: Bool) throws {
