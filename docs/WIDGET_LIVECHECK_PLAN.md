@@ -7,8 +7,8 @@ Investigation first, then increments. Everything below was checked against a pac
 
 | # | Finding | Evidence | Where it lives |
 | --- | --- | --- | --- |
-| 1 | One community widget on a layer sends the **whole layer** back to the web page; the native cards on that layer disappear with it. | `native: layer 1-foreground stays on the web page (…/KatiKatiTodo.widget/index.jsx has no native renderer)`; no `native: mounted` for that layer. | `NativeRenderPlan.instancePlan` / `ScreenCoordinator.applyNative` |
-| 2 | The web fallback drew **nothing** in the same run: the layer's window snapshot was fully transparent. The server only came up ~20 s after launch and the snapshot fires 5 s after the state lands, so this is either a load race or a real blank page — the harness cannot tell them apart yet. | `foreground-screen1.png` empty; `server started` 20 s into the run. | `WidgetWebViewController`, `--snapshot-dir` timing |
+| 1 | One community widget on a layer sent the **whole layer** back to the web page; the native cards on that layer disappeared with it. | `native: layer 1-foreground stays on the web page (…/KatiKatiTodo.widget/index.jsx has no native renderer)`; no `native: mounted` for that layer. | `NativeRenderPlan.instancePlan` / `ScreenCoordinator.applyNative` — **fixed** (see increment 8) |
+| 2 | The web fallback drew **nothing** in the first livecheck run: the layer's window snapshot was fully transparent. The server only came up ~20 s after launch and the snapshot fired 5 s after the state landed, so this was a load race rather than a blank page — `--snapshot-delay` fixed the harness, and the mixed-layer run now captures the page. | `foreground-screen1.png` empty in the old run; `mixed-layer-page.png` renders the to-do widget. | `WidgetWebViewController`, `--snapshot-dir` timing |
 | 3 | Native cards re-render by **replacing the whole `rootView`** once per second, even when nothing changed. That is the flicker surface: SwiftUI re-lays the tree, `ProgressView`/`TimelineView` restart, blur materials re-composite. | `NativeWidgetCanvasController.refresh()` assigns `hosting.rootView` on every tick. | `NativeWidgetCanvas.swift` |
 | 4 | Widget **buttons cannot be clicked**. Every desktop window sets `ignoresMouseEvents = true` except while Edit Desktop Layout is on. | `DesktopWindow.setType`, `WidgetWebViewController:212`. | `DesktopWindow.swift` |
 | 5 | There is **no code editor path**: installed widgets and presets offer "Reveal" only, and community widgets are installed JSX copies, so the source exists but nothing opens it for editing. | `WidgetLibraryView` rows: `Reveal`, `Reveal Source`. | `WidgetLibraryModel.revealSource(for:)` |
@@ -30,8 +30,9 @@ incomplete bundle (no `Info.plist`, no presets). A complete rebuild runs clean; 
 3. **Flicker.** Render the native canvas from an `Equatable` snapshot and only replace `rootView`
    when the snapshot actually changes; the clock/date case updates on the minute, telemetry on a
    2 s cadence.
-4. **Buttons.** The global Interactive Widgets switch enables mouse input; hover-gated or
-   per-widget interaction is still open.
+4. **Buttons.** ✅ The global Interactive Widgets switch enables mouse input. Hover-gated or
+   per-widget interaction is a product decision, recorded under plan status rather than left as
+   an implementation gap.
 5. **Clock band.** ✅ Done. `DepthClockStyle.clockExclusion(in:)` turns the painted clock (font
    size, vertical offset, centred five-glyph width) into a `NativeWidgetExclusion`, `HostApp`
    supplies it per display from the active depth settings (scene preset clock first, then the
@@ -50,8 +51,26 @@ incomplete bundle (no `Info.plist`, no presets). A complete rebuild runs clean; 
    its localization keys; detailed validation diagnostics are currently in English. Desktop
    widget windows are not drop targets, so they do not intercept unrelated desktop drags.
    Core tests cover format detection, installation, and invalid inputs including traversal.
-7. **Design pass.** Card spacing, consistent typography tokens and contrast for the native pack;
-   web widgets keep their own designs.
+7. **Design pass.** ✅ Done for the native pack; web widgets keep their own designs.
+   `NativeWidgetStyle.cardPadding` (16) is now the single inset every card uses instead of a
+   literal 14, the ink opacities live on the style (`primaryTextAlpha`, `secondaryTextAlpha`,
+   secondary raised to 0.70 dark / 0.62 light) and the view reads them, so the contrast test
+   measures what the cards actually paint. The digital clock's date accent moved from `#C79A5B`
+   to `#7A5A1E`; the old pale brass measured 2.2:1 on the cream surface. `NativeWidgetStyle`
+   now exposes WCAG luminance/contrast helpers, and `NativeWidgetTests` asserts AA (4.5:1) for
+   primary, secondary and accent ink on every one of the sixteen palettes.
+8. **Mixed layers.** ✅ Done. `NativeRenderPlan.InstancePlan.mixed` keeps native cards on a
+   layer that also holds a community widget; the page stays mounted for the community widget
+   and `WidgetWebViewController.setNativeOwnedWidgets` injects a stylesheet hiding the
+   `data-widget-id`/`id` of every widget the native canvas draws (a stylesheet, so elements the
+   page adds later are covered too). The stylesheet is re-applied on every navigation. The page
+   probe now also logs the ids of visible `.widget` elements.
+   Packaged proof in an isolated `HOME` with `WeatherNow.widget` + `KatiKatiTodo.widget` on one
+   layer: `native: mounted layer 1-foreground … canvas=native canvas: weather` plus
+   `native: layer 1-foreground keeps its web page for …/KatiKatiTodo.widget/index.jsx while
+   drawing WeatherNow-widget-index-jsx natively`; the page snapshot shows only the to-do card
+   ([page](verification/mixed-layer-page.png)) and the native snapshot shows only the weather
+   card ([native](verification/mixed-layer-native.png)). No widget is drawn twice.
 
 Each increment lands as its own commit with `swift build`, `swift test` and the packaged checks
 that cover it.
@@ -70,6 +89,9 @@ The packaged smoke run uses these flags:
 - `--snapshot-dir <dir> --snapshot-delay 15 --click-widget 240,200 --exit-after-snapshot`
   captures the desktop layers, delivers local AppKit mouse-down/mouse-up to the foreground
   widget view, then captures `*-after.png`. It doesn't move the user's mouse.
+- The page probe line (`page probe: ready|nodes|bytes|title|appearance|ids`) now lists the ids of
+  visible `.widget` elements, which is how the mixed-layer run shows the page hiding the native
+  card without a screenshot.
 
 The packaged run installed HTML, JSX, CoffeeScript and ZIP, and reported both the broken
 ZIP and PNG as rejected. The actual desktop layer showed all four and changed the HTML button
@@ -78,17 +100,27 @@ from green **LIGHTS OFF** to orange **LIGHTS ON**: [before](verification/dropped
 and painting, not the WindowServer's physical pointer routing. WebKit's PDF capture is a
 best-effort fallback when the primary snapshot is unavailable; a blank fallback is not proof.
 
-## Still open
+## Plan status
 
-- Native-vs-web is decided per *layer*: one widget without a native renderer still sends its
-  whole layer to the page, so native cards on that layer vanish.
-- Native card design pass (spacing, type tokens, contrast) is untouched.
-- Real Finder drag and physical-click smoke checks, external editor launch, and a fresh visual
-  pass on the depth-clock/calendar composition.
-- Clock-band verification is numeric, not visual: the packaged run logs the clock band
-  (`clock=y:51 w:1442 x:113 h:517`) and every card (`cards=weather@1382,584+260x150,
-  calendar@1382,750+240x180`), which is clear of the band on both displays. The depth wallpaper
-  snapshot from that isolated run came back white, so the painted clock itself is not in the
-  capture; a screen-recording-permitted run on the real desktop would close that gap.
-- ZIP extraction validates paths, entry count and size (5,000 entries, 200 MB) and times out;
-  this is not a malware scan. Only import widgets from trusted sources.
+Every code increment in this plan is implemented and covered: harness, Edit Code, flicker,
+interactive buttons, clock band, drop everywhere, design tokens and mixed layers. What remains
+is not implementation work in this repository; it needs a person, hardware or a platform gate,
+and each item says which:
+
+- **Real Finder drag, physical click, external editor launch.** The harness feeds the library
+  handler directly (`--drop-widgets`), delivers AppKit mouse events to the widget view
+  (`--click-widget`) and opens TextEdit through `NSWorkspace`. Driving the user's own pointer,
+  Finder and screen is deliberately out of bounds for an unattended agent, so a person has to
+  repeat these three gestures on a desktop session.
+- **Per-widget interaction / hover gating.** The switch is global. A per-widget opt-in would be
+  a product decision (it changes the default click-through contract), not a bug fix.
+- **Clock-band visual confirmation.** The packaged run proves it numerically — clock band
+  `clock=y:51 w:1442 x:113 h:517` versus cards `weather@1382,584+260x150`,
+  `calendar@1382,750+240x180` — but the isolated depth wallpaper snapshot came back white, so
+  the painted clock is not in that capture. A run with screen-recording permission on the real
+  desktop would turn the numeric proof into a visual one.
+- **ZIP threat model.** Extraction validates entry names, entry count (5,000) and size (200 MB)
+  and times out; it is not a malware scan and is not meant to be. Widgets are code; only import
+  from trusted sources. This is a documented boundary, not an unfinished feature.
+
+No pending increment remains in this document; anything new should be filed as a new plan.

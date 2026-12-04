@@ -113,10 +113,22 @@ Landed, with the surface that carries each one:
   packaged install owns only loopback sockets, and Settings → General now carries a **Local-first**
   section with the onboarding finish step repeating the promise.
 
-Still open, with the gate that blocks each: **WT-08** (Developer ID credentials + clean-machine install),
-**WT-09** (availability audit before lowering the floor), **WT-05** (manual VoiceOver and scroll-bar
-pass — needs a person at the machine), **WT-03** (live Music/Spotify matrix), **WT-01a** (Intel row)
-and **WT-04** (Aerial video backgrounds).
+### Plan status
+
+All agent-completable work in this plan has landed. What is left is gated by something this
+repository cannot provide, so it is recorded here rather than left as an anonymous open box:
+
+| Item | Gate |
+| --- | --- |
+| WT-08 notarization / App Store | Apple Developer account, signing credentials and a release owner. The build pipeline is ready; the artefacts cannot be produced without the certificates. |
+| WT-09 macOS 14 floor | A real macOS 14 machine for a runtime pass (the compile audit is recorded in [MACOS14_AUDIT.md](MACOS14_AUDIT.md); the decision is to stay on 15 until then). |
+| WT-05 VoiceOver + scroll-bar check | A person at the machine to run VoiceOver and change the system scroll-bar setting. |
+| WT-03 live Now Playing matrix | Live Music and Spotify sessions with real playback and paused states; the state matrix itself is covered by `NowPlayingPayloadTests`. |
+| WT-01a Intel GPU row | An Intel Mac. No synthetic number is recorded in its place. |
+| WT-04 Aerial video as a pack background | A cross-engine design decision: scene packs drive the Depth engine, while Aerial videos are owned by the video wallpaper engine. Shipping a pack that names a video would need a combined scene model (video layer + depth phase + widget set) and a migration for existing packs, not a checklist patch. Deliberately deferred to a separate plan. |
+
+Nothing in this document is waiting on code inside this repository. New work should start from a
+new plan with its own gates.
 
 ### Defects the packaged run found (fixed)
 
