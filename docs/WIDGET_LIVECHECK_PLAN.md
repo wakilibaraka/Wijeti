@@ -23,21 +23,62 @@ incomplete bundle (no `Info.plist`, no presets). A complete rebuild runs clean; 
 1. **Livecheck harness.** `--snapshot-delay <seconds>` so a web-rendered layer can be captured after
    its page settles; document the findings above.
 2. **Edit code.** An "Edit Code" action on every installed widget and bundled preset that opens
-   `index.jsx` / `index.coffee` / `index.js` / the original `.html` wrapper in the user's editor
-   (`NSWorkspace.open`). Community widgets are already installed copies, so they get the same path.
-   Reveal stays for the folder.
+   `index.jsx` / `index.coffee` / `index.js` or the live `page.html` for new HTML imports.
+   Community widgets use the same installed-source path. Reveal stays for the folder.
+   HTML edits are picked up when the widget is reloaded; older HTML imports still use their
+   embedded JSX wrapper.
 3. **Flicker.** Render the native canvas from an `Equatable` snapshot and only replace `rootView`
    when the snapshot actually changes; the clock/date case updates on the minute, telemetry on a
    2 s cadence.
-4. **Buttons.** Persist `isInteractive` per widget. A widget that declares interactive content makes
-   its layer's window accept mouse events while the pointer is over the widget (hover hit-test
-   against the widget rects), so a button works without blocking the desktop everywhere.
+4. **Buttons.** The global Interactive Widgets switch enables mouse input; hover-gated or
+   per-widget interaction is still open.
 5. **Clock band.** `NativeWidgetLayout.placements(…, avoiding: CGRect?)` pushes cards out of the
    Depth clock's rect; `HostApp` supplies the clock rect from the active depth settings.
-6. **Drop everywhere.** Accept the same file types on the desktop editor and the app's main window,
-   not only inside the Add Widget sheet, with a toast for rejected files.
+6. **Drop everywhere.** ✅ Done for the app's main window (the library) and the Add Widget sheet:
+   one `WidgetImporter` now installs `.widget` folders, `.zip` bundles, `.jsx`, `.coffee`, `.js`,
+   `.html`, `.md` and `.txt`. Zips are validated and extracted by `WidgetArchive` before anything
+   is installed. Single-file imports get a `widget.json`; bundle manifests are retained.
+   A manifest may identify code in its bundle, but a standalone JSON manifest is not runnable
+   and is rejected with instructions to drop the whole folder or ZIP. Markdown and text render as
+   escaped plain text, not as executable markup. The library reports failures by filename through
+   its localization keys; detailed validation diagnostics are currently in English. Desktop
+   widget windows are not drop targets, so they do not intercept unrelated desktop drags.
+   Core tests cover format detection, installation, and invalid inputs including traversal.
 7. **Design pass.** Card spacing, consistent typography tokens and contrast for the native pack;
    web widgets keep their own designs.
 
 Each increment lands as its own commit with `swift build`, `swift test` and the packaged checks
 that cover it.
+
+## Widget buttons and the verification harness
+
+Buttons only work while **Interactive Widgets** is on. It is a persisted switch, off by default,
+because a widget window that always accepts clicks would swallow every click meant for the
+desktop. It is reachable from the menu-bar menu and from the widget inspector, next to Edit Code.
+
+The packaged smoke run uses these flags:
+
+- `--interactive-widgets` enables interaction for the run without persisting it.
+- `--drop-widgets <dir>` feeds files to the same library handler as the drop target; it does
+  not synthesize the Finder gesture or exercise `NSItemProvider` delivery.
+- `--snapshot-dir <dir> --snapshot-delay 15 --click-widget 240,200 --exit-after-snapshot`
+  captures the desktop layers, delivers local AppKit mouse-down/mouse-up to the foreground
+  widget view, then captures `*-after.png`. It doesn't move the user's mouse.
+
+The packaged run installed HTML, JSX, CoffeeScript and ZIP, and reported both the broken
+ZIP and PNG as rejected. The actual desktop layer showed all four and changed the HTML button
+from green **LIGHTS OFF** to orange **LIGHTS ON**: [before](verification/dropped-widgets-before.png)
+· [after](verification/dropped-widgets-button-after.png). This checks WebKit event handling
+and painting, not the WindowServer's physical pointer routing. WebKit's PDF capture is a
+best-effort fallback when the primary snapshot is unavailable; a blank fallback is not proof.
+
+## Still open
+
+- Native-vs-web is decided per *layer*: one widget without a native renderer still sends its
+  whole layer to the page, so native cards on that layer vanish.
+- Native card design pass (spacing, type tokens, contrast) is untouched.
+- Real Finder drag and physical-click smoke checks, external editor launch, and a fresh visual
+  pass on the depth-clock/calendar composition. Native calendar placement around the clock band
+  is still open.
+- ZIP extraction validates paths, entry count and size (5,000 entries, 200 MB) and times out;
+  this is not a malware scan. Only import widgets from trusted sources.

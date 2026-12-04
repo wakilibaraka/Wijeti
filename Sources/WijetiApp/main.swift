@@ -53,6 +53,15 @@ struct Options {
     /// `--edit-layout`: open Edit Desktop Layout once the widgets are planned, for captures and
     /// for checking the overlay without pressing ⌘E.
     var editLayout = false
+    /// `--interactive-widgets`: turn the Interactive Widgets switch on for this run, so a packaged
+    /// test can click a widget's own button without touching the menu bar.
+    var widgetsInteractive = false
+    /// `--click-widget x,y`: click that point, in the foreground widget window's top-left
+    /// coordinates, once the first snapshot is written. Used to prove a widget button responds.
+    var clickWidget: CGPoint?
+    /// `--drop-widgets <dir>`: feed every item in that folder to the library's drop handler, the
+    /// same code the window's `.onDrop` runs, so the install path can be exercised without a mouse.
+    var dropWidgetsDirectory: URL?
     /// `--frame-poll-report <file>`: run the warning's frame poll once and write what each page
     /// drew, so the count can be checked against a page with several widgets.
     var framePollReport: URL?
@@ -113,6 +122,15 @@ struct Options {
                 consumedValue = true
             case "--edit-layout":
                 editLayout = true
+            case "--interactive-widgets":
+                widgetsInteractive = true
+            case "--click-widget" where value != nil:
+                let parts = (value ?? "").split(separator: ",").compactMap { Double($0) }
+                if parts.count == 2, parts.allSatisfy(\.isFinite) { clickWidget = CGPoint(x: parts[0], y: parts[1]) }
+                consumedValue = true
+            case "--drop-widgets" where value != nil:
+                dropWidgetsDirectory = URL(fileURLWithPath: value!)
+                consumedValue = true
             case "--frame-poll-report" where value != nil:
                 framePollReport = URL(fileURLWithPath: value!)
                 consumedValue = true
@@ -169,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var snapshotWork: DispatchWorkItem?
     private var snapshotStarted = false
     private var appliedState = false
+    private var didDropWidgets = false
     private var pendingPreferences = false
     private var pendingLibrary = false
     private var studioHiddenForLayoutEdit = false
@@ -297,8 +316,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.library.focusHomeSettings()
                 }
             }
+            if let dropDirectory = self.options.dropWidgetsDirectory, !self.didDropWidgets {
+                self.didDropWidgets = true
+                self.dropWidgets(from: dropDirectory)
+            }
             self.scheduleSnapshotIfNeeded()
         }
+    }
+
+    /// Runs the exact import path the library window's drop handler uses.
+    private func dropWidgets(from directory: URL) {
+        let manager = FileManager.default
+        guard let urls = try? manager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            NSLog("drop: nothing to read at %@", directory.path)
+            return
+        }
+        guard !urls.isEmpty else {
+            NSLog("drop: %@ is empty", directory.path)
+            return
+        }
+        NSLog("drop: handing %d item(s) to the library import path", urls.count)
+        library.model.importDropped(urls.sorted { $0.lastPathComponent < $1.lastPathComponent })
     }
 
     // MARK: - Lifecycle
@@ -347,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             options.captureUIDirectory?.path ?? "-"
         )
         host.start()
+        if options.widgetsInteractive { host.coordinator.setWidgetsInteractive(true) }
 
         // The weather card says "Set your location" when Open-Meteo has no coordinates, even
         // when Location is already granted. Fill them once on launch; without this the card
@@ -832,7 +875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + options.snapshotDelay, execute: work)
     }
 
-    private func writeSnapshots(to directory: URL) {
+    private func writeSnapshots(to directory: URL, suffix: String = "") {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let windows = host.coordinator.allWindows
         let canvases = host.coordinator.nativeCanvasWindows
@@ -849,7 +892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             group.enter()
             window.snapshot { image in
                 defer { group.leave() }
-                let name = "\(window.layer.rawValue)-screen\(window.screen).png"
+                let name = "\(window.layer.rawValue)-screen\(window.screen)\(suffix).png"
                 let url = directory.appendingPathComponent(name)
                 guard let image, let tiff = image.tiffRepresentation,
                       let rep = NSBitmapImageRep(data: tiff),
@@ -879,7 +922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 continue
             }
             do {
-                let url = directory.appendingPathComponent(canvas.snapshotName)
+                let url = directory.appendingPathComponent(canvas.snapshotName.replacingOccurrences(of: ".png", with: "\(suffix).png"))
                 try png.write(to: url)
                 written += 1
                 NSLog("wrote snapshot %@", url.path)
@@ -890,10 +933,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         group.notify(queue: .main) { [weak self] in
             guard let self else { return }
-            NSLog("wrote %d snapshot(s)", written)
+            NSLog("wrote %d snapshot(s)%@", written, suffix)
+            // A click run proves the widget's own button responds: click the page, let WebKit
+            // process it, then capture the same windows again as `*-after.png`.
+            if let point = self.options.clickWidget, suffix.isEmpty {
+                self.performWidgetClick(at: point)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    self.writeSnapshots(to: directory, suffix: "-after")
+                }
+                return
+            }
             if self.options.exitAfterSnapshot {
                 NSApp.terminate(nil)
             }
+        }
+    }
+
+    /// Sends a real left click into the foreground widget window at `point` (its top-left
+    /// coordinates). Deliver AppKit mouse events directly to the WKWebView without moving the
+    /// global pointer. This tests WebKit input, not WindowServer hit testing.
+    private func performWidgetClick(at point: CGPoint) {
+        guard let entry = host.coordinator.allWindows.first(where: {
+            $0.screen == 1 && $0.layer == .foreground
+        }), let content = entry.window.contentView else {
+            NSLog("click: no foreground widget window to click")
+            return
+        }
+        let window = entry.window
+        guard !window.ignoresMouseEvents else {
+            NSLog("click: interactive widget window is disabled")
+            return
+        }
+        // Window coordinates start at the bottom-left; the flag is given from the top-left.
+        let location = NSPoint(x: point.x, y: max(0, content.bounds.height - point.y))
+        func send(_ type: NSEvent.EventType) {
+            guard let event = NSEvent.mouseEvent(
+                with: type,
+                location: location,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            ) else { return }
+            // Target this test instance's view, not the user's global pointer or frontmost app.
+            if type == .leftMouseDown { content.mouseDown(with: event) }
+            else { content.mouseUp(with: event) }
+        }
+        send(.leftMouseDown)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            send(.leftMouseUp)
+            NSLog("click: sent at %.0f,%.0f in window %d", point.x, point.y, window.windowNumber)
         }
     }
 
