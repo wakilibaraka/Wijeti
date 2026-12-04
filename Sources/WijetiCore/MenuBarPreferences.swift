@@ -47,8 +47,12 @@ public struct MenuBarPreferences: Equatable, Sendable {
     /// The Whole-Mac Scene Preset last applied from either the popover or the Studio, so the two
     /// surfaces agree on which tile wears the active ring.
     public var activeScenePresetID: String
+    /// Lets widget pages receive clicks so a widget's own buttons work. Off by default: while it
+    /// is on, the desktop underneath a widget layer cannot be clicked either.
+    public var interactiveWidgets: Bool
 
     public static let modeKey = "com.wijeti.menuBar.displayMode"
+    public static let interactiveKey = "com.wijeti.menuBar.interactiveWidgets"
     public static let calmKey = "com.wijeti.menuBar.calmDesktop"
     public static let activeSceneKey = "com.wijeti.menuBar.activeScenePresetID"
     public static let defaultScenePresetID = "fuji-919"
@@ -56,11 +60,13 @@ public struct MenuBarPreferences: Equatable, Sendable {
     public init(
         mode: MenuBarDisplayMode = .phasePulse,
         calmDesktop: Bool = false,
-        activeScenePresetID: String = MenuBarPreferences.defaultScenePresetID
+        activeScenePresetID: String = MenuBarPreferences.defaultScenePresetID,
+        interactiveWidgets: Bool = false
     ) {
         self.mode = mode
         self.calmDesktop = calmDesktop
         self.activeScenePresetID = activeScenePresetID
+        self.interactiveWidgets = interactiveWidgets
     }
 
     public static func load(defaults: UserDefaults = .standard) -> MenuBarPreferences {
@@ -70,7 +76,8 @@ public struct MenuBarPreferences: Equatable, Sendable {
             // `object(forKey:)` so an unset key is "off", not "whatever bool() defaults to".
             calmDesktop: defaults.object(forKey: calmKey) as? Bool ?? false,
             activeScenePresetID: defaults.string(forKey: activeSceneKey)
-                .flatMap { $0.isEmpty ? nil : $0 } ?? defaultScenePresetID
+                .flatMap { $0.isEmpty ? nil : $0 } ?? defaultScenePresetID,
+            interactiveWidgets: defaults.object(forKey: interactiveKey) as? Bool ?? false
         )
     }
 
@@ -78,6 +85,7 @@ public struct MenuBarPreferences: Equatable, Sendable {
         defaults.set(mode.rawValue, forKey: Self.modeKey)
         defaults.set(calmDesktop, forKey: Self.calmKey)
         defaults.set(activeScenePresetID, forKey: Self.activeSceneKey)
+        defaults.set(interactiveWidgets, forKey: Self.interactiveKey)
     }
 
     /// Posted by any surface that changed these, so the status item can redraw without polling.

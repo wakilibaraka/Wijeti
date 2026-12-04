@@ -15,6 +15,8 @@ final class MenuBarStatusFormatterTests: XCTestCase {
         let prefs = MenuBarPreferences.load(defaults: scratchDefaults())
         XCTAssertEqual(prefs.mode, .phasePulse)
         XCTAssertFalse(prefs.calmDesktop)
+        // Interaction is opt-in: an unset key must keep the desktop clickable through widgets.
+        XCTAssertFalse(prefs.interactiveWidgets)
         XCTAssertEqual(prefs.activeScenePresetID, MenuBarPreferences.defaultScenePresetID)
     }
 
@@ -23,7 +25,8 @@ final class MenuBarStatusFormatterTests: XCTestCase {
         let saved = MenuBarPreferences(
             mode: .weatherGlance,
             calmDesktop: true,
-            activeScenePresetID: "midnight-focus"
+            activeScenePresetID: "midnight-focus",
+            interactiveWidgets: true
         )
         saved.save(defaults: defaults)
         XCTAssertEqual(MenuBarPreferences.load(defaults: defaults), saved)

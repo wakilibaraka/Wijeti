@@ -203,6 +203,9 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         }
     }
 
+    /// Set by the coordinator from the Interactive Widgets switch.
+    var widgetsInteractive = false
+
     // MARK: - WKScriptMessageHandler
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -211,7 +214,9 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         case "widgetEnter":
             window?.ignoresMouseEvents = false
         case "widgetLeave":
-            window?.ignoresMouseEvents = true
+            // With Interactive Widgets on, leaving the hovered element must not close the window
+            // again — the desktop stays yours only while the switch is off.
+            window?.ignoresMouseEvents = !widgetsInteractive
         default:
             break
         }

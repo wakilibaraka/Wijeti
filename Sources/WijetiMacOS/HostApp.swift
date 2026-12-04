@@ -224,6 +224,7 @@ public final class HostApp {
         // created; the coordinator also applies it to windows built later.
         MainActor.assumeIsolated {
             coordinator.setCalmDesktop(MenuBarPreferences.load().calmDesktop)
+            coordinator.setWidgetsInteractive(MenuBarPreferences.load().interactiveWidgets)
         }
         sceneWallpaper.shouldMatch = { [weak self] in
             self?.lockScreen.settings.matchesSystemWallpaper ?? false
@@ -324,6 +325,19 @@ public final class HostApp {
 
     @MainActor
     public var isCalmDesktop: Bool { coordinator.isCalmDesktop }
+
+    /// Whether widget pages accept clicks, so a widget's own buttons work.
+    @MainActor
+    public var areWidgetsInteractive: Bool { coordinator.areWidgetsInteractive }
+
+    /// Persists the interaction switch and applies it to every widget window.
+    public func setWidgetsInteractive(_ enabled: Bool) {
+        var preferences = MenuBarPreferences.load()
+        preferences.interactiveWidgets = enabled
+        preferences.save()
+        NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
+        MainActor.assumeIsolated { coordinator.setWidgetsInteractive(enabled) }
+    }
 
     /// Persists Calm Desktop and applies it to every widget surface.
     public func setCalmDesktop(_ enabled: Bool) {

@@ -27,6 +27,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     // Menu bar presentation
     private var statusMenu: NSMenu?
     private var calmMenuItem: NSMenuItem?
+    private var interactiveMenuItem: NSMenuItem?
     private var popoverController: MenuBarPopoverController?
     private let weather = MenuBarWeatherProvider()
     private var weatherTimer: Timer?
@@ -93,6 +94,9 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let calm = makeMenuItem("Calm Desktop", #selector(toggleCalmDesktop))
         menu.addItem(calm)
         calmMenuItem = calm
+        let interactive = makeMenuItem("Interactive Widgets", #selector(toggleInteractiveWidgets))
+        menu.addItem(interactive)
+        interactiveMenuItem = interactive
         menu.addItem(.separator())
         let library = makeMenuItem("Widget Library…", #selector(openLibrary))
         library.keyEquivalent = "l"
@@ -467,12 +471,22 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
         calmMenuItem?.state = host.isCalmDesktop ? .on : .off
         calmMenuItem?.title = host.isCalmDesktop ? "Calm Desktop (On)" : "Calm Desktop"
+        interactiveMenuItem?.state = host.areWidgetsInteractive ? .on : .off
+        interactiveMenuItem?.title = host.areWidgetsInteractive
+            ? "Interactive Widgets (On)" : "Interactive Widgets"
     }
 
     @objc private func toggleCalmDesktop() {
         MainActor.assumeIsolated {
             host.setCalmDesktop(!host.isCalmDesktop)
             refreshVideoMenuOnMain()
+            refreshStatusItemOnMain()
+        }
+    }
+
+    @objc private func toggleInteractiveWidgets() {
+        MainActor.assumeIsolated {
+            host.setWidgetsInteractive(!host.areWidgetsInteractive)
             refreshStatusItemOnMain()
         }
     }

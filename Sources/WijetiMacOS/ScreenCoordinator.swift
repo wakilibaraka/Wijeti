@@ -276,6 +276,7 @@ public final class ScreenCoordinator {
                     }
                     let window = DesktopWindow(frame: area)
                     window.apply(type: layer.windowType)
+                    window.ignoresMouseEvents = !areWidgetsInteractive
                     let controller = NativeWidgetCanvasController()
                     controller.view.autoresizingMask = [.width, .height]
                     controller.view.frame = CGRect(origin: .zero, size: area.size)
@@ -284,6 +285,7 @@ public final class ScreenCoordinator {
                     controller.onFloatingFrame = { [weak window] in window?.frame }
                     controller.updateFloatingWindow()
                     window.contentView = controller.view
+                    window.ignoresMouseEvents = !areWidgetsInteractive
                     window.orderFrontRegardless()
                     wanted[key] = (window, controller)
                     NSLog("native: mounted layer %@ work=%dx%d window=%dx%d %@ canvas=%@", key,
@@ -912,6 +914,19 @@ public final class ScreenCoordinator {
     /// True while desktop widgets are dimmed so the scene reads while the user works.
     public private(set) var isCalmDesktop = false
 
+    /// Lets widget windows receive clicks. Off by default so the desktop stays clickable through
+    /// the widget layer; on, a widget's own buttons and links work.
+    public private(set) var areWidgetsInteractive = false
+
+    public func setWidgetsInteractive(_ enabled: Bool) {
+        areWidgetsInteractive = enabled
+        for entry in windows.values {
+            entry.controller.widgetsInteractive = enabled
+            entry.window.ignoresMouseEvents = !enabled
+        }
+        for entry in nativeCanvases.values { entry.window.ignoresMouseEvents = !enabled }
+    }
+
     /// Dims every widget surface, or restores it.
     ///
     /// The editor overlay is exempt: sizing a widget you can barely see would be a poor trade,
@@ -1508,7 +1523,9 @@ public final class ScreenCoordinator {
                 } else {
                     let window = DesktopWindow(frame: area)
                     window.apply(type: layer.windowType)
+                    window.ignoresMouseEvents = !areWidgetsInteractive
                     let controller = WidgetWebViewController(argvPath: argvPath, authToken: authToken)
+                    controller.widgetsInteractive = areWidgetsInteractive
                     controller.webView.autoresizingMask = [.width, .height]
                     controller.webView.frame = CGRect(origin: .zero, size: area.size)
                     controller.onOpenExternal = openExternal
