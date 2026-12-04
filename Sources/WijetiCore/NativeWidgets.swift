@@ -23,6 +23,21 @@ public enum NativeWidgetKind: String, CaseIterable, Codable, Sendable {
     case photo
     /// CPU, RAM, heaviest apps, storage, network and thermals in one readout.
     case systemTelemetry
+    /// GPU utilization from the graphics driver, or an explicit unavailable state.
+    case gpu
+}
+
+extension NativeWidgetKind {
+    /// True for the one card that reads the graphics driver.
+    ///
+    /// This is the idle-cost switch the canvases consult: when no visible card returns true, no
+    /// IOKit call is made at all, so a desktop without a GPU card does zero GPU sampling.
+    public var samplesGPU: Bool { self == .gpu }
+
+    /// Whether any of these kinds needs a GPU sample this tick.
+    public static func requestsGPU(_ kinds: [NativeWidgetKind]) -> Bool {
+        kinds.contains(where: \.samplesGPU)
+    }
 }
 
 /// Which preset id renders natively.
@@ -42,7 +57,8 @@ public enum NativeWidgetRouting {
         "Magic8Ball.widget": .magic8Ball,
         "FlipClock.widget": .flipClock,
         "PhotoFrame.widget": .photo,
-        "SystemTelemetry.widget": .systemTelemetry
+        "SystemTelemetry.widget": .systemTelemetry,
+        "GPULoad.widget": .gpu
     ]
 
     /// The kind for a preset id or an installed widget id, tolerating the suffixes and paths the
@@ -127,6 +143,10 @@ public struct NativeWidgetStyle: Equatable, Sendable {
             return .init(accentHex: "#C9A27E", surfaceHex: "#0B0B0D", cornerRadius: 22, usesBlur: false, isDark: true)
         case .systemTelemetry:
             return .init(accentHex: "#62D6C4", surfaceHex: "#0A1416", cornerRadius: 18, usesBlur: true, isDark: true)
+        case .gpu:
+            // A colder violet than the telemetry card's teal, so the two system readouts are
+            // recognisable at a glance rather than being the same card twice.
+            return .init(accentHex: "#A78BFA", surfaceHex: "#0D0A18", cornerRadius: 20, usesBlur: true, isDark: true)
         }
     }
 }
@@ -161,6 +181,10 @@ public struct NativeWidgetData: Equatable, Sendable {
     public var networkUpBytesPerSecond: Double?
     public var thermalPressure: ThermalPressure
     public var fanRPM: Double?
+    public var gpuUtilization: Double?
+    /// False when the bundled media adapter is missing, which is what turns "nothing playing"
+    /// into "the adapter is not there" instead of a card that lies.
+    public var mediaAdapterAvailable: Bool
 
     public init(
         cityName: String? = nil,
@@ -189,7 +213,9 @@ public struct NativeWidgetData: Equatable, Sendable {
         networkDownBytesPerSecond: Double? = nil,
         networkUpBytesPerSecond: Double? = nil,
         thermalPressure: ThermalPressure = .unknown,
-        fanRPM: Double? = nil
+        fanRPM: Double? = nil,
+        gpuUtilization: Double? = nil,
+        mediaAdapterAvailable: Bool = true
     ) {
         self.cityName = cityName
         self.temperatureCelsius = temperatureCelsius
@@ -218,6 +244,8 @@ public struct NativeWidgetData: Equatable, Sendable {
         self.networkUpBytesPerSecond = networkUpBytesPerSecond
         self.thermalPressure = thermalPressure
         self.fanRPM = fanRPM
+        self.gpuUtilization = gpuUtilization
+        self.mediaAdapterAvailable = mediaAdapterAvailable
     }
 
     /// The ambient block KatiKati publishes, plus what the host can measure locally.
@@ -228,7 +256,8 @@ public struct NativeWidgetData: Equatable, Sendable {
         cpuLoad: Double? = nil,
         diskFreeGigabytes: Double? = nil,
         telemetry: SystemTelemetryReading? = nil,
-        photo: (path: String, caption: String)? = nil
+        photo: (path: String, caption: String)? = nil,
+        mediaAdapterAvailable: Bool = true
     ) -> NativeWidgetData {
         NativeWidgetData(
             cityName: shared?.weather?.place,
@@ -251,7 +280,9 @@ public struct NativeWidgetData: Equatable, Sendable {
             networkDownBytesPerSecond: telemetry?.networkDownBytesPerSecond,
             networkUpBytesPerSecond: telemetry?.networkUpBytesPerSecond,
             thermalPressure: telemetry?.thermalPressure ?? .unknown,
-            fanRPM: telemetry?.fanRPM
+            fanRPM: telemetry?.fanRPM,
+            gpuUtilization: telemetry?.gpuUtilization,
+            mediaAdapterAvailable: mediaAdapterAvailable
         )
     }
 }
@@ -277,6 +308,7 @@ public enum NativeWidgetContent: Equatable, Sendable {
         disk: String, diskUsedFraction: Double, diskLevel: WidgetStressLevel,
         network: String, thermal: String, thermalLevel: WidgetStressLevel, fan: String?
     )
+    case gpu(utilization: String, fraction: Double, level: WidgetStressLevel, caption: String)
 }
 
 public enum NativeWidgetModel {
@@ -310,10 +342,19 @@ public enum NativeWidgetModel {
             return .weather(city: city, temperature: temperature, condition: condition, range: range)
 
         case .nowPlaying:
+            // Five states, not one: a missing adapter, a closed player and an empty queue all
+            // used to render identically as "Nothing playing".
+            let title = data.trackTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let state = NowPlayingState.resolve(
+                snapshot: title.isEmpty ? nil : NowPlayingSnapshot(
+                    title: title, artist: data.artist, album: data.album, isPlaying: data.isPlaying
+                ),
+                adapterAvailable: data.mediaAdapterAvailable
+            )
             return .nowPlaying(
-                title: data.trackTitle.flatMap { $0.isEmpty ? nil : $0 } ?? "Nothing playing",
-                artist: data.artist ?? data.album ?? "",
-                isPlaying: data.isPlaying
+                title: state.snapshot?.title ?? state.emptyTitle ?? "Nothing playing",
+                artist: state.snapshot?.artist ?? state.hint ?? "",
+                isPlaying: state.isPlaying
             )
 
         case .digitalClock:
@@ -430,6 +471,19 @@ public enum NativeWidgetModel {
                 thermalLevel: TelemetryThresholds.thermalLevel(data.thermalPressure),
                 fan: TelemetryFormat.fan(data.fanRPM)
             )
+        case .gpu:
+            guard let fraction = data.gpuUtilization, fraction.isFinite else {
+                // The honest empty state: this Mac's driver exposes no utilization counter.
+                return .gpu(utilization: placeholder, fraction: 0, level: .normal,
+                            caption: "Unavailable on this Mac")
+            }
+            let clamped = min(max(fraction, 0), 1)
+            return .gpu(
+                utilization: TelemetryFormat.percent(clamped),
+                fraction: clamped,
+                level: TelemetryThresholds.gpuLevel(clamped),
+                caption: "GPU utilization"
+            )
         }
     }
 }
@@ -486,6 +540,7 @@ public enum NativeWidgetLayout {
         case .flipClock: return NativeWidgetSize(width: 260, height: 150)
         case .photo: return NativeWidgetSize(width: 320, height: 220)
         case .systemTelemetry: return NativeWidgetSize(width: 280, height: 200)
+        case .gpu: return NativeWidgetSize(width: 240, height: 140)
         }
     }
 

@@ -74,15 +74,49 @@ public final class NowPlayingProbe {
     /// Called on the main queue with full track + artwork data.
     var onRichUpdate: ((NowPlayingRichTrack?) -> Void)?
 
+    /// Whether the adapter, its framework and perl are all present. Set once: the bundle does not
+    /// grow an adapter while the app runs.
+    public let adapterAvailable: Bool
+
     public init(bundle: Bundle = .main) {
-        adapterURL = bundle.url(forResource: "mediaremote-adapter", withExtension: "pl")
-        frameworkURL = bundle.privateFrameworksURL?
+        let adapter = bundle.url(forResource: "mediaremote-adapter", withExtension: "pl")
+        let framework = bundle.privateFrameworksURL?
             .appendingPathComponent("MediaRemoteAdapter.framework", isDirectory: true)
+        adapterURL = adapter
+        frameworkURL = framework
+        adapterAvailable = Self.adapterAvailable(adapter: adapter, framework: framework)
+    }
+
+    /// A read-only check with no side effects: the app must never learn about a missing adapter by
+    /// making the user answer a dialog.
+    static func adapterAvailable(adapter: URL?, framework: URL?) -> Bool {
+        guard let adapter, let framework,
+              FileManager.default.isExecutableFile(atPath: "/usr/bin/perl")
+        else { return false }
+        return FileManager.default.fileExists(atPath: adapter.path)
+            && FileManager.default.fileExists(atPath: framework.path)
+    }
+
+    /// The bundle-level answer, for surfaces that only need to know whether asking is possible.
+    public static func adapterAvailable(bundle: Bundle = .main) -> Bool {
+        adapterAvailable(
+            adapter: bundle.url(forResource: "mediaremote-adapter", withExtension: "pl"),
+            framework: bundle.privateFrameworksURL?
+                .appendingPathComponent("MediaRemoteAdapter.framework", isDirectory: true)
+        )
     }
 
     /// The last reading, refreshed in the background when it is older than `maxAge`.
     func snapshot(maxAge: TimeInterval = 4) -> NowPlayingSnapshot? {
         track(maxAge: maxAge)?.snapshot
+    }
+
+    /// The five-state answer the cards and the HUD print, instead of one collapsed "nothing".
+    public func state(maxAge: TimeInterval = 2) -> NowPlayingState {
+        NowPlayingState.resolve(
+            snapshot: track(maxAge: maxAge)?.snapshot,
+            adapterAvailable: adapterAvailable
+        )
     }
 
     func track(maxAge: TimeInterval = 2) -> NowPlayingRichTrack? {

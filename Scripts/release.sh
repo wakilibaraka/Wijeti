@@ -58,6 +58,8 @@ fi
 for TOOL in swift codesign hdiutil git gh; do
   command -v "$TOOL" >/dev/null 2>&1 || fail "missing required tool: $TOOL"
 done
+# The no-nag invariant is a product promise; a release does not build around it.
+./Scripts/check-no-nag.sh
 [ -f "$NOTES" ] || fail "$NOTES is missing — write the release notes for $VERSION first"
 [ "$(head -1 "$NOTES")" = "## Wijeti $VERSION" ] \
   || fail "$NOTES starts with '$(head -1 "$NOTES")' but this release is $VERSION"

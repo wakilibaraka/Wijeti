@@ -174,5 +174,13 @@
     "description": "KatiKati's sleep box, rebuilt for Wijeti: whether anything is holding a system or display sleep assertion.",
     "entry": "index.jsx",
     "source": "KatiKati"
+  },
+  {
+    "id": "GPULoad.widget",
+    "title": "GPU Load",
+    "category": "System",
+    "description": "Live GPU utilization from the graphics driver, with an explicit unavailable state on Macs that do not expose it.",
+    "entry": "index.jsx",
+    "source": "Wijeti"
   }
 ]

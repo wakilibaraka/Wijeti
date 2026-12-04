@@ -122,7 +122,10 @@ extension SnapGen {
             + "work=\(Int(area.width))x\(Int(area.height)) dock=\(Int(dockBand))pt "
             + "policy=\(clearance.rawValue) overlap=\(overlap.rawValue) screen=\(Int(screenSize.width))x\(Int(screenSize.height))")
 
-        let live = NativeWidgetCanvasController.liveData(from: bridge)
+        // Mirror the app's own switch: the GPU card is the only reason to read the driver.
+        let live = NativeWidgetCanvasController.liveData(
+            from: bridge, includeGPU: NativeWidgetKind.requestsGPU(kinds)
+        )
         let hosting = NSHostingView(rootView: NativeWidgetCanvasView(
             placements: placements,
             data: live,
@@ -154,7 +157,9 @@ extension SnapGen {
            let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: url)
             print("native canvas: \(kinds.count) kinds drawn city=\(live.cityName ?? "nil") "
-                + "track=\(live.trackTitle ?? "nil") -> \(url.path)")
+                + "track=\(live.trackTitle ?? "nil") "
+                + "gpu=\(live.gpuUtilization.map { String(format: "%.2f", $0) } ?? "nil") "
+                + "-> \(url.path)")
         } else {
             print("native canvas: could not encode a PNG")
         }

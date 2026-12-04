@@ -184,6 +184,8 @@ public struct NativeWidgetCardView: View {
                 cpu: cpu, disk: disk, diskUsedFraction: diskUsedFraction, diskLevel: diskLevel,
                 network: network, thermal: thermal, thermalLevel: thermalLevel, fan: fan
             )
+        case let .gpu(utilization, fraction, level, caption):
+            gpuCard(utilization: utilization, fraction: fraction, level: level, caption: caption)
         }
     }
 
@@ -317,6 +319,40 @@ public struct NativeWidgetCardView: View {
                         .monospacedDigit()
                 }
             }
+        }
+    }
+
+    /// The GPU card: one big number, a sweep when it is moving, and the reason there is no
+    /// number when the driver exposes none.
+    @ViewBuilder
+    private func gpuCard(
+        utilization: String, fraction: Double, level: WidgetStressLevel, caption: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Text("GPU")
+                    .font(font(size: 9, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(secondary)
+                Spacer(minLength: 4)
+                Circle()
+                    .fill(tint(for: level))
+                    .frame(width: 6, height: 6)
+                    .opacity(level == .normal ? 0 : 1)
+            }
+            Text(utilization)
+                .font(font(size: 34, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tint(for: level))
+            if fraction > 0 {
+                ProgressView(value: fraction)
+                    .tint(accent)
+                    .frame(height: 3)
+            }
+            Text(caption)
+                .font(font(size: 9.5))
+                .foregroundStyle(secondary)
+                .lineLimit(2)
         }
     }
 
@@ -483,6 +519,11 @@ public final class NativeWidgetCanvasController {
     private(set) var sourceWidgetIDs: Set<String> = []
     private(set) public var instances: [WidgetInstance] = []
     public var kinds: [NativeWidgetKind] { instances.map(\.kind) }
+    /// False when the bundled MediaRemote adapter is absent, so the Now Playing card says so
+    /// instead of claiming nothing is playing. Checked once: the bundle does not change at runtime.
+    private let mediaAdapterAvailable = NowPlayingProbe.adapterAvailable(bundle: .main)
+    /// Only a GPU card pays for the IOKit read, which is what keeps an idle desktop free of it.
+    private var needsGPU: Bool { NativeWidgetKind.requestsGPU(kinds) }
     /// Persisted frames for the kinds on this canvas, applied over the layout defaults.
     public private(set) var geometries: [String: WidgetGeometry] = [:]
 
@@ -535,14 +576,16 @@ public final class NativeWidgetCanvasController {
                 return placement
             }
         date = Date()
-        data = Self.liveData(from: bridge)
+        data = Self.liveData(from: bridge, includeGPU: needsGPU,
+                             mediaAdapterAvailable: mediaAdapterAvailable)
         refresh()
         guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.date = Date()
-                self.data = Self.liveData(from: self.bridge)
+                self.data = Self.liveData(from: self.bridge, includeGPU: self.needsGPU,
+                                          mediaAdapterAvailable: self.mediaAdapterAvailable)
                 self.refresh()
             }
         }
@@ -552,7 +595,8 @@ public final class NativeWidgetCanvasController {
     public var summary: String {
         "native canvas: \(kinds.map(\.rawValue).joined(separator: ",")) custom=\(geometries.count) "
             + "city=\(data.cityName ?? "nil") "
-            + "track=\(data.trackTitle ?? "nil") cpu=\(data.cpuLoad.map { String(format: "%.2f", $0) } ?? "nil")"
+            + "track=\(data.trackTitle ?? "nil") cpu=\(data.cpuLoad.map { String(format: "%.2f", $0) } ?? "nil") "
+            + "gpu=\(data.gpuUtilization.map { String(format: "%.2f", $0) } ?? "nil")"
     }
 
     public func setGeometries(_ geometries: [String: WidgetGeometry]) {
@@ -591,7 +635,11 @@ public final class NativeWidgetCanvasController {
 
     /// Card content is drawn from the bridge block KatiKati publishes; host metrics are measured
     /// locally. A missing bridge file leaves the cards in their documented empty state.
-    public static func liveData(from bridge: BridgeHost) -> NativeWidgetData {
+    public static func liveData(
+        from bridge: BridgeHost,
+        includeGPU: Bool = false,
+        mediaAdapterAvailable: Bool = true
+    ) -> NativeWidgetData {
         let shared = bridge.katiKatiState?.sharedData
         return NativeWidgetData.from(
             shared: shared,
@@ -599,14 +647,30 @@ public final class NativeWidgetCanvasController {
             batteryLevel: batteryLevel(),
             cpuLoad: cpuLoad(),
             diskFreeGigabytes: diskFreeGigabytes(),
-            telemetry: telemetry.read(),
-            photo: PhotoFrameProvider.resolve()
+            telemetry: telemetry.read(includeGPU: includeGPU),
+            photo: PhotoFrameProvider.resolve(),
+            mediaAdapterAvailable: mediaAdapterAvailable
         )
     }
 
     /// One reader per process: the network rate is a delta between two calls, so a fresh provider
     /// on every tick would never have a previous sample to subtract.
     private static let telemetry = SystemTelemetryProvider()
+
+    /// Renders the canvas as it stands, for `--snapshot-dir` and the render test.
+    ///
+    /// It is the same hosting view the desktop window shows, so the pixels are the cards the user
+    /// sees — not a re-render through a different path.
+    public func snapshotImage() -> NSImage? {
+        let bounds = view.bounds
+        guard bounds.width > 1, bounds.height > 1,
+              let rep = view.bitmapImageRepForCachingDisplay(in: bounds)
+        else { return nil }
+        view.cacheDisplay(in: bounds, to: rep)
+        let image = NSImage(size: bounds.size)
+        image.addRepresentation(rep)
+        return image
+    }
 
     public func stop() {
         floatingWindow?.close()

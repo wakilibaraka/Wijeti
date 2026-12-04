@@ -374,6 +374,10 @@ public final class WidgetLibraryModel: ObservableObject {
     @Published public var selectedPreset: Preset?
     /// Live status line for the preview pane ("Starting preview…", errors, …).
     @Published public var previewStatus = ""
+    /// Bumped whenever the preview surface changes identity (web page ↔ native card, or one
+    /// native card → another). The pane re-mounts on this value: `previewReady` alone does not
+    /// change when swapping one native card for another, so the old card stayed on screen.
+    @Published public var previewSurfaceGeneration = 0
     /// True once the preview page has loaded; until then the pane shows the status.
     @Published public var previewReady = false
     /// True when the preview could not start, so the pane can offer a retry instead of
@@ -451,7 +455,7 @@ public final class WidgetLibraryModel: ObservableObject {
             if inspectorTab == .widget, selectedPreset != nil, !previewReady {
                 beginPreview()
                 if let preset = selectedPreset {
-                    previewController.show(preset, from: libraryDirectory)
+                    presentPreview(preset)
                 }
             }
         }
@@ -1083,8 +1087,20 @@ public final class WidgetLibraryModel: ObservableObject {
         if switchInspectorTab {
             inspectorTab = .widget
             beginPreview()
-            previewController.show(preset, from: libraryDirectory)
+            presentPreview(preset)
         }
+    }
+
+    /// Shows `preset` in the pane, and tells the pane to re-mount its hosted view.
+    ///
+    /// The preview controller swaps between an `NSView` (web) and an `NSHostingView` (native card),
+    /// and between two different native cards. SwiftUI only re-runs `updateNSView` when something
+    /// it observes changes, so without this generation bump the previous surface stayed visible —
+    /// a web page left over from the last selection, which is how a native preset could "preview"
+    /// itself as an unrelated widget.
+    private func presentPreview(_ preset: Preset) {
+        previewSurfaceGeneration += 1
+        previewController.show(preset, from: libraryDirectory)
     }
 
     /// Clears the last preview outcome before a new request. The failure flag used to survive a
@@ -1109,14 +1125,14 @@ public final class WidgetLibraryModel: ObservableObject {
     public func resumePreview() {
         guard let preset = selectedPreset else { return }
         beginPreview()
-        previewController.show(preset, from: libraryDirectory)
+        presentPreview(preset)
     }
 
     /// Re-issues the selection after a failed start, without disturbing the rest of the window.
     public func retryPreview() {
         guard let preset = selectedPreset else { return }
         beginPreview()
-        previewController.show(preset, from: libraryDirectory)
+        presentPreview(preset)
     }
 
     public func stopPreview() {

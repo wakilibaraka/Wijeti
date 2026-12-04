@@ -1560,6 +1560,29 @@ public final class ScreenCoordinator {
         }
     }
 
+    /// A native canvas as a snapshot target.
+    ///
+    /// Native canvases are desktop windows too, but they are not `WidgetWindow`s (there is no web
+    /// view to ask), so `--snapshot-dir` silently captured nothing for a layer drawn natively.
+    /// That is how a canvas-only desktop produced one blank PNG.
+    public struct CanvasWindow {
+        public let screen: Int
+        public let layer: WidgetLayer
+        public let controller: NativeWidgetCanvasController
+
+        public var snapshotName: String { "native-\(layer.rawValue)-screen\(screen).png" }
+    }
+
+    public var nativeCanvasWindows: [CanvasWindow] {
+        nativeCanvases.compactMap { key, entry in
+            let parts = key.split(separator: "-", maxSplits: 1)
+            guard parts.count == 2, let screen = Int(parts[0]),
+                  let layer = WidgetLayer(rawValue: String(parts[1]))
+            else { return nil }
+            return CanvasWindow(screen: screen, layer: layer, controller: entry.controller)
+        }.sorted { ($0.screen, $0.layer.rawValue) < ($1.screen, $1.layer.rawValue) }
+    }
+
     /// Re-applies window geometry and forces a repaint — used after a wallpaper or Space
     /// change, matching `-[UBWindowsController redraw]`.
     public func refresh() {

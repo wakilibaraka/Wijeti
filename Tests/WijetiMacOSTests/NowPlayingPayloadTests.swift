@@ -46,4 +46,34 @@ final class NowPlayingPayloadTests: XCTestCase {
     func testMissingAdapterReadsNothing() {
         XCTAssertNil(NowPlayingProbe.read(adapter: nil, framework: nil))
     }
+
+    // MARK: - States
+
+    /// The five answers stay apart instead of collapsing into one "nothing".
+    func testStatesDistinguishMissingAdapterFromAnEmptyQueue() {
+        XCTAssertEqual(NowPlayingState.resolve(snapshot: nil, adapterAvailable: false), .adapterMissing)
+        XCTAssertEqual(NowPlayingState.resolve(snapshot: nil, adapterAvailable: true), .idle)
+        XCTAssertEqual(
+            NowPlayingState.resolve(snapshot: nil, adapterAvailable: true, playerRunning: false),
+            .unavailable
+        )
+    }
+
+    /// A test bundle never ships the adapter, so the probe must report that instead of prompting
+    /// or pretending nothing is playing.
+    func testProbeWithoutABundledAdapterReportsAdapterMissing() {
+        let probe = NowPlayingProbe(bundle: Bundle(for: NowPlayingPayloadTests.self))
+        XCTAssertFalse(probe.adapterAvailable)
+        XCTAssertEqual(probe.state(maxAge: 0), .adapterMissing)
+    }
+
+    /// The five states must never be reachable through a real track, which stays a card.
+    func testDecodedTrackResolvesToPlaying() throws {
+        let snapshot = try XCTUnwrap(try payload(#"{"title":"Hymn","playing":true}"#).snapshot)
+        XCTAssertEqual(
+            NowPlayingState.resolve(snapshot: snapshot, adapterAvailable: false),
+            .playing(snapshot),
+            "a published track outranks a missing local adapter"
+        )
+    }
 }

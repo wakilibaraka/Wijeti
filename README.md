@@ -239,6 +239,14 @@ Wijeti is free and open-source software under the **GNU General Public License v
 stay open under the same license. It bundles the GPL-3.0 Übersicht widget engine (`server/`) and
 other third-party components; see [NOTICE.md](NOTICE.md).
 
+## Free, no nags, local-first
+
+Every shipped feature is free and unlocked: no paywall, no trial, no watermark, no review prompt,
+and no window or modal that opens on its own. Wijeti has no telemetry and no analytics SDK, and
+everything local works offline. See **[Funding and privacy](docs/FUNDING_AND_PRIVACY.md)** for
+every endpoint the app can contact, and the **[no-nag invariant](docs/NO_NAG_INVARIANT.md)** for
+the enforced list of surfaces and when each one may appear.
+
 ## Support the project
 
 Wijeti is built in spare time and is free. If it is useful to you, you can help keep it going:

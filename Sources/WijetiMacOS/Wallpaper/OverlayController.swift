@@ -14,10 +14,15 @@ public struct OverlayHUDData: Equatable {
     public var isPlaying: Bool
     public var batteryLevel: Double?
     public var locationCaption: String?
+    /// GPU utilization, 0…1, read only while a GPU module is enabled.
+    public var gpuUtilization: Double?
+    /// The five-state media answer, so the HUD can say "no player" instead of "nothing playing".
+    public var nowPlayingState: NowPlayingState
 
     public init(city: String? = nil, temperatureCelsius: Double? = nil, condition: String? = nil,
                 trackTitle: String? = nil, artist: String? = nil, isPlaying: Bool = false,
-                batteryLevel: Double? = nil, locationCaption: String? = nil) {
+                batteryLevel: Double? = nil, locationCaption: String? = nil,
+                gpuUtilization: Double? = nil, nowPlayingState: NowPlayingState = .idle) {
         self.city = city
         self.temperatureCelsius = temperatureCelsius
         self.condition = condition
@@ -26,6 +31,8 @@ public struct OverlayHUDData: Equatable {
         self.isPlaying = isPlaying
         self.batteryLevel = batteryLevel
         self.locationCaption = locationCaption
+        self.gpuUtilization = gpuUtilization
+        self.nowPlayingState = nowPlayingState
     }
 }
 
@@ -44,6 +51,10 @@ final class OverlayController: ObservableObject {
     private var windows: [String: NSWindow] = [:]
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
+    /// Last GPU reading written to the log, so the HUD's GPU module reports what it sampled
+    /// without repeating the same line every 20 seconds.
+    private var lastLoggedGPU: Double?
+    private var hasLoggedGPU = false
 
     var onStateChange: (() -> Void)?
 
@@ -116,15 +127,30 @@ final class OverlayController: ObservableObject {
         let shared = bridge.katiKatiState?.sharedData
         let weather = shared?.weather
         let nowPlaying = shared?.nowPlaying
+        let state = NowPlayingState.resolve(
+            snapshot: nowPlaying,
+            adapterAvailable: NowPlayingProbe.adapterAvailable(bundle: .main)
+        )
+        // The driver is touched only when the user has put a GPU module on the HUD: an idle
+        // desktop with no GPU consumer does no IOKit work at all.
+        let wantsGPU = layout.modules.contains { $0.isEnabled && $0.kind == .gpu }
+        let gpu = wantsGPU ? SystemTelemetryProvider.gpuUtilization() : nil
+        if wantsGPU, !hasLoggedGPU || gpu != lastLoggedGPU {
+            hasLoggedGPU = true
+            lastLoggedGPU = gpu
+            NSLog("hud: gpu module reads %@", gpu.map(TelemetryFormat.percent) ?? "—")
+        }
         data = OverlayHUDData(
             city: weather?.place,
             temperatureCelsius: weather?.temperatureCelsius,
             condition: weather?.condition,
-            trackTitle: nowPlaying?.title,
-            artist: nowPlaying?.artist,
-            isPlaying: nowPlaying?.isPlaying ?? false,
+            trackTitle: state.snapshot?.title,
+            artist: state.snapshot?.artist,
+            isPlaying: state.isPlaying,
             batteryLevel: Self.batteryLevel(),
-            locationCaption: data.locationCaption
+            locationCaption: data.locationCaption,
+            gpuUtilization: gpu,
+            nowPlayingState: state
         )
     }
 
@@ -287,6 +313,8 @@ struct OverlayModuleView: View {
                 Text(Self.battery(data))
             case .customText:
                 Text(module.text)
+            case .gpu:
+                Text(Self.gpu(data))
             }
         }
         .font(.system(size: module.style.clampedFontSize, weight: Self.weight(module.style.weight),
@@ -326,10 +354,21 @@ struct OverlayModuleView: View {
     }
 
     static func nowPlaying(_ data: OverlayHUDData) -> String {
-        guard let title = data.trackTitle else { return "Nothing playing" }
-        let prefix = data.isPlaying ? "▶︎ " : "❚❚ "
-        if let artist = data.artist, !artist.isEmpty { return "\(prefix)\(title) — \(artist)" }
+        guard let title = data.nowPlayingState.snapshot?.title else {
+            return data.nowPlayingState.emptyTitle ?? "Nothing playing"
+        }
+        let prefix = data.nowPlayingState.isPlaying ? "▶︎ " : "❚❚ "
+        if let artist = data.nowPlayingState.snapshot?.artist, !artist.isEmpty {
+            return "\(prefix)\(title) — \(artist)"
+        }
         return prefix + title
+    }
+
+    static func gpu(_ data: OverlayHUDData) -> String {
+        guard let utilization = data.gpuUtilization, utilization.isFinite else {
+            return TelemetryPlaceholder.missing
+        }
+        return "GPU \(TelemetryFormat.percent(utilization))"
     }
 
     static func battery(_ data: OverlayHUDData) -> String {

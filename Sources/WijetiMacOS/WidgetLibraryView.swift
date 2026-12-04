@@ -338,6 +338,9 @@ struct WidgetLibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(badge ?? "")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     // MARK: - Zone 2 Top Bar (Contextual Sub-Tabs + Global ⌘K Search + Quick Toggles)
@@ -379,6 +382,7 @@ struct WidgetLibraryView: View {
                     .onChange(of: model.search) { _, text in
                         searchPopoverOpen = !text.trimmingCharacters(in: .whitespaces).isEmpty
                     }
+                    .accessibilityLabel("Search widgets")
                 Text("⌘K")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.secondary)
@@ -706,6 +710,8 @@ struct WidgetLibraryView: View {
                         communityCard(widget)
                     }
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Widget grid")
 
                 if shown.count < filtered.count {
                     HStack {
@@ -806,6 +812,8 @@ struct WidgetLibraryView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(w.name), \(w.category)")
+            .accessibilityValue(w.description.isEmpty ? badgeText : "\(badgeText). \(w.description)")
 
             HStack {
                 Text(w.author)
@@ -834,6 +842,7 @@ struct WidgetLibraryView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isInstalling)
+                    .accessibilityLabel(isInstalling ? "Installing \(w.name)" : "Install \(w.name)")
                 }
             }
             .padding(.horizontal, 11)
@@ -922,6 +931,8 @@ struct WidgetLibraryView: View {
                             bundledCard(item, in: items)
                         }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Widget grid")
                     .padding(Self.gutter)
                 }
             }
@@ -960,6 +971,12 @@ struct WidgetLibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(item.title), \(item.category)")
+        .accessibilityValue(item.subtitle.isEmpty ? item.category : item.subtitle)
+        .accessibilityHint(item.widget?.visible == true
+            ? "Press Return to open this widget's inspector."
+            : "Press Return to add this widget to the desktop.")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
         .contextMenu { itemMenu(item) }
     }
 
@@ -1152,6 +1169,10 @@ struct WidgetLibraryView: View {
             Color.clear
             if model.previewReady {
                 PreviewWebView(controller: model.previewController)
+                    // Re-mount when the selection's surface changes: the pane can go from a web
+                    // page to a native card (or card to card), and SwiftUI would otherwise keep
+                    // the previous `NSView` on screen.
+                    .id(model.previewSurfaceGeneration)
             } else if model.previewFailed {
                 VStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(AppTone.warning.color)

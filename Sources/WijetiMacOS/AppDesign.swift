@@ -42,6 +42,11 @@ public enum AppMetrics {
     /// Below this library width the browser and the preview/management pane stop sharing the
     /// row and the pane takes over the content area instead.
     public static let librarySideBySideMinimum: CGFloat = 1000
+
+    /// One gallery card at its narrowest (the grid's `adaptive(minimum:)`), plus the grid's own
+    /// padding. The minimum window width must leave this much usable width so shrinking the
+    /// window can never clip the last card column.
+    public static let libraryCardMinimumWidth: CGFloat = 220
 }
 
 /// The semantic role of a badge or tinted label. A single accent plus three status tones keeps

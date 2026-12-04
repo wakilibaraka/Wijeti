@@ -87,6 +87,11 @@ public struct SystemTelemetryReading: Equatable, Sendable {
     public var networkUpBytesPerSecond: Double?
     public var thermalPressure: ThermalPressure
     public var fanRPM: Double?
+    /// GPU utilization, 0…1, or `nil` when this Mac's driver exposes no such counter.
+    ///
+    /// Never coerced to zero: "this machine has no GPU metric" and "the GPU is idle" are
+    /// different answers, and the card prints them differently.
+    public var gpuUtilization: Double?
 
     public init(
         cpuLoad: Double? = nil,
@@ -97,7 +102,8 @@ public struct SystemTelemetryReading: Equatable, Sendable {
         networkDownBytesPerSecond: Double? = nil,
         networkUpBytesPerSecond: Double? = nil,
         thermalPressure: ThermalPressure = .unknown,
-        fanRPM: Double? = nil
+        fanRPM: Double? = nil,
+        gpuUtilization: Double? = nil
     ) {
         self.cpuLoad = cpuLoad
         self.ramUsedFraction = ramUsedFraction
@@ -108,6 +114,7 @@ public struct SystemTelemetryReading: Equatable, Sendable {
         self.networkUpBytesPerSecond = networkUpBytesPerSecond
         self.thermalPressure = thermalPressure
         self.fanRPM = fanRPM
+        self.gpuUtilization = gpuUtilization
     }
 
     /// The fraction of the volume already used, which is what the bar draws.
@@ -135,6 +142,9 @@ public enum TelemetryThresholds {
     /// Free space, as a fraction of the volume the home folder lives on.
     public static let diskFreeWarning = 0.10
     public static let diskFreeCritical = 0.05
+    /// GPU utilization. A busy GPU is normal, so the card stays quiet until it is pinned:
+    /// the number is the information, and there is no "critical" tone to invent for it.
+    public static let gpuSaturated = 0.95
 
     public static func ramLevel(_ used: Double?) -> WidgetStressLevel {
         guard let used else { return .normal }
@@ -156,6 +166,12 @@ public enum TelemetryThresholds {
         case .critical: return .critical
         case .nominal, .fair, .unknown: return .normal
         }
+    }
+
+    /// Only a pinned GPU earns a tone; anything under `gpuSaturated` reads as normal.
+    public static func gpuLevel(_ utilization: Double?) -> WidgetStressLevel {
+        guard let utilization, utilization.isFinite else { return .normal }
+        return utilization >= gpuSaturated ? .warning : .normal
     }
 }
 

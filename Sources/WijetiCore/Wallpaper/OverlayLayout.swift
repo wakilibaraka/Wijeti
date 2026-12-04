@@ -52,6 +52,8 @@ public enum OverlayZone: String, Codable, CaseIterable, Sendable {
 
 public enum OverlayModuleKind: String, Codable, CaseIterable, Sendable {
     case clock, date, location, weather, nowPlaying, battery, customText
+    /// GPU utilization, read only while this module is enabled.
+    case gpu
 
     public var title: String {
         switch self {
@@ -62,6 +64,7 @@ public enum OverlayModuleKind: String, Codable, CaseIterable, Sendable {
         case .nowPlaying: return "Now Playing"
         case .battery: return "Battery"
         case .customText: return "Custom Text"
+        case .gpu: return "GPU"
         }
     }
 
@@ -74,6 +77,7 @@ public enum OverlayModuleKind: String, Codable, CaseIterable, Sendable {
         case .nowPlaying: return "music.note"
         case .battery: return "battery.75"
         case .customText: return "textformat"
+        case .gpu: return "speedometer"
         }
     }
 }

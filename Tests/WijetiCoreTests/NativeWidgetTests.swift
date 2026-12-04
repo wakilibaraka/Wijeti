@@ -9,7 +9,8 @@ final class NativeWidgetTests: XCTestCase {
         "liquid-glass-calendar.widget", "BatteryAndCpuRam.widget", "DiskLoad.widget",
         "DayProgress.widget", "SongLyrics.widget", "CryptoTicker.widget",
         "QuoteOfTheDay.widget", "Magic8Ball.widget",
-        "FlipClock.widget", "PhotoFrame.widget", "SystemTelemetry.widget"
+        "FlipClock.widget", "PhotoFrame.widget", "SystemTelemetry.widget",
+        "GPULoad.widget"
     ]
 
     // MARK: - Routing
@@ -124,10 +125,50 @@ final class NativeWidgetTests: XCTestCase {
                 XCTAssertEqual(caption, "")
             case (.systemTelemetry, .systemTelemetry(_, _, _, _, _, _, _, _, _, _, _, _)):
                 break
+            case (.gpu, .gpu(let utilization, let fraction, let level, let caption)):
+                // No telemetry was supplied, so the card must not invent a reading.
+                XCTAssertEqual(utilization, NativeWidgetModel.placeholder)
+                XCTAssertEqual(fraction, 0)
+                XCTAssertEqual(level, .normal)
+                XCTAssertEqual(caption, "Unavailable on this Mac")
             default:
                 XCTFail("\(kind) returned \(content) — the wrong card for its kind")
             }
         }
+    }
+
+    // MARK: - GPU
+
+    func testGPUCardPrintsAMeasuredValue() {
+        guard case .gpu(let utilization, let fraction, let level, let caption) =
+            NativeWidgetModel.content(for: .gpu, data: NativeWidgetData(gpuUtilization: 0.42), at: Date())
+        else { return XCTFail("gpu kind did not produce a GPU card") }
+        XCTAssertEqual(utilization, "42%")
+        XCTAssertEqual(fraction, 0.42, accuracy: 0.0001)
+        XCTAssertEqual(level, .normal)
+        XCTAssertEqual(caption, "GPU utilization")
+    }
+
+    func testGPUUnavailableIsNeverZeroPercent() {
+        guard case .gpu(let utilization, _, _, let caption) =
+            NativeWidgetModel.content(for: .gpu, data: NativeWidgetData(), at: Date())
+        else { return XCTFail("gpu kind did not produce a GPU card") }
+        XCTAssertEqual(utilization, NativeWidgetModel.placeholder)
+        XCTAssertEqual(caption, "Unavailable on this Mac")
+    }
+
+    func testGPULevelOnlyWarnsWhenPinned() {
+        XCTAssertEqual(TelemetryThresholds.gpuLevel(0.2), .normal)
+        XCTAssertEqual(TelemetryThresholds.gpuLevel(TelemetryThresholds.gpuSaturated), .warning)
+        XCTAssertEqual(TelemetryThresholds.gpuLevel(nil), .normal)
+    }
+
+    /// The idle-cost rule in one assertion: only the GPU card asks for a driver read.
+    func testOnlyTheGPUCardRequestsADriverRead() {
+        XCTAssertTrue(NativeWidgetKind.gpu.samplesGPU)
+        XCTAssertTrue(NativeWidgetKind.requestsGPU([.weather, .gpu]))
+        XCTAssertFalse(NativeWidgetKind.requestsGPU([.weather, .systemTelemetry, .nowPlaying]))
+        XCTAssertFalse(NativeWidgetKind.requestsGPU([]))
     }
 
     func testEmptyDataStillDrawsSomethingReadable() {

@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import IOKit
 import WijetiCore
 
 /// Measures the numbers the System Telemetry card shows.
@@ -13,7 +14,11 @@ final class SystemTelemetryProvider {
     /// The previous cumulative network sample, so a rate can be a delta rather than a lifetime total.
     private var lastNetwork: (down: UInt64, up: UInt64, at: Date)?
 
-    func read(now: Date = Date()) -> SystemTelemetryReading {
+    /// Every local read for one tick.
+    ///
+    /// `includeGPU` is the idle-cost switch: the IOKit GPU query runs only when a GPU card or HUD
+    /// module is actually on screen, so a desktop without one never touches the driver.
+    func read(now: Date = Date(), includeGPU: Bool = false) -> SystemTelemetryReading {
         let disk = Self.diskCapacity()
         let rates = networkRates(now: now)
         return SystemTelemetryReading(
@@ -25,8 +30,14 @@ final class SystemTelemetryProvider {
             networkDownBytesPerSecond: rates.down,
             networkUpBytesPerSecond: rates.up,
             thermalPressure: ThermalPressure(ProcessInfo.processInfo.thermalState),
-            fanRPM: FanSpeedReader.shared.currentRPM()
+            fanRPM: FanSpeedReader.shared.currentRPM(),
+            gpuUtilization: includeGPU ? Self.gpuUtilization() : nil
         )
+    }
+
+    /// One GPU utilization read, for callers that already decided a GPU consumer is visible.
+    nonisolated static func gpuUtilization() -> Double? {
+        GPUSampler.readUtilization()
     }
 
     // MARK: - CPU / RAM
@@ -138,5 +149,57 @@ final class SystemTelemetryProvider {
         let downDelta = totals.down >= previous.down ? totals.down - previous.down : 0
         let upDelta = totals.up >= previous.up ? totals.up - previous.up : 0
         return (Double(downDelta) / interval, Double(upDelta) / interval)
+    }
+}
+
+/// Reads GPU utilization from the graphics driver, with no root and no entitlements.
+///
+/// `PerformanceStatistics` is published by the accelerator driver as a plain dictionary:
+/// Apple Silicon reports `Device Utilization %`, Intel drivers report `GPU Activity(%)`. A Mac
+/// that exposes neither answers `nil`, and the card says so instead of drawing a fabricated 0%.
+///
+/// Temperature is deliberately absent. There is no documented standard-user sensor source whose
+/// units and availability hold across M1–M4 and Intel Macs, so the card omits it rather than
+/// printing `0 °C` or a made-up number.
+enum GPUSampler {
+    /// The utilization keys drivers are known to publish, most specific first.
+    static let utilizationKeys = ["Device Utilization %", "GPU Activity(%)", "GPU Activity %"]
+
+    /// Pure mapping from a `PerformanceStatistics` dictionary to a 0…1 fraction.
+    static func utilization(from statistics: [String: Any]) -> Double? {
+        for key in utilizationKeys {
+            guard let number = statistics[key] as? NSNumber else { continue }
+            let percent = number.doubleValue
+            guard percent.isFinite, percent >= 0 else { continue }
+            return min(percent / 100, 1)
+        }
+        return nil
+    }
+
+    /// One IOKit walk over the accelerator services. `IOAccelerator` covers the integrated and
+    /// discrete drivers; `AGXAccelerator` is the Apple Silicon class the same property lives on.
+    static func readUtilization() -> Double? {
+        for className in ["IOAccelerator", "AGXAccelerator"] {
+            guard let matching = IOServiceMatching(className) else { continue }
+            var iterator: io_iterator_t = 0
+            guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS
+            else { continue }
+            defer { IOObjectRelease(iterator) }
+
+            var service = IOIteratorNext(iterator)
+            while service != 0 {
+                if let property = IORegistryEntryCreateCFProperty(
+                    service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0
+                )?.takeRetainedValue(),
+                   let statistics = property as? [String: Any],
+                   let fraction = utilization(from: statistics) {
+                    IOObjectRelease(service)
+                    return fraction
+                }
+                IOObjectRelease(service)
+                service = IOIteratorNext(iterator)
+            }
+        }
+        return nil
     }
 }

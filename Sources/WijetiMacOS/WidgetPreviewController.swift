@@ -128,8 +128,15 @@ final class WidgetPreviewController {
         nativeKind = kind
         selectedID = preset.id
         selectedTitle = preset.title
-        let data = NativeWidgetCanvasController.liveData(from: bridge)
+        // `kind.samplesGPU` (not `true`): only the GPU card pays for the driver read while it is
+        // the preview selection. Every other native preset leaves IOKit alone.
+        let data = NativeWidgetCanvasController.liveData(from: bridge, includeGPU: kind.samplesGPU)
         nativeHost = NSHostingView(rootView: NativeWidgetPreviewView(kind: kind, data: data))
+        // Size the card now: `snapshot()` runs before the pane has laid the host out, and a
+        // zero-sized host produced no PNG for any native preset.
+        let card = NativeWidgetLayout.size(for: kind)
+        nativeHost?.frame = CGRect(x: 0, y: 0, width: card.width, height: card.height)
+        nativeHost?.autoresizingMask = [.width, .height]
         let summary = "native preview: \(kind.rawValue) title=\(preset.title) "
             + "city=\(data.cityName ?? "nil") track=\(data.trackTitle ?? "nil")"
         nativeSummary = summary

@@ -819,13 +819,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func writeSnapshots(to directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let windows = host.coordinator.allWindows
-        guard !windows.isEmpty else {
+        let canvases = host.coordinator.nativeCanvasWindows
+        guard !windows.isEmpty || !canvases.isEmpty else {
             NSLog("snapshot requested but no widget windows are open")
             if options.exitAfterSnapshot { NSApp.terminate(nil) }
             return
         }
 
-        NSLog("snapshot: rendering %d widget window(s)", windows.count)
+        NSLog("snapshot: rendering %d widget window(s) and %d native canvas(es)", windows.count, canvases.count)
         let group = DispatchGroup()
         var written = 0
         for window in windows {
@@ -848,6 +849,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } catch {
                     NSLog("snapshot write failed: %@", error.localizedDescription)
                 }
+            }
+        }
+
+        // Native canvases are desktop windows without a web view, so they have to be drawn
+        // through their own controller; a layer rendered natively used to snapshot as nothing.
+        for canvas in canvases {
+            guard let image = canvas.controller.snapshotImage(),
+                  let tiff = image.tiffRepresentation,
+                  let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else {
+                NSLog("snapshot failed for %@", canvas.snapshotName)
+                continue
+            }
+            do {
+                let url = directory.appendingPathComponent(canvas.snapshotName)
+                try png.write(to: url)
+                written += 1
+                NSLog("wrote snapshot %@", url.path)
+            } catch {
+                NSLog("snapshot write failed: %@", error.localizedDescription)
             }
         }
 
