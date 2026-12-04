@@ -420,28 +420,47 @@ public struct NativeWidgetCardView: View {
     }
 }
 
-/// The whole canvas for one screen and layer: cards at their layout offsets, one shared tick.
-public struct NativeWidgetCanvasView: View {
-    let placements: [NativeWidgetPlacement]
-    let data: NativeWidgetData
-    let date: Date
-    /// Geometry authored in Edit Desktop Layout, keyed by `NativeWidgetKind.rawValue`.
-    /// Absent entries keep the deterministic `NativeWidgetLayout` position.
-    let geometries: [String: WidgetGeometry]
+/// The canvas's changing state, kept in one observable object.
+///
+/// The canvas used to be rebuilt by assigning a whole new `rootView` every second. That re-created
+/// every card — including its `NSVisualEffectView` blur — which is what read as flicker. With the
+/// state in an `ObservableObject` the hosting view is built once and only the values change.
+public final class NativeWidgetCanvasModel: ObservableObject {
+    @Published var placements: [NativeWidgetPlacement]
+    @Published var data: NativeWidgetData
+    @Published var date: Date
+    @Published var geometries: [String: WidgetGeometry]
 
-    public init(placements: [NativeWidgetPlacement], data: NativeWidgetData, date: Date,
-                geometries: [String: WidgetGeometry] = [:]) {
+    public init(placements: [NativeWidgetPlacement] = [], data: NativeWidgetData = NativeWidgetData(),
+                date: Date = Date(), geometries: [String: WidgetGeometry] = [:]) {
         self.placements = placements
         self.data = data
         self.date = date
         self.geometries = geometries
     }
+}
+
+/// The whole canvas for one screen and layer: cards at their layout offsets, one shared tick.
+public struct NativeWidgetCanvasView: View {
+    @ObservedObject var model: NativeWidgetCanvasModel
+
+    public init(model: NativeWidgetCanvasModel) {
+        self.model = model
+    }
+
+    /// Snapshot/test convenience: one immutable model per render.
+    public init(placements: [NativeWidgetPlacement], data: NativeWidgetData, date: Date,
+                geometries: [String: WidgetGeometry] = [:]) {
+        model = NativeWidgetCanvasModel(
+            placements: placements, data: data, date: date, geometries: geometries
+        )
+    }
 
     public var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(placements, id: \.id) { placement in
-                let geometry = geometries[placement.id]
+            ForEach(model.placements, id: \.id) { placement in
+                let geometry = model.geometries[placement.id]
                 let width = geometry?.width ?? placement.width
                 let height = geometry?.height ?? placement.height
                 let x = geometry?.x ?? placement.x
@@ -457,6 +476,8 @@ public struct NativeWidgetCanvasView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
     private func card(for placement: NativeWidgetPlacement) -> some View {
+        let data = model.data
+        let date = model.date
         let instance = placement.instance
         var style = NativeWidgetStyle.style(for: placement.kind)
         if let accent = instance?.style?.accentHex { style.accentHex = accent }
@@ -554,6 +575,7 @@ public final class NativeWidgetCanvasController {
     /// The size `placements` were computed for, so a resized window can be told apart from a
     /// policy change without recomputing the layout.
     public private(set) var canvas: NativeWidgetSize = NativeWidgetSize(width: 1440, height: 900)
+    private let model = NativeWidgetCanvasModel()
     private let hosting: NSHostingView<NativeWidgetCanvasView>
     private var data: NativeWidgetData
     private var date: Date
@@ -589,7 +611,9 @@ public final class NativeWidgetCanvasController {
         self.date = date
         let initial = NativeWidgetData.from(shared: bridge.katiKatiState?.sharedData)
         self.data = initial
-        hosting = NSHostingView(rootView: NativeWidgetCanvasView(placements: [], data: initial, date: date))
+        model.data = initial
+        model.date = date
+        hosting = NSHostingView(rootView: NativeWidgetCanvasView(model: model))
         hosting.autoresizingMask = [.width, .height]
         view = hosting
     }
@@ -646,10 +670,12 @@ public final class NativeWidgetCanvasController {
     }
 
     private func refresh() {
-        hosting.rootView = NativeWidgetCanvasView(
-            placements: placements.filter { $0.instance?.isFloatingAboveWindows != true },
-            data: data, date: date, geometries: geometries
-        )
+        // The hosting view is built once; only the observable state changes, so a tick no longer
+        // tears down and re-creates every card (and its blur material) each second.
+        model.placements = placements.filter { $0.instance?.isFloatingAboveWindows != true }
+        model.data = data
+        model.date = date
+        model.geometries = geometries
         updateFloatingWindow()
     }
 
