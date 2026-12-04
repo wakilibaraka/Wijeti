@@ -503,6 +503,23 @@ struct WidgetSettingsView: View {
                 UpdatesSection()
 
                 insetGroupedSection(
+                    badge: "hand.raised",
+                    tone: .positive,
+                    title: "Local-first",
+                    subtitle: "No account, no analytics, no telemetry.",
+                    footer: "Wijeti talks to its bundled widget server over 127.0.0.1 only. Weather, "
+                        + "lyrics and prices come from the endpoints those widgets call; "
+                        + "docs/FUNDING_AND_PRIVACY.md lists every one."
+                ) {
+                    Label(
+                        "Everything Wijeti measures stays on this Mac: GPU, network, thermals, battery.",
+                        systemImage: "checkmark.shield"
+                    )
+                    .font(.callout)
+                    .padding(.vertical, 4)
+                }
+
+                insetGroupedSection(
                     badge: "square.grid.2x2",
                     tone: .accent,
                     title: "Widgets",

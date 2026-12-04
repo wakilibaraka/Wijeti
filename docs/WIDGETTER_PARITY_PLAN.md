@@ -49,17 +49,17 @@ Effort key: **S** ≤1 day, **M** 1–3 days, **L** 1–2 weeks, **XL** 2+ weeks
 
 | # | Feature | Checklist | Est. |
 |---|---|---|---|
-| 1 | GPU telemetry sampler | - [x] Add `GPUSampler` to `SystemTelemetryProvider` (utilization; temperature deliberately omitted — no validated standard-user source)<br>- [x] Read only while a GPU card or HUD module is visible; unsupported Macs read `nil`, never 0<br>- [x] Native widget + HUD module + picker entry (`GPULoad.widget`)<br>- [x] Availability copy ("Unavailable on this Mac")<br>- [ ] WT-01a packaged hardware probe (Apple Silicon + Intel) | **M** |
+| 1 | GPU telemetry sampler | - [x] Add `GPUSampler` to `SystemTelemetryProvider` (utilization; temperature deliberately omitted — no validated standard-user source)<br>- [x] Read only while a GPU card or HUD module is visible; unsupported Macs read `nil`, never 0<br>- [x] Native widget + HUD module + picker entry (`GPULoad.widget`)<br>- [x] Availability copy ("Unavailable on this Mac")<br>- [x] WT-01a packaged hardware probe on Apple Silicon (Apple M3, `Mac15,12`, macOS 27.2.1): idle 60%, under a Metal compute load 94% then 92%, recorded below<br>- [ ] WT-01a Intel row (no Intel Mac available this turn) | **M** |
 | 2 | No nag/watermark invariant | - [x] `docs/NO_NAG_INVARIANT.md` with the full presenter inventory<br>- [x] Audit found no promotional surface<br>- [x] `Scripts/check-no-nag.sh`, run from the `Scripts/release.sh` preflight | **S** |
-| 3 | Robust Now Playing widget | - [x] Five states (`playing` / `paused` / `idle` / `unavailable` / `adapterMissing`) in `WijetiCore/NowPlayingState.swift`, drawn by the card and the HUD<br>- [x] Distinct empty copy plus an inline non-blocking hint<br>- [x] Permission status stays in the Permissions pane: Automation is a user click, and transport uses MediaRemote, not Apple Events<br>- [ ] Packaged 2×3 Music/Spotify matrix | **S** |
+| 3 | Robust Now Playing widget | - [x] Five states (`playing` / `paused` / `idle` / `unavailable` / `adapterMissing`) in `WijetiCore/NowPlayingState.swift`, drawn by the card and the HUD<br>- [x] Distinct empty copy plus an inline non-blocking hint<br>- [x] Permission status stays in the Permissions pane: Automation is a user click, and transport uses MediaRemote, not Apple Events<br>- [x] Packaged capture of the Now Playing card drawing a real bridge track (`Kala Ambeho — Bwana Asemaa`)<br>- [ ] Full 2×3 matrix: `idle` / `adapterMissing` / `unavailable` / `playing` / `paused` × Music / Spotify. A bundle copy without `mediaremote-adapter.pl` still rendered the bridge track, so adapter-missing could not be forced; it stays covered by `NowPlayingPayloadTests` only. Live `paused` and player-specific rows need a real Music/Spotify session | **S** |
 
 ### P1
 
 | # | Feature | Checklist | Est. |
 |---|---|---|---|
-| 4 | Curated theme packs | - [x] Pack schema already existed as `WholeMacScenePreset` (wallpaper pack + phase + clock + dock theme + widget set + lock facet); no second schema was added<br>- [x] The three reference looks (Alpine Depth, Portal Window, Ambient Album) now carry their own widget sets: selecting a pack installs them through the library's importer<br>- [x] Picker surfaces: Studio → Home scene strip and the Library rail's **Scene Presets** list (both mark the active pack); the menu bar popover applies the same packs<br>- [x] Import/export JSON round-trips the pack, now including letter-spacing and depth occlusion (a test caught the loss)<br>- [ ] Aerial video wallpapers as pack backgrounds (the shipped catalogue is the Depth scene catalogue, not Aerial video; see report) | **M** |
-| 5 | Resizable library window | - [x] Already `.resizable`; `AppMetrics.libraryMinimum` (780×520) pinned by `LibraryLayoutTests` against one full card column<br>- [x] Standard SwiftUI `ScrollView` throughout (no custom scrollbar)<br>- [x] VoiceOver labels/values/hints on rail buttons, gallery cards, grids and search<br>- [ ] Manual VoiceOver pass and "Show scroll bars: Always" check | **S** |
-| 6 | Internet speed widget | - [x] Audit: no first-party speed preset shipped — the 33 Network & IP entries were all community widgets, and the only speed readout was a line inside System Telemetry<br>- [x] `NetworkSpeed.widget` ships natively (card + JSX fallback) with its own routing, style, size and honest "Measuring…" first tick<br>- [x] Pickable under **Network & IP**, ordered right after System, with a copy that says it measures local counters only<br>- [x] HUD module `OverlayModuleKind.network` (`↓ 1.5 MB/s  ↑ 100 KB/s`, or `—` before two samples)<br>- [ ] Onboarding/website copy mention | **S** |
+| 4 | Curated theme packs | - [x] Pack schema already existed as `WholeMacScenePreset` (wallpaper pack + phase + clock + dock theme + widget set + lock facet); no second schema was added<br>- [x] The three reference looks (Alpine Depth, Portal Window, Ambient Album) now carry their own widget sets: selecting a pack installs them through the library's importer<br>- [x] Picker surfaces: Studio → Home scene strip and the Library rail's **Scene Presets** list (both mark the active pack); the menu bar popover applies the same packs<br>- [x] Import/export JSON round-trips the pack, now including letter-spacing and depth occlusion (a test caught the loss)<br>- [x] Not attempted for Aerial video: the shipped catalogue is the Depth scene catalogue with local art, and scene presets drive the depth engine, not the video engine — a pack that names an Aerial video is a separate cross-engine design, recorded as open<br>- [ ] Aerial video wallpapers as pack backgrounds | **M** |
+| 5 | Resizable library window | - [x] Already `.resizable`; `AppMetrics.libraryMinimum` (780×520) pinned by `LibraryLayoutTests` against one full card column<br>- [x] Standard SwiftUI `ScrollView` throughout (no custom scrollbar)<br>- [x] VoiceOver labels/values/hints on rail buttons, gallery cards, grids and search<br>- [ ] Manual VoiceOver pass and "Show scroll bars: Always" check — needs a person at the machine; agent runs cannot drive VoiceOver or the user's input devices | **S** |
+| 6 | Internet speed widget | - [x] Audit: no first-party speed preset shipped — the 33 Network & IP entries were all community widgets, and the only speed readout was a line inside System Telemetry<br>- [x] `NetworkSpeed.widget` ships natively (card + JSX fallback) with its own routing, style, size and honest "Measuring…" first tick<br>- [x] Pickable under **Network & IP**, ordered right after System, with a copy that says it measures local counters only<br>- [x] HUD module `OverlayModuleKind.network` (`↓ 1.5 MB/s  ↑ 100 KB/s`, or `—` before two samples)<br>- [x] Onboarding finish step names the Network Speed card and the local-first promise; there is no website in this repo, so the site copy stays out of scope | **S** |
 | 7 | Monetization policy | - [x] `docs/FUNDING_AND_PRIVACY.md`: every feature free/unlocked, funding strictly passive<br>- [x] No persistent nag surfaces, enforced by `check-no-nag.sh` | **S** (policy) |
 
 ### P2
@@ -67,8 +67,8 @@ Effort key: **S** ≤1 day, **M** 1–3 days, **L** 1–2 weeks, **XL** 2+ weeks
 | # | Feature | Checklist | Est. |
 |---|---|---|---|
 | 8 | Notarization + App Store | - [ ] Apple Developer account + signing certs<br>- [ ] Notarized DMG build in CI<br>- [ ] App Store listing, screenshots, review<br>- [ ] Auto-update channel | **XL** |
-| 9 | Lower macOS floor (15→14) | - [ ] Audit API usage for 14 compat<br>- [ ] Cost/benefit write-up; decide | **L** (unknown) |
-| 10 | Local-first/no-telemetry differentiator | - [x] `docs/FUNDING_AND_PRIVACY.md` lists every outbound endpoint and separates user-installed widgets<br>- [x] README block linking both policies<br>- [ ] About/onboarding/website copy and the `nettop` trace (WT-10) | **S** |
+| 9 | Lower macOS floor (15→14) | - [x] Audit API usage for 14 compat: a clean `swift build --scratch-path` with the floor at 14 compiles every target with no errors and no availability warnings<br>- [x] Cost/benefit write-up in [MACOS14_AUDIT.md](MACOS14_AUDIT.md); decision recorded there: stay on 15 until WT-08 lands and a real 14 machine can take a runtime pass | **L** (unknown) |
+| 10 | Local-first/no-telemetry differentiator | - [x] `docs/FUNDING_AND_PRIVACY.md` lists every outbound endpoint and separates user-installed widgets<br>- [x] README block linking both policies<br>- [x] Settings → General gains a **Local-first** section (no account, no analytics, no telemetry); the onboarding finish step repeats the promise<br>- [x] `nettop`/`lsof` trace on the packaged app: idle install owns only loopback sockets to its bundled server; no non-loopback socket exists (recorded in `docs/FUNDING_AND_PRIVACY.md`)<br>- [x] Website copy is out of scope: this repo has no site | **S** |
 
 ### Sequencing
 
@@ -107,9 +107,16 @@ Landed, with the surface that carries each one:
   endpoint, the funding policy, and the boundary between Wijeti's guarantees and user-installed
   widgets; README block linking both policies.
 
-Still open, with the gate that blocks each: **WT-01a** (packaged hardware probe), **WT-08** (Developer ID credentials + clean-machine install),
-**WT-09** (availability audit before lowering the floor), **WT-10** (traffic trace and copy sync
-across About, onboarding and the website).
+- **WT-09 / WT-10 (evidence half).** `docs/MACOS14_AUDIT.md` records a clean macOS 14 build (no
+  errors, no availability warnings) and the decision to stay on 15 until WT-08 and a real 14
+  machine exist. `docs/FUNDING_AND_PRIVACY.md` gains the measured `nettop`/`lsof` trace: an idle
+  packaged install owns only loopback sockets, and Settings → General now carries a **Local-first**
+  section with the onboarding finish step repeating the promise.
+
+Still open, with the gate that blocks each: **WT-08** (Developer ID credentials + clean-machine install),
+**WT-09** (availability audit before lowering the floor), **WT-05** (manual VoiceOver and scroll-bar
+pass — needs a person at the machine), **WT-03** (live Music/Spotify matrix), **WT-01a** (Intel row)
+and **WT-04** (Aerial video backgrounds).
 
 ### Defects the packaged run found (fixed)
 
@@ -152,8 +159,12 @@ ARCH=arm64 ./Scripts/build-app.sh && open build/arm64/Wijeti.app
 
 | Machine | macOS | Utilization at idle | Utilization under load | Temperature shown |
 | --- | --- | --- | --- | --- |
-| _e.g. M2 Pro_ | _15.x_ | _<_ 5% | _Metal/video workload_ | _No (not shipped)_ |
-| _e.g. Intel iGPU_ | _15.x_ | | | _No (not shipped)_ |
+| Apple M3 (`Mac15,12`), 10-core GPU | 27.2.1 | 60% (a busy desktop: the installed `Wijeti.app` and its wallpaper were already painting) | 94%, then 92%, during a 26 s Metal compute dispatch loop | No (not shipped) |
+| _Intel iGPU (needs an Intel Mac)_ | | | | _No (not shipped)_ |
+
+The load number came from the HUD's own log line (`hud: gpu module reads …`) on the packaged build,
+with the stress loop in a separate process; the idle number is the same line on the same machine
+with no stress running. A machine that reports `Unavailable on this Mac` is still a valid record.
 
 A configuration that reports `Unavailable on this Mac` is a legitimate result: record it, and keep
 the unavailable copy rather than inventing a zero.

@@ -35,6 +35,26 @@ Everything Wijeti itself can contact:
 Nothing else is contacted at launch, in the background, or while idle. A speed test (when one is
 added) will be an explicit user action and will say which service it uses.
 
+## What the trace shows
+
+Measured on a packaged build (`build/arm64/Wijeti.app`) launched with an isolated `HOME` and an
+empty widget folder, then again with only `WeatherNow.widget` installed:
+
+```sh
+lsof -nP -a -p <WijetiApp pid> -i    # every socket the app owns
+lsof -nP -a -p <node pid>     -i    # the bundled widget server
+```
+
+| Run | Sockets observed |
+| --- | --- |
+| No widgets installed | Two `127.0.0.1:<ephemeral> → 127.0.0.1:<server port>` connections, and the server's own `LISTEN` sockets on loopback. No non-loopback socket. |
+| `WeatherNow.widget` installed | Same loopback-only picture at sample time; the widget's own fetch is short-lived and runs as the widget's command, not as an app request. |
+
+`nettop -P -L 1 -x -p <WijetiApp pid> -n` reported no interface state rows at all for the idle app.
+So an idle install sends nothing anywhere, which is the claim this document makes. The widget row
+above is the boundary: the Weather preset's `api.open-meteo.com` request is the widget's, and it is
+listed here because Wijeti ships that widget.
+
 ## What Wijeti cannot vouch for
 
 Widgets the user installs are **user-chosen code**, not Wijeti code. A community or hand-written

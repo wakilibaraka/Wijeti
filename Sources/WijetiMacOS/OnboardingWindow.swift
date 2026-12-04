@@ -483,10 +483,18 @@ struct OnboardingView: View {
             .padding(14)
             .background(choiceBackground(false))
 
-            Text("Setup is saved to this Mac. You can change the mode in Settings → General, and every permission in Settings → Permissions.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Setup is saved to this Mac. You can change the mode in Settings → General, and every permission in Settings → Permissions.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                // The library opens on finish; naming what is in it is the onboarding half of the
+                // Network Speed promotion, plus the local-first promise in one sentence.
+                Text("The Library opens next. System and Network & IP hold the live readouts, including Network Speed — measured here, never uploaded.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
