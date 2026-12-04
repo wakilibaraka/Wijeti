@@ -106,12 +106,73 @@ public struct NativeWidgetStyle: Equatable, Sendable {
     public var usesBlur: Bool
     public var isDark: Bool
 
+    /// The inset every card shares. Kept here so the card views and the design tests read the
+    /// same number instead of each spelling 14 or 16.
+    public static let cardPadding: Double = 16
+    /// Opacity of body copy over the surface. Primary is near-solid ink; secondary still clears
+    /// WCAG AA at the smallest caption size the cards use.
+    public var primaryTextAlpha: Double { isDark ? 0.94 : 0.86 }
+    public var secondaryTextAlpha: Double { isDark ? 0.70 : 0.62 }
+
     public init(accentHex: String, surfaceHex: String, cornerRadius: Double, usesBlur: Bool, isDark: Bool) {
         self.accentHex = accentHex
         self.surfaceHex = surfaceHex
         self.cornerRadius = cornerRadius
         self.usesBlur = usesBlur
         self.isDark = isDark
+    }
+
+    // MARK: - Contrast
+
+    /// WCAG 2.1 relative luminance for an sRGB hex colour.
+    public static func relativeLuminance(hex: String) -> Double? {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        func channel(_ byte: UInt32) -> Double {
+            let c = Double(byte) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        let r = channel((value >> 16) & 0xFF)
+        let g = channel((value >> 8) & 0xFF)
+        let b = channel(value & 0xFF)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /// Contrast ratio of the accent ink against its own surface.
+    public var accentContrast: Double {
+        Self.contrast(foregroundHex: accentHex, backgroundHex: surfaceHex) ?? 0
+    }
+
+    /// Contrast of body text as it is painted: white or black at `alpha` over the surface.
+    public func textContrast(alpha: Double) -> Double {
+        guard let bg = Self.channels(hex: surfaceHex) else { return 0 }
+        let ink: [Double] = isDark ? [1, 1, 1] : [0, 0, 0]
+        let mixed = (0..<3).map { ink[$0] * alpha + bg[$0] * (1 - alpha) }
+        return Self.contrast(foreground: mixed, background: bg)
+    }
+
+    public var primaryTextContrast: Double { textContrast(alpha: primaryTextAlpha) }
+    public var secondaryTextContrast: Double { textContrast(alpha: secondaryTextAlpha) }
+
+    public static func contrast(foregroundHex: String, backgroundHex: String) -> Double? {
+        guard let fg = channels(hex: foregroundHex), let bg = channels(hex: backgroundHex) else { return nil }
+        return contrast(foreground: fg, background: bg)
+    }
+
+    static func contrast(foreground: [Double], background: [Double]) -> Double {
+        let fg = 0.2126 * linear(foreground[0]) + 0.7152 * linear(foreground[1]) + 0.0722 * linear(foreground[2])
+        let bg = 0.2126 * linear(background[0]) + 0.7152 * linear(background[1]) + 0.0722 * linear(background[2])
+        return (max(fg, bg) + 0.05) / (min(fg, bg) + 0.05)
+    }
+
+    static func channels(hex: String) -> [Double]? {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        return [Double((value >> 16) & 0xFF), Double((value >> 8) & 0xFF), Double(value & 0xFF)].map { $0 / 255 }
+    }
+
+    static func linear(_ c: Double) -> Double {
+        c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
     }
 
     public static func style(for kind: NativeWidgetKind) -> NativeWidgetStyle {
@@ -121,7 +182,9 @@ public struct NativeWidgetStyle: Equatable, Sendable {
         case .nowPlaying:
             return .init(accentHex: "#E05C86", surfaceHex: "#1A0F14", cornerRadius: 18, usesBlur: false, isDark: true)
         case .digitalClock:
-            return .init(accentHex: "#C79A5B", surfaceHex: "#F6EFE4", cornerRadius: 12, usesBlur: false, isDark: false)
+            // The date line uses this accent on the cream surface, so it is the deep end of the
+            // brass ramp rather than the pale one, which measured 2.2:1 against #F6EFE4.
+            return .init(accentHex: "#7A5A1E", surfaceHex: "#F6EFE4", cornerRadius: 12, usesBlur: false, isDark: false)
         case .calendar:
             return .init(accentHex: "#7A6BFF", surfaceHex: "#12101F", cornerRadius: 24, usesBlur: true, isDark: true)
         case .battery:
@@ -688,7 +751,11 @@ public enum NativeWidgetLayout {
 /// because the server page renders the whole layer and half of it cannot be replaced.
 public enum NativeRenderPlan: Equatable, Sendable {
     case native(kinds: [NativeWidgetKind])
-    /// At least one widget on this layer has no native renderer; the web page stays authoritative.
+    /// Some widgets render natively and the rest stay on the page. The page is told which
+    /// elements the native canvas already draws so it hides them, instead of sending the whole
+    /// layer to the web page as it used to.
+    case mixed(kinds: [NativeWidgetKind], web: [String])
+    /// No widget on this layer has a native renderer; the page draws all of them.
     case web(reason: String)
     case empty
 
@@ -714,6 +781,7 @@ public enum NativeRenderPlan: Equatable, Sendable {
     ) -> NativeRenderPlan {
         switch instancePlan(widgets: widgets, settings: settings, screen: screen, layer: layer) {
         case .native(let items): return .native(kinds: items.map(\.kind))
+        case .mixed(let items, let web): return .mixed(kinds: items.map(\.kind), web: web)
         case .web(let reason): return .web(reason: reason)
         case .empty: return .empty
         }
@@ -721,6 +789,7 @@ public enum NativeRenderPlan: Equatable, Sendable {
 
     public enum InstancePlan {
         case native([WidgetInstance])
+        case mixed(native: [WidgetInstance], web: [String])
         case web(reason: String)
         case empty
     }
@@ -737,13 +806,17 @@ public enum NativeRenderPlan: Equatable, Sendable {
         }
         guard !visible.isEmpty else { return .empty }
         var items: [WidgetInstance] = []
+        var web: [String] = []
         for widget in visible.sorted(by: { $0.id < $1.id }) {
             guard let kind = NativeWidgetRouting.kind(for: widget.id, filePath: widget.path) else {
-                return .web(reason: widget.path ?? widget.id)
+                web.append(widget.path ?? widget.id)
+                continue
             }
             items.append(WidgetInstance(kind: kind, sourceWidgetID: widget.id))
         }
-        return .native(items)
+        if items.isEmpty, let first = web.first { return .web(reason: first) }
+        if web.isEmpty { return .native(items) }
+        return .mixed(native: items, web: web)
     }
 }
 

@@ -34,8 +34,9 @@ public struct NativeWidgetCardView: View {
     }
 
     private var accent: Color { Color(wijetiHex: style.accentHex) }
-    private var primary: Color { style.isDark ? .white.opacity(0.94) : .black.opacity(0.86) }
-    private var secondary: Color { style.isDark ? .white.opacity(0.62) : .black.opacity(0.55) }
+    // Ink opacities come from the style so the contrast tests measure what the cards paint.
+    private var primary: Color { style.isDark ? .white.opacity(style.primaryTextAlpha) : .black.opacity(style.primaryTextAlpha) }
+    private var secondary: Color { style.isDark ? .white.opacity(style.secondaryTextAlpha) : .black.opacity(style.secondaryTextAlpha) }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous)
@@ -50,7 +51,7 @@ public struct NativeWidgetCardView: View {
 
     public var body: some View {
         cardContent
-            .padding(fillsCard ? 0 : 14)
+            .padding(fillsCard ? 0 : NativeWidgetStyle.cardPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(surface)
             .clipShape(shape)

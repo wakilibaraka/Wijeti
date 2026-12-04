@@ -263,14 +263,24 @@ final class NativeWidgetTests: XCTestCase {
         XCTAssertEqual(plan, .native(kinds: [.nowPlaying, .weather]))
     }
 
-    func testImportedWidgetForcesTheWebFallback() {
+    func testImportedWidgetSplitsTheLayerInsteadOfSendingItAllToThePage() {
         let plan = NativeRenderPlan.plan(
             widgetIDs: ["WeatherNow.widget", "mine.jsx"],
             settings: { _ in WidgetSettings() },
             screen: 1,
             layer: .foreground
         )
-        XCTAssertEqual(plan, .web(reason: "mine.jsx"))
+        XCTAssertEqual(plan, .mixed(kinds: [.weather], web: ["mine.jsx"]))
+    }
+
+    func testImportedWidgetAloneStillUsesTheWebPage() {
+        let plan = NativeRenderPlan.plan(
+            widgetIDs: ["mine.jsx", "also-mine.jsx"],
+            settings: { _ in WidgetSettings() },
+            screen: 1,
+            layer: .foreground
+        )
+        XCTAssertEqual(plan, .web(reason: "also-mine.jsx"))
     }
 
     func testHiddenOrOtherLayerWidgetsAreNotCounted() {
@@ -318,5 +328,32 @@ final class NativeWidgetTests: XCTestCase {
             return XCTFail("weather kind did not produce weather content")
         }
         XCTAssertEqual(temp, NativeWidgetModel.placeholder)
+    }
+
+    // MARK: - Design tokens
+
+    func testEveryCardPaletteClearsContrastForItsType() {
+        for kind in NativeWidgetKind.allCases {
+            let style = NativeWidgetStyle.style(for: kind)
+            XCTAssertGreaterThanOrEqual(style.primaryTextContrast, 4.5,
+                                        "\(kind) primary text is below AA")
+            XCTAssertGreaterThanOrEqual(style.secondaryTextContrast, 4.5,
+                                        "\(kind) secondary text is below AA")
+            XCTAssertGreaterThanOrEqual(style.accentContrast, 4.5,
+                                        "\(kind) accent text is below AA")
+        }
+    }
+
+    func testOnePaddingTokenIsUsedForEveryInsetCard() {
+        XCTAssertEqual(NativeWidgetStyle.cardPadding, 16)
+    }
+
+    func testContrastMathsMatchesTheKnownRatios() {
+        // White on black is the 21:1 ceiling; a colour against itself is 1:1.
+        XCTAssertEqual(NativeWidgetStyle.contrast(foregroundHex: "#FFFFFF", backgroundHex: "#000000") ?? 0,
+                       21, accuracy: 0.01)
+        XCTAssertEqual(NativeWidgetStyle.contrast(foregroundHex: "#123456", backgroundHex: "#123456") ?? 0,
+                       1, accuracy: 0.001)
+        XCTAssertNil(NativeWidgetStyle.contrast(foregroundHex: "nope", backgroundHex: "#000000"))
     }
 }

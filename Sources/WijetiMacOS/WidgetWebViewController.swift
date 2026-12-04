@@ -95,6 +95,46 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         webView.load(URLRequest(url: mainURL))
     }
 
+    /// Ids the native canvas already draws. A mixed layer keeps the page for its community
+    /// widgets, so the page must stop painting the same preset the native canvas paints.
+    /// A stylesheet (rather than per-element hiding) also covers elements the page adds later.
+    private(set) var nativeOwnedWidgetIDs: Set<String> = []
+
+    func setNativeOwnedWidgets(_ ids: Set<String>) {
+        guard ids != nativeOwnedWidgetIDs else { return }
+        nativeOwnedWidgetIDs = ids
+        applyNativeOwnedWidgetStyle()
+    }
+
+    private func applyNativeOwnedWidgetStyle() {
+        let selectors = nativeOwnedWidgetIDs.map { id -> String in
+            let escaped = id.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            return "[data-widget-id=\"\(escaped)\"], [id=\"\(escaped)\"]"
+        }
+        let css = selectors.isEmpty ? "" : selectors.joined(separator: ",") + " { display: none !important; }"
+        guard let data = try? JSONSerialization.data(withJSONObject: [css]),
+              let json = String(data: data, encoding: .utf8)
+        else { return }
+        webView.evaluateJavaScript(
+            """
+            (function(css){
+              var el = document.getElementById('wijeti-native-owned');
+              if (!el) {
+                el = document.createElement('style');
+                el.id = 'wijeti-native-owned';
+                (document.head || document.documentElement).appendChild(el);
+              }
+              el.textContent = css;
+            })(\(json)[0])
+            """
+        ) { _, error in
+            if let error {
+                NSLog("native-owned style failed: %@", error.localizedDescription)
+            }
+        }
+    }
+
     /// Moves and sizes imported widgets inside the page. The native window stays screen-sized,
     /// so a widget's own `top`/`left`/`right`/`bottom` rules are overridden and its element is
     /// placed with a transform in display-local points.
@@ -250,6 +290,8 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         NSLog("loaded %@", webView.url?.absoluteString ?? "")
+        // A reload drops the injected stylesheet, so put it back before anything is captured.
+        applyNativeOwnedWidgetStyle()
         // `readyState|childNodes|htmlLength|title`. A child count of 0 means the widget client
         // received no widgets — the server could not bundle them, or no widget is visible on
         // this screen/layer.
@@ -259,7 +301,10 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         webView.evaluateJavaScript(
             "[document.readyState, document.body ? document.body.children.length : -1,"
                 + " document.body ? document.body.innerHTML.length : -1, document.title,"
-                + " window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light']"
+                + " window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',"
+                + " Array.prototype.filter.call(document.querySelectorAll('.widget'),"
+                + " function(el){ return el.offsetParent !== null; })"
+                + ".map(function(el){ return el.getAttribute('data-widget-id') || el.id; }).join(',')]"
                 + ".join('|')"
         ) { value, error in
             // NSLog's C variadics are unavailable inside this escaping closure; interpolate.

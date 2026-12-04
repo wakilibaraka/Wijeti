@@ -232,9 +232,31 @@ public final class ScreenCoordinator {
                     screen: screenID,
                     layer: name
                 )
+                var nativeSources: [WidgetInstance] = []
+                var pageReason: String?
+                var hiddenInPage: Set<String> = []
                 switch plan {
                 case .native(let sources):
-                    let instances = sources.flatMap { source -> [WidgetInstance] in
+                    nativeSources = sources
+                case .mixed(let sources, let web):
+                    nativeSources = sources
+                    hiddenInPage = Set(sources.map(\.sourceWidgetID))
+                    pageReason = web.joined(separator: ", ")
+                case .web(let reason):
+                    pageReason = reason
+                case .empty:
+                    break
+                }
+                // Keep the page from drawing the widgets the native canvas already owns; the
+                // layer window stays mounted for the widgets that still need it.
+                windows[key]?.controller.setNativeOwnedWidgets(hiddenInPage)
+                guard !nativeSources.isEmpty else {
+                    if let pageReason {
+                        NSLog("native: layer %@ stays on the web page (%@ has no native renderer)", key, pageReason)
+                    }
+                    continue
+                }
+                    let instances = nativeSources.flatMap { source -> [WidgetInstance] in
                         self.layoutStore.register(source)
                         return self.layoutStore.document.instances.values
                             .filter { $0.sourceWidgetID == source.sourceWidgetID && $0.isHidden != true }
@@ -253,7 +275,7 @@ public final class ScreenCoordinator {
                             return true
                         }
                     }
-                    webOwned.insert(key)
+                    if pageReason == nil { webOwned.insert(key) }
                     let area = workArea(for: screen)
                     let canvas = NativeWidgetSize(width: Double(area.width), height: Double(area.height))
                     let clock = clockExclusion?(uuid, canvas)
@@ -264,10 +286,10 @@ public final class ScreenCoordinator {
                             existing.controller.view.frame = CGRect(origin: .zero, size: area.size)
                         }
                         if moved || existing.controller.instances != instances
-                            || existing.controller.sourceWidgetIDs != Set(sources.map(\.sourceWidgetID)) || policyChanged
+                            || existing.controller.sourceWidgetIDs != Set(nativeSources.map(\.sourceWidgetID)) || policyChanged
                             || existing.controller.avoidance != clock {
                             existing.controller.present(
-                                instances, sourceWidgetIDs: Set(sources.map(\.sourceWidgetID)),
+                                instances, sourceWidgetIDs: Set(nativeSources.map(\.sourceWidgetID)),
                                 canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid),
                                 avoiding: clock
                             )
@@ -285,7 +307,7 @@ public final class ScreenCoordinator {
                     let controller = NativeWidgetCanvasController()
                     controller.view.autoresizingMask = [.width, .height]
                     controller.view.frame = CGRect(origin: .zero, size: area.size)
-                    controller.present(instances, sourceWidgetIDs: Set(sources.map(\.sourceWidgetID)),
+                    controller.present(instances, sourceWidgetIDs: Set(nativeSources.map(\.sourceWidgetID)),
                                        canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid),
                                        avoiding: clock)
                     controller.onFloatingFrame = { [weak window] in window?.frame }
@@ -298,11 +320,10 @@ public final class ScreenCoordinator {
                           Int(area.width), Int(area.height),
                           Int(window.frame.width), Int(window.frame.height),
                           geometrySummary(for: screen), controller.summary)
-                case .web(let reason):
-                    NSLog("native: layer %@ stays on the web page (%@ has no native renderer)", key, reason)
-                case .empty:
-                    break
-                }
+                    if let pageReason {
+                        NSLog("native: layer %@ keeps its web page for %@ while drawing %@ natively",
+                              key, pageReason, nativeSources.map(\.sourceWidgetID).joined(separator: ","))
+                    }
             }
         }
 
