@@ -40,9 +40,9 @@ final class UserWidgetTests: XCTestCase {
         XCTAssertEqual(result.installedFolders, ["hello.widget"])
         let source = try String(contentsOf: widgets.appendingPathComponent("hello.widget/index.jsx"))
         XCTAssertTrue(source.contains("export const render"))
-        XCTAssertTrue(source.contains("srcDoc={page}"))
-        // The page is embedded as a JSON string, so its quotes are escaped.
-        XCTAssertTrue(source.contains("\\\"there\\\""))
+        XCTAssertTrue(source.contains("src={page}"))
+        let editable = try XCTUnwrap(WidgetSourceFile.entry(in: widgets.appendingPathComponent("hello.widget")))
+        XCTAssertEqual(try Data(contentsOf: editable), try Data(contentsOf: html))
         XCTAssertNotNil(WidgetImporter.entryFile(in: widgets.appendingPathComponent("hello.widget")))
     }
 

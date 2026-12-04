@@ -50,7 +50,10 @@ public struct WidgetArchive: Sendable {
 
     /// Names that must never be extracted: absolute, drive-like, or climbing out with `..`.
     public static func isSafeEntryName(_ name: String) -> Bool {
-        if name.isEmpty || name.hasPrefix("/") || name.hasPrefix("~") || name.contains("\0") { return false }
+        if name.isEmpty || name.hasPrefix("/") || name.hasPrefix("~") || name.contains("\\")
+            || name.contains(":") || name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
+            return false
+        }
         return !name.split(separator: "/", omittingEmptySubsequences: true).contains("..")
     }
 

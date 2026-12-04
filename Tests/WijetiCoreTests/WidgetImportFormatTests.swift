@@ -84,9 +84,11 @@ final class WidgetImportFormatTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: installed.appendingPathComponent("page.html").path))
         let wrapper = try String(contentsOf: installed.appendingPathComponent("index.jsx"), encoding: .utf8)
         XCTAssertTrue(wrapper.contains("iframe"))
-        XCTAssertTrue(wrapper.contains("Tap"))
-        // The thing Edit Code opens is real source, not the folder.
-        XCTAssertEqual(WidgetSourceFile.entry(in: installed)?.lastPathComponent, "index.jsx")
+        XCTAssertTrue(wrapper.contains("/sunset.widget/page.html"))
+        XCTAssertTrue(wrapper.contains("sandbox=\"allow-scripts\""))
+        let editable = try XCTUnwrap(WidgetSourceFile.entry(in: installed))
+        XCTAssertEqual(editable.lastPathComponent, "page.html")
+        XCTAssertEqual(try String(contentsOf: editable, encoding: .utf8), try String(contentsOf: html, encoding: .utf8))
     }
 
     func testMarkdownIsWrappedAsText() throws {

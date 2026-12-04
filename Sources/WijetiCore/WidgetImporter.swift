@@ -164,8 +164,13 @@ public struct WidgetImporter: Equatable, Sendable {
     /// The widget source that displays `html` in a frame. The page is embedded as a JSON string so
     /// no characters need escaping by hand, and its scripts run because a frame (unlike
     /// `innerHTML`) executes them.
-    public static func htmlWrapperSource(html: String, title: String) -> String {
-        let encoded = (try? JSONEncoder().encode(html)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+    public static func htmlWrapperSource(html: String, title: String, pageURL: String? = nil) -> String {
+        // Slashes are left unescaped: `\/` is legal JSON but reads as line noise in the generated
+        // source, and a user editing the wrapper should see the page they dropped.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = (try? encoder.encode(pageURL ?? html)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+        let frameSource = pageURL == nil ? "srcDoc={page}" : "src={page}"
         let safeTitle = title
             .replacingOccurrences(of: "*/", with: "")
             .replacingOccurrences(of: "\r\n", with: " ")
@@ -190,7 +195,9 @@ public struct WidgetImporter: Equatable, Sendable {
 
         export const render = () => (
           <iframe
-            srcDoc={page}
+            \(frameSource)
+            sandbox="allow-scripts"
+            title="Widget content"
             style={{ width: '100%', height: '100%', border: 0, background: 'transparent' }}
           />
         );
@@ -331,13 +338,17 @@ public struct WidgetImporter: Equatable, Sendable {
         }
         do {
             try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Self.htmlWrapperSource(html: page, title: title)
-                .write(to: folder.appendingPathComponent("index.jsx"), atomically: true, encoding: .utf8)
-            // Keep the page the user dropped so it can be opened, compared and copied later.
+            try rejectSymlinks(at: original, isDirectory: false)
             let suffix = original.pathExtension.lowercased()
-            let keptName = Self.htmlExtensions.contains(suffix) ? "page.html" : "page.\(suffix)"
+            let isHTML = Self.htmlExtensions.contains(suffix)
+            let keptName = isHTML ? "page.html" : "page.\(suffix)"
             try fileManager.copyItem(at: original, to: folder.appendingPathComponent(keptName))
-            try writeManifest(in: folder, title: title, entry: "index.jsx", kind: "page")
+            var components = URLComponents()
+            components.path = "/\(folder.lastPathComponent)/page.html"
+            let pageURL = isHTML ? components.percentEncodedPath : nil
+            try Self.htmlWrapperSource(html: page, title: title, pageURL: pageURL)
+                .write(to: folder.appendingPathComponent("index.jsx"), atomically: true, encoding: .utf8)
+            try writeManifest(in: folder, title: title, entry: "index.jsx", kind: isHTML ? "html" : "page")
             result.installed.append(
                 Self.widgetID(for: folder.appendingPathComponent("index.jsx"), root: widgetDirectory)
             )
@@ -485,12 +496,15 @@ public struct WidgetImporter: Equatable, Sendable {
         return contents.sorted().first { entryExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
     }
 
+    static func manifest(in directory: URL) -> [String: Any]? {
+        let url = directory.appendingPathComponent(manifestName)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     /// The `entry` a widget's own `widget.json` names, if it has one.
     public static func manifestEntry(in directory: URL) -> String? {
-        let url = directory.appendingPathComponent(manifestName)
-        guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let entry = object["entry"] as? String,
+        guard let entry = manifest(in: directory)?["entry"] as? String,
               !entry.isEmpty, !entry.contains("/"), !entry.contains("\\"), !entry.contains("..")
         else { return nil }
         return entry
