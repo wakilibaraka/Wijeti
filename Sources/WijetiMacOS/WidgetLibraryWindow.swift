@@ -1547,70 +1547,54 @@ public final class WidgetLibraryModel: ObservableObject {
 
     // MARK: - Bring your own
 
-    /// Installs whatever the user dropped onto the window. Handles folders, .jsx/.js/.coffee
-    /// files, and .zip archives (unpacked off the main thread into a scratch directory first).
+    /// Installs whatever the user dropped onto the window — the app's single drop entry point.
+    ///
+    /// Every shape goes through `WidgetImporter`: a `.widget` folder, a `.zip` (validated and
+    /// extracted there), a bare `.jsx` / `.coffee` / `.js`, an `.html` page, or markdown/text.
+    /// A rejected file gets a visible, localized message instead of a silent nothing.
     public func importDropped(_ urls: [URL]) {
-        let usable = urls.filter { importer.canImport($0) || $0.pathExtension.lowercased() == "zip" }
+        guard !urls.isEmpty else { return }
+        let usable = urls.filter { importer.canImport($0) || WidgetImporter.isStandaloneManifest($0) }
         guard !usable.isEmpty else {
-            status = "Drop a widget folder, a .jsx / .coffee / .js / .html file, or a .zip archive."
+            status = WijetiL10n.localized(.widgetDropUnsupported)
             return
         }
-        let zips = usable.filter { $0.pathExtension.lowercased() == "zip" }
-        let direct = usable.filter { $0.pathExtension.lowercased() != "zip" }
-        guard !zips.isEmpty else {
-            finishImport(direct, scratch: [])
-            return
-        }
-        status = "Unpacking…"
+        status = "Installing…"
+        // Unzipping and copying leave the main thread; the UI messages come back on it.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var extracted: [URL] = []
-            var scratch: [URL] = []
-            var failure: String?
-            for zip in zips {
-                let directory = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("Wijeti-Zip-\(UUID().uuidString)", isDirectory: true)
-                scratch.append(directory)
-                do {
-                    extracted += try WidgetArchive().extract(zip, into: directory)
-                } catch {
-                    failure = "\(zip.lastPathComponent): \(error.localizedDescription)"
-                    break
+            guard let self else { return }
+            do {
+                let result = try self.importer.importWidgets(at: usable)
+                DispatchQueue.main.async { self.finishImport(result) }
+            } catch {
+                DispatchQueue.main.async {
+                    self.status = "\(WijetiL10n.localized(.widgetDropImportFailed)): \(error.localizedDescription)"
                 }
-            }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if let failure {
-                    scratch.forEach { try? FileManager.default.removeItem(at: $0) }
-                    self.status = "Could not install \(failure)"
-                    return
-                }
-                self.finishImport(direct + extracted, scratch: scratch)
             }
         }
     }
 
-    private func finishImport(_ urls: [URL], scratch: [URL]) {
-        defer { scratch.forEach { try? FileManager.default.removeItem(at: $0) } }
-        do {
-            let result = try importer.importWidgets(at: urls)
-            var parts: [String] = []
-            if !result.installed.isEmpty {
-                parts.append("Installed \(result.installed.count)")
-                for id in result.installed { host.updateSettings(id) { $0.hidden = false } }
-            }
-            if !result.skipped.isEmpty { parts.append("already had \(result.skipped.joined(separator: ", "))") }
-            if !result.failures.isEmpty { parts.append("skipped \(result.failures.first?.reason ?? "some files")") }
-            status = parts.joined(separator: " · ")
-            host.reloadWidgets()
-            reload()
-            // Offer to name and classify what just arrived, one sheet at a time.
-            customizeQueue = result.installedFolders.map {
-                CustomizeTarget(folder: $0, title: UserWidgetStore.defaultTitle(forFolder: $0), category: "Other")
-            }
-            if !customizeQueue.isEmpty { advanceCustomizeQueue() }
-        } catch {
-            status = "Import failed: \(error.localizedDescription)"
+    private func finishImport(_ result: WidgetImporter.Result) {
+        var parts: [String] = []
+        if !result.installed.isEmpty {
+            parts.append("\(WijetiL10n.localized(.widgetDropInstalled)) \(result.installed.count)")
+            for id in result.installed { host.updateSettings(id) { $0.hidden = false } }
         }
+        if !result.skipped.isEmpty {
+            parts.append("\(WijetiL10n.localized(.widgetDropAlreadyInstalled)): \(result.skipped.joined(separator: ", "))")
+        }
+        if let failure = result.failures.first {
+            parts.append("\(WijetiL10n.localized(.widgetDropImportFailed)): \(failure.reason)")
+        }
+        status = parts.isEmpty ? WijetiL10n.localized(.widgetDropImportFailed) : parts.joined(separator: " · ")
+        guard !result.installed.isEmpty else { return }
+        host.reloadWidgets()
+        reload()
+        // Offer to name and classify what just arrived, one sheet at a time.
+        customizeQueue = result.installedFolders.map {
+            CustomizeTarget(folder: $0, title: UserWidgetStore.defaultTitle(forFolder: $0), category: "Other")
+        }
+        if !customizeQueue.isEmpty { advanceCustomizeQueue() }
     }
 
     /// Opens a panel so the user can pick a folder or a bare widget file.
@@ -1632,6 +1616,10 @@ public final class WidgetLibraryModel: ObservableObject {
 
     public var isEditingLayout: Bool { host.isEditingLayout }
     public var allWidgetsLocked: Bool { host.allWidgetsLocked }
+
+    /// Surfaced in the widget inspector next to Edit Code, and in the menu bar.
+    public var areWidgetsInteractive: Bool { host.areWidgetsInteractive }
+    public func setWidgetsInteractive(_ enabled: Bool) { host.setWidgetsInteractive(enabled) }
 
     public func toggleLayoutEditing() { host.toggleLayoutEditing() }
     public func toggleLockAllWidgets() { host.toggleLockAllWidgets() }

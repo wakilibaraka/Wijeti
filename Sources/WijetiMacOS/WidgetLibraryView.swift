@@ -1129,8 +1129,13 @@ struct WidgetLibraryView: View {
                 onCenter: { model.centerOnScreen(widget.id) },
                 onReset: { model.resetGeometry(for: widget.id) }
             )
+            Toggle(WijetiL10n.localized(.widgetInteractiveButtonsTitle), isOn: Binding(
+                get: { model.areWidgetsInteractive },
+                set: { model.setWidgetsInteractive($0) }
+            ))
+            .help(WijetiL10n.localized(.widgetInteractiveButtonsHelp))
             HStack {
-                Button("Edit Code…") { model.editSource(for: widget) }
+                Button(WijetiL10n.localized(.widgetEditCodeButton)) { model.editSource(for: widget) }
                 Button("Reveal") { model.revealOnDisk(widget) }
                 Spacer()
                 Button("Remove…", role: .destructive) { model.confirmRemove(widget) }

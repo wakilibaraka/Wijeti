@@ -302,3 +302,10 @@
 "installedEmptySubtitle" = "浏览 555+ 社区小组件和 KatiKati Originals 来添加第一个小组件。";
 "installedBrowseCommunityButton" = "浏览社区";
 "addWidgetSheetTitle" = "添加小组件";
+"widgetDropUnsupported" = "Drop a widget folder or a .zip, .jsx, .coffee, .js, .html, .md or .txt file";
+"widgetDropInstalled" = "Widget installed";
+"widgetDropAlreadyInstalled" = "Already installed";
+"widgetDropImportFailed" = "Import failed";
+"widgetInteractiveButtonsTitle" = "Widget buttons";
+"widgetInteractiveButtonsHelp" = "Let clicks reach widgets so their own buttons work. While this is on, the widget layer also captures clicks meant for the desktop.";
+"widgetEditCodeButton" = "Edit Code…";

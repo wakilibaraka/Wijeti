@@ -302,3 +302,10 @@
 "installedEmptySubtitle" = "Explore mais de 555 widgets da comunidade e KatiKati Originals.";
 "installedBrowseCommunityButton" = "Explorar comunidade";
 "addWidgetSheetTitle" = "Adicionar widget";
+"widgetDropUnsupported" = "Drop a widget folder or a .zip, .jsx, .coffee, .js, .html, .md or .txt file";
+"widgetDropInstalled" = "Widget installed";
+"widgetDropAlreadyInstalled" = "Already installed";
+"widgetDropImportFailed" = "Import failed";
+"widgetInteractiveButtonsTitle" = "Widget buttons";
+"widgetInteractiveButtonsHelp" = "Let clicks reach widgets so their own buttons work. While this is on, the widget layer also captures clicks meant for the desktop.";
+"widgetEditCodeButton" = "Edit Code…";
