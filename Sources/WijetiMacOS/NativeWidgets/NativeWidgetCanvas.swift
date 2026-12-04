@@ -575,6 +575,8 @@ public final class NativeWidgetCanvasController {
     /// The size `placements` were computed for, so a resized window can be told apart from a
     /// policy change without recomputing the layout.
     public private(set) var canvas: NativeWidgetSize = NativeWidgetSize(width: 1440, height: 900)
+    /// The Depth clock band this layer keeps cards out of, if the host had one at present time.
+    public private(set) var avoidance: NativeWidgetExclusion?
     private let model = NativeWidgetCanvasModel()
     private let hosting: NSHostingView<NativeWidgetCanvasView>
     private var data: NativeWidgetData
@@ -623,18 +625,20 @@ public final class NativeWidgetCanvasController {
         sourceWidgetIDs: Set<String> = [],
         canvas explicitCanvas: NativeWidgetSize? = nil,
         overlap: WidgetOverlap = .spread,
-        geometries: [String: WidgetGeometry] = [:]
+        geometries: [String: WidgetGeometry] = [:],
+        avoiding avoidance: NativeWidgetExclusion? = nil
     ) {
         self.instances = instances
         self.sourceWidgetIDs = sourceWidgetIDs
         self.geometries = geometries
+        self.avoidance = avoidance
         let bounds = view.bounds.size
         let size = explicitCanvas ?? NativeWidgetSize(
             width: bounds.width > 0 ? Double(bounds.width) : 1440,
             height: bounds.height > 0 ? Double(bounds.height) : 900
         )
         canvas = size
-        placements = zip(NativeWidgetLayout.placements(for: kinds, canvas: size, overlap: overlap), instances)
+        placements = zip(NativeWidgetLayout.placements(for: kinds, canvas: size, overlap: overlap, avoiding: avoidance), instances)
             .map { placement, instance in
                 var placement = placement
                 placement.instance = instance
@@ -661,7 +665,9 @@ public final class NativeWidgetCanvasController {
         "native canvas: \(kinds.map(\.rawValue).joined(separator: ",")) custom=\(geometries.count) "
             + "city=\(data.cityName ?? "nil") "
             + "track=\(data.trackTitle ?? "nil") cpu=\(data.cpuLoad.map { String(format: "%.2f", $0) } ?? "nil") "
-            + "gpu=\(data.gpuUtilization.map { String(format: "%.2f", $0) } ?? "nil")"
+            + "gpu=\(data.gpuUtilization.map { String(format: "%.2f", $0) } ?? "nil") "
+            + "clock=\(avoidance.map { ["x": $0.x, "y": $0.y, "w": $0.width, "h": $0.height].map { "\($0.key):\(Int($0.value))" }.joined(separator: " ") } ?? "none") "
+            + "cards=\(placements.map { "\($0.kind.rawValue)@\(Int($0.x)),\(Int($0.y))+\(Int($0.width))x\(Int($0.height))" }.joined(separator: ","))"
     }
 
     public func setGeometries(_ geometries: [String: WidgetGeometry]) {

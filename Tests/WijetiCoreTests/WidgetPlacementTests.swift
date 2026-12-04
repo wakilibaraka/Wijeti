@@ -192,4 +192,73 @@ final class WidgetPlacementTests: XCTestCase {
         XCTAssertEqual(WidgetPlacementPreferences.load(defaults: defaults), preferences)
         XCTAssertTrue(WidgetPlacementPreferences.load(defaults: defaults).autoArrange)
     }
+
+    // MARK: - Depth clock band
+
+    func testClockExclusionTracksThePaintedClock() {
+        let canvas = NativeWidgetSize(width: 1440, height: 900)
+        let style = DepthClockStyle(fontSizeVw: 24, offsetYPercent: -8)
+        let band = style.clockExclusion(in: canvas)
+        let font = 1440 * 24.0 / 100
+        XCTAssertEqual(band.width, font * 3.6, accuracy: 0.001)
+        XCTAssertEqual(band.x, (1440 - font * 3.6) / 2, accuracy: 0.001)
+        XCTAssertEqual(band.y, 900 * 0.14 - 900 * 0.08 - 8, accuracy: 0.001)
+        XCTAssertEqual(band.height, font * 1.25 + 16, accuracy: 0.001)
+
+        // Clamped styles stay on the canvas even at the extremes.
+        let huge = DepthClockStyle(fontSizeVw: 99, offsetYPercent: 99).clockExclusion(in: canvas)
+        XCTAssertGreaterThanOrEqual(huge.x, 0)
+        XCTAssertGreaterThanOrEqual(huge.y, 0)
+        XCTAssertLessThanOrEqual(huge.width, canvas.width)
+    }
+
+    func testCardsNeverCoverTheDepthClock() {
+        let canvas = NativeWidgetSize(width: 1440, height: 826)
+        let clock = DepthClockStyle(fontSizeVw: 12, offsetYPercent: 0).clockExclusion(in: canvas)
+        let placements = NativeWidgetLayout.placements(
+            for: NativeWidgetKind.allCases, canvas: canvas, avoiding: clock
+        )
+        XCTAssertEqual(placements.count, NativeWidgetKind.allCases.count)
+        for card in placements {
+            XCTAssertFalse(clock.intersects(card), "\(card.kind) covers the Depth clock")
+            XCTAssertGreaterThanOrEqual(card.x, 0)
+            XCTAssertGreaterThanOrEqual(card.y, 0)
+            XCTAssertLessThanOrEqual(card.x + card.width, canvas.width + 0.001)
+            XCTAssertLessThanOrEqual(card.y + card.height, canvas.height + 0.001)
+        }
+        for (index, a) in placements.enumerated() {
+            for b in placements.dropFirst(index + 1) {
+                let overlapsX = a.x < b.x + b.width && b.x < a.x + a.width
+                let overlapsY = a.y < b.y + b.height && b.y < a.y + a.height
+                XCTAssertFalse(overlapsX && overlapsY, "\(a.kind) overlaps \(b.kind)")
+            }
+        }
+        XCTAssertEqual(placements, NativeWidgetLayout.placements(
+            for: NativeWidgetKind.allCases, canvas: canvas, avoiding: clock
+        ), "the clock-aware layout stays deterministic")
+    }
+
+    func testClockMovesCardsBelowItInsteadOfLeavingThemOnIt() {
+        let canvas = NativeWidgetSize(width: 1440, height: 826)
+        let kinds: [NativeWidgetKind] = [.calendar, .weather]
+        let clock = DepthClockStyle(fontSizeVw: 12, offsetYPercent: 0).clockExclusion(in: canvas)
+        let avoided = NativeWidgetLayout.placements(for: kinds, canvas: canvas, avoiding: clock)
+        XCTAssertTrue(avoided.allSatisfy { $0.y >= clock.maxY })
+
+        let unconstrained = NativeWidgetLayout.placements(for: kinds, canvas: canvas)
+        XCTAssertLessThan(unconstrained[0].y, clock.maxY,
+                          "without the clock band the cards start at the top margin")
+
+        let stacked = NativeWidgetLayout.placements(for: kinds, canvas: canvas, overlap: .stack, avoiding: clock)
+        XCTAssertTrue(stacked.allSatisfy { $0.y >= clock.maxY })
+    }
+
+    func testAnAbsentOrOffCanvasClockLeavesTheLayoutAlone() {
+        let canvas = NativeWidgetSize(width: 1440, height: 900)
+        let kinds: [NativeWidgetKind] = [.nowPlaying, .battery]
+        let plain = NativeWidgetLayout.placements(for: kinds, canvas: canvas)
+        XCTAssertEqual(plain, NativeWidgetLayout.placements(for: kinds, canvas: canvas, avoiding: nil))
+        let offCanvas = NativeWidgetExclusion(x: -400, y: 0, width: 100, height: 100)
+        XCTAssertEqual(plain, NativeWidgetLayout.placements(for: kinds, canvas: canvas, avoiding: offCanvas))
+    }
 }

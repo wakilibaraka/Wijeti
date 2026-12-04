@@ -155,6 +155,17 @@ public final class HostApp {
         coordinator.isDepthSceneActiveOnDisplay = { [weak depthWallpaper] uuid in
             MainActor.assumeIsolated { depthWallpaper?.settings.isEnabled(onDisplay: uuid) ?? false }
         }
+        // The big Depth clock lives in the wallpaper, so the native card layer has to know its
+        // band or the calendar lands on top of it. Scene presets win over the shared style, the
+        // same precedence the surface uses when it paints the clock.
+        coordinator.clockExclusion = { [weak depthWallpaper] uuid, canvas in
+            MainActor.assumeIsolated {
+                guard let depthWallpaper, depthWallpaper.settings.isEnabled(onDisplay: uuid) else { return nil }
+                let settings = depthWallpaper.settings
+                let style = settings.preset(forDisplayUUID: uuid)?.clock ?? settings.clockStyle
+                return style.clockExclusion(in: canvas)
+            }
+        }
         coordinator.isMusicDockVisibleOnDisplay = { [weak depthWallpaper] uuid in
             MainActor.assumeIsolated { depthWallpaper?.isMusicDockVisible(onDisplay: uuid) ?? false }
         }

@@ -188,6 +188,24 @@ public struct DepthClockStyle: Codable, Equatable, Sendable {
     }
 
     public var clampedFontSizeVw: Double { min(max(fontSizeVw, 12), 32) }
+
+    /// The band the painted clock occupies, in the same points the native card layout uses.
+    ///
+    /// Mirrors `DepthClockCanvasView`: the text is centred, its top edge is 14% of the canvas
+    /// down plus the offset, and its width is roughly five glyphs at the display-width font size.
+    /// Returns the whole canvas width for very large type so the layout never tries to squeeze a
+    /// card beside a clock that already spans the screen.
+    public func clockExclusion(in canvas: NativeWidgetSize) -> NativeWidgetExclusion {
+        let font = canvas.width * clampedFontSizeVw / 100
+        let top = max(24, canvas.height * 0.14 + canvas.height * clampedOffsetYPercent / 100)
+        let textWidth = min(canvas.width, font * 3.6)
+        return NativeWidgetExclusion(
+            x: max(0, (canvas.width - textWidth) / 2),
+            y: max(0, top - 8),
+            width: textWidth,
+            height: font * 1.25 + 16
+        )
+    }
     public var clampedFontWeight: Int { min(max(fontWeight, 300), 800) }
     public var clampedOpacity: Double { min(max(opacity, 0.2), 1.0) }
     public var clampedOffsetYPercent: Double { min(max(offsetYPercent, -25), 25) }

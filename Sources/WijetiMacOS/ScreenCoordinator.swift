@@ -84,6 +84,8 @@ public final class ScreenCoordinator {
     public var onRequestAutoArrangeFromEditor: (() -> Void)?
 
     var isDepthSceneActiveOnDisplay: (String) -> Bool = { _ in false }
+    /// The host supplies the painted Depth clock's band; native cards are placed clear of it.
+    var clockExclusion: ((String, NativeWidgetSize) -> NativeWidgetExclusion?)?
     var isMusicDockVisibleOnDisplay: (String) -> Bool = { _ in false }
     var onSelectInstance: ((String) -> Void)?
 
@@ -254,6 +256,7 @@ public final class ScreenCoordinator {
                     webOwned.insert(key)
                     let area = workArea(for: screen)
                     let canvas = NativeWidgetSize(width: Double(area.width), height: Double(area.height))
+                    let clock = clockExclusion?(uuid, canvas)
                     if let existing = nativeCanvases[key] {
                         let moved = existing.window.frame != area
                         if moved {
@@ -261,10 +264,12 @@ public final class ScreenCoordinator {
                             existing.controller.view.frame = CGRect(origin: .zero, size: area.size)
                         }
                         if moved || existing.controller.instances != instances
-                            || existing.controller.sourceWidgetIDs != Set(sources.map(\.sourceWidgetID)) || policyChanged {
+                            || existing.controller.sourceWidgetIDs != Set(sources.map(\.sourceWidgetID)) || policyChanged
+                            || existing.controller.avoidance != clock {
                             existing.controller.present(
                                 instances, sourceWidgetIDs: Set(sources.map(\.sourceWidgetID)),
-                                canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid)
+                                canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid),
+                                avoiding: clock
                             )
                             NSLog("native: relaid layer %@ work=%dx%d window=%dx%d %@", key,
                                   Int(area.width), Int(area.height),
@@ -281,7 +286,8 @@ public final class ScreenCoordinator {
                     controller.view.autoresizingMask = [.width, .height]
                     controller.view.frame = CGRect(origin: .zero, size: area.size)
                     controller.present(instances, sourceWidgetIDs: Set(sources.map(\.sourceWidgetID)),
-                                       canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid))
+                                       canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid),
+                                       avoiding: clock)
                     controller.onFloatingFrame = { [weak window] in window?.frame }
                     controller.updateFloatingWindow()
                     window.contentView = controller.view

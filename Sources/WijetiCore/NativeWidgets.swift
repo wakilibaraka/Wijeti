@@ -536,9 +536,34 @@ public struct NativeWidgetSize: Equatable, Sendable {
     }
 }
 
+/// A rectangle on the canvas that cards must not cover, in the same top-left points the
+/// placements use. The Depth clock publishes one so the calendar stops landing on the clock.
+public struct NativeWidgetExclusion: Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public var maxX: Double { x + width }
+    public var maxY: Double { y + height }
+
+    public func intersects(_ card: NativeWidgetPlacement) -> Bool {
+        card.x < maxX && x < card.x + card.width && card.y < maxY && y < card.y + card.height
+    }
+}
+
 public enum NativeWidgetLayout {
     public static let gap: Double = 16
     public static let margin: Double = 28
+    /// The shortest band a column may be packed into when the clock splits the canvas.
+    static let minimumBand: Double = 110
 
     /// Card size per kind — the density the JSX presets shipped with, kept so the native port
     /// does not change how much desktop a preset covers.
@@ -576,13 +601,16 @@ public enum NativeWidgetLayout {
     public static func placements(
         for kinds: [NativeWidgetKind],
         canvas: NativeWidgetSize,
-        overlap: WidgetOverlap = .spread
+        overlap: WidgetOverlap = .spread,
+        avoiding exclusion: NativeWidgetExclusion? = nil
     ) -> [NativeWidgetPlacement] {
         guard !kinds.isEmpty else { return [] }
         let availableWidth = max(1, canvas.width - margin * 2)
-        let availableHeight = max(1, canvas.height - margin * 2)
 
         if overlap == .stack {
+            // A forced stack still starts below the clock rather than covering it; the cascade
+            // itself is the user's choice about card-vs-card overlap.
+            let band = band(for: exclusion, canvas: canvas)
             var stacked: [NativeWidgetPlacement] = []
             var offset = 0.0
             for kind in kinds {
@@ -590,7 +618,7 @@ public enum NativeWidgetLayout {
                 stacked.append(NativeWidgetPlacement(
                     kind: kind,
                     x: max(margin, canvas.width - margin - card.width),
-                    y: margin + min(offset, max(0, availableHeight - card.height)),
+                    y: band.top + min(offset, max(0, band.height - card.height)),
                     width: card.width,
                     height: card.height
                 ))
@@ -598,6 +626,9 @@ public enum NativeWidgetLayout {
             }
             return stacked
         }
+
+        let band = band(for: exclusion, canvas: canvas)
+        let availableHeight = max(1, band.height)
 
         // Greedy column pack into a virtual canvas as wide as it needs to be, then one uniform
         // scale to fit the real work area: uniform scaling preserves "no intersections" exactly.
@@ -623,11 +654,30 @@ public enum NativeWidgetLayout {
             NativeWidgetPlacement(
                 kind: item.kind,
                 x: canvas.width - margin - (neededWidth - item.x) * scale,
-                y: margin + item.y * scale,
+                y: band.top + item.y * scale,
                 width: item.width * scale,
                 height: item.height * scale
             )
         }
+    }
+
+    /// The vertical strip cards may occupy once the clock is accounted for.
+    ///
+    /// The clock sits in the top band, so the usual answer is "below it". When that leaves too
+    /// little room for any card — a very tall clock, a short work area — the strip above the
+    /// clock is used instead. If neither side is usable the layout keeps the band below the
+    /// clock and scales the cards down into it, which still never covers the clock.
+    static func band(for exclusion: NativeWidgetExclusion?, canvas: NativeWidgetSize) -> (top: Double, height: Double) {
+        let full = (top: margin, height: max(1, canvas.height - margin * 2))
+        guard let clock = exclusion, clock.width > 0, clock.height > 0,
+              clock.maxX > 0, clock.x < canvas.width, clock.maxY > 0, clock.y < canvas.height
+        else { return full }
+        let belowTop = clock.maxY + gap
+        let belowHeight = canvas.height - margin - belowTop
+        if belowHeight >= minimumBand { return (belowTop, belowHeight) }
+        let aboveHeight = clock.y - gap - margin
+        if aboveHeight >= minimumBand { return (margin, aboveHeight) }
+        return (belowTop, max(1, belowHeight))
     }
 }
 
