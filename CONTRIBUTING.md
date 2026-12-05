@@ -64,6 +64,84 @@ Hosted widgets are first-party and download directly from this repository.
 KatiKati-derived widgets are **GPL-3.0** because KatiKati is GPL-3.0. Record that
 license in `widget.json`; do not relabel them MIT.
 
+### Drop targets (images, files and text)
+
+A widget becomes a drop target by declaring the kinds it accepts in its own
+`widget.json`:
+
+```json
+{
+  "entry": "index.html",
+  "drop": ["image", "file", "text"]
+}
+```
+
+Any subset works. A missing `drop` key, an empty list, or a list with no
+recognised kind means the widget is **not** a drop target, so a drop on it is
+refused and logged; nothing is staged and no event fires.
+
+| Kind | Matches |
+| --- | --- |
+| `image` | Files whose MIME type starts with `image/`, or named `png`, `jpg`, `jpeg`, `gif`, `webp`, `heic`, `heif`, `tiff` or `bmp`. |
+| `text` | Dragged plain text, and files whose MIME type starts with `text/`. |
+| `file` | Everything else. |
+
+A drop must satisfy every kind it carries: dropping a PDF on a widget that
+declares only `image` is refused rather than staged. Refusals only reach the app
+log as `drop: rejected …`; no event is sent to the widget. Files over **8 MB**
+are skipped (the page reads at most 20 files per drop), so a drop made only of
+oversized files never reaches the widget at all.
+
+The widget that owns the drop is whichever widget element is under the pointer
+(the host marks each widget container with `data-widget-id`), and only that
+widget's `drop` list is checked.
+
+#### The `wijeti-drop` event
+
+Once a drop is accepted, Wijeti copies the files to
+`~/Library/Application Support/Wijeti/WidgetDrops/<widget folder>/<timestamp>-<id>/`
+and fires one `CustomEvent` on `window`:
+
+```js
+window.addEventListener('wijeti-drop', function (event) {
+  // event.detail.paths — absolute paths of the staged copies, in drop order.
+  //                      Empty for a text-only drop.
+  // event.detail.text  — the dragged plain text, or "".
+});
+```
+
+The event fires after staging, so `paths` exist by the time the listener runs.
+It is the same event for a page drop and for a Finder drag that WebKit hands to
+the native view, so listen once. Staged copies belong to the widget: Wijeti does
+not read, move or delete them. File names are flattened (`/` and `:` become `-`),
+hidden dot-files are skipped, duplicate names in one drop get `-2`, `-3`
+suffixes, and `<timestamp>` is Unix seconds.
+
+Because one page hosts every widget on a screen, `wijeti-drop` is page-wide: a
+widget that listens sees accepted drops that targeted other widgets too. A page
+with a single drop target needs no filtering; if several widgets declare `drop`,
+check that `paths` fall under the widget's own `WidgetDrops/<folder>` directory
+before acting on them.
+
+A short working widget (`index.html` plus the manifest above):
+
+```html
+<!doctype html>
+<html>
+<body>
+  <div id="note">Drop an image, a file or some text.</div>
+  <script>
+    window.addEventListener('wijeti-drop', function (event) {
+      var paths = event.detail.paths;
+      var text = event.detail.text;
+      document.getElementById('note').textContent =
+        paths.length ? paths.join('\n') : text;
+    });
+  </script>
+</body>
+</html>
+```
+
 ### Community widgets
 
 `Scripts/sync-community-widgets.mjs` merges the tracesof.net feed with the
