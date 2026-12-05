@@ -872,7 +872,7 @@ struct WidgetLibraryView: View {
     private var items: [LibraryItem] {
         if isInstalledSection {
             let needle = model.search.lowercased()
-            return model.installed
+            return model.recentlyInstalled
                 .filter { needle.isEmpty || $0.title.lowercased().contains(needle) }
                 .map { widget in
                     let preset = widget.folder.flatMap { model.preset(forKey: $0) }

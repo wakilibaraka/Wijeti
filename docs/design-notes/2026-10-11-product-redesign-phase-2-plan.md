@@ -76,3 +76,17 @@ Phase 1 refactored the Widget Library's filtering/installed UX, added a menu-bar
 - Widget Library looks cleaner, with no redundant category duplication and clear remove/disable distinction.
 - Menu-bar Active Widgets still lists visible widgets.
 - App builds, installs, launches cleanly on a fresh instance, and the above is verifiable.
+
+## Status — closed (2026-12-05)
+
+| Acceptance criterion | Where it lives / how it is checked |
+| --- | --- |
+| Onboarding is centered, colorful, stepped and explanatory | `OnboardingWindowController.centerOnMainScreen()`; four steps (`mode`, `arrangement`, `permissions`, `finish`) with a progress capsule row, brand-gradient header, selection cards and arrangement diagrams. |
+| Onboarding includes permissions/data sources | `permissionsStep` lists location and accessibility from `PermissionCatalog`, with live `PermissionProbe` status, request buttons and "Open Settings…". |
+| Dismissing onboarding opens the Widget Library | `finish(mode:arrangement:openLibrary:)` → `openLibraryAfterOnboarding()`; closing with the red button still counts as seen. |
+| Library has no redundant category duplication and a clear remove/disable distinction | Same surfaces as Phase 1's status table; `filteredPresets` is a flat list and remove/disable stay separate actions. |
+| Menu-bar Active Widgets still lists visible widgets | `TrayMenuController.refreshActiveWidgets`; `StudioNavigationTests.testMenuBarPopoverListsActiveWidgetsAndTogglesVisibility`. |
+| App builds, installs, launches cleanly on a fresh instance | `swift build`, `swift test` and the packaged `--capture-ui` render; a person still has to look at the centered window and step through it, which no agent run claims here. |
+
+The Phase 1 status section records the two defects (role suffix leaking into the Installed
+title, and the Installed list not being newest-first) that were fixed while closing this phase.

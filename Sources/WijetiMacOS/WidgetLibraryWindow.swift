@@ -1418,6 +1418,25 @@ public final class WidgetLibraryModel: ObservableObject {
         return presets.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 
+    /// Installed widgets ordered by install time, newest first — the order the Installed
+    /// section lists them. Widgets first seen in the same reload tie on time, so the title is
+    /// the tie-breaker and the order stays deterministic.
+    public var recentlyInstalled: [Installed] {
+        installed.sorted { left, right in
+            let leftAt = installedAt(left)
+            let rightAt = installedAt(right)
+            if leftAt != rightAt { return leftAt > rightAt }
+            return left.title.localizedCaseInsensitiveCompare(right.title) == .orderedAscending
+        }
+    }
+
+    /// Install time for an installed widget: the folder (or preset id) when it was added, and
+    /// the server id seeded on reload for widgets installed before this launch.
+    private func installedAt(_ widget: Installed) -> Date {
+        let keys = [widget.folder, widget.id].compactMap { $0 }
+        return keys.compactMap { lastSeenAt[$0] }.max() ?? .distantPast
+    }
+
     /// Installed presets ordered by install time, newest first.
     public var recentlyInstalledPresets: [Preset] {
         installedPresetIDs.compactMap { id in

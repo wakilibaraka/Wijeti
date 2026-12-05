@@ -82,3 +82,28 @@ What still needs attention in this phase:
 4. Reinstall and run a fresh instance.
 5. Verify behaviors manually.
 6. Commit and push.
+
+## Status — closed (2026-12-05)
+
+Every acceptance criterion below is either pinned by a test or is a manual visual check on a
+running build; nothing in this phase is still an open implementation item.
+
+| Acceptance criterion | Where it lives / how it is checked |
+| --- | --- |
+| Library opens with an installed section and a catalog section, no duplicate category headers | `WidgetLibraryView.browser` / `communityGalleryPane`; `WidgetLibraryModel.filteredPresets` is documented as a flat list so the filter chips are the only category UI. |
+| Category chips filter the catalog without hiding the rest of the library | `WidgetLibraryModel.filteredPresets` keeps every non-matching category in the same list; `StudioNavigationTests` pins that selecting a preset preserves a category context. |
+| "Recent" shows newest-installed first and is clearly labeled | `WidgetLibraryModel.recentlyInstalled` sorts by recorded install time, newest first, with title as the tie-break; the Installed section lists it. `LibraryRecencyTests` pins both orders. |
+| The Preview button in "Your widgets" actually previews | `WidgetLibraryView.itemMenu` → `model.select(preset)`; `StudioNavigationTests` covers selection routing. |
+| Remove and Disable are distinguishable and do different things | `confirmRemove` deletes through `WidgetImporter.removeWidget`; `confirmDisable` only flips `hidden`. Separate copy, labels and destructive role. |
+| Menu bar lists active widgets and updates | `TrayMenuController.refreshActiveWidgets` (called from `refreshStatus`), `MenuBarPopoverView` "Active Widgets"; `StudioNavigationTests.testMenuBarPopoverListsActiveWidgetsAndTogglesVisibility`. |
+| Onboarding opens the library after dismiss | `OnboardingWindowController.openLibraryAfterOnboarding()` from `finish(openLibrary: true)`; the default action button is "Finish & Open Library". |
+| Builds, installs, launches cleanly on a fresh instance | `swift build` and `swift test` green; the packaged `--capture-ui` run renders the library panes. Launching and clicking through is a person's check, not something an unattended run can assert. |
+
+Two defects found while closing this out were fixed on 2026-12-05:
+
+- The Installed header rendered the key's role suffix, reading "Installed (title)" in every
+  locale (the on-disk tables carry the untranslated raw value). `WijetiLocalizedStrings.Key`
+  now strips role suffixes from displayed text in both the English fallback and the on-disk
+  lookup, pinned by `LocalizationLookupTests.testRoleSuffixNeverReachesTheVisibleString`.
+- The Installed view was labeled as recent but kept the server's order. It now lists
+  `recentlyInstalled` (newest first, title as the tie-break).

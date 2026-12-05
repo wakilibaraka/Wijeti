@@ -335,7 +335,13 @@ enum WijetiLocalizedStrings {
 /// These are the strings the loader returns when no on-disk table exists
 /// for the chosen locale, and also what on-disk tables must match key-by-key.
 extension WijetiLocalizedStrings.Key {
-    var defaultEnglish: String {
+    var defaultEnglish: String { Self.strippingScaffolding(rawValue) }
+
+    /// Drops the role suffix that key names add so two entries can share copy
+    /// ("Installed (title)" vs "Installed (sidebar)"). It is a naming aid, never part of the
+    /// visible string — and an on-disk table that still holds the untranslated raw value must not
+    /// show it either.
+    static func strippingScaffolding(_ text: String) -> String {
         let suffixes = [
             " (help plain)",
             " (accessibility)",
@@ -349,9 +355,9 @@ extension WijetiLocalizedStrings.Key {
             " (help)",
             " (plain)"
         ]
-        for suffix in suffixes where rawValue.hasSuffix(suffix) {
-            return String(rawValue.dropLast(suffix.count))
+        for suffix in suffixes where text.hasSuffix(suffix) {
+            return String(text.dropLast(suffix.count))
         }
-        return rawValue
+        return text
     }
 }

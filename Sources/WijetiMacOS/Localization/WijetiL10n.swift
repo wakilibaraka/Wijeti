@@ -87,7 +87,8 @@ enum WijetiL10n {
         let cached = tableCache[cacheKey]
         tableLock.unlock()
         if let cached {
-            return cached["\(key)"] ?? cached[key.rawValue]
+            return (cached["\(key)"] ?? cached[key.rawValue])
+                .map(WijetiLocalizedStrings.Key.strippingScaffolding)
         }
 
         var loadedTable: [String: String] = [:]
@@ -102,7 +103,8 @@ enum WijetiL10n {
         tableLock.lock()
         tableCache[cacheKey] = loadedTable
         tableLock.unlock()
-        return loadedTable["\(key)"] ?? loadedTable[key.rawValue]
+        return (loadedTable["\(key)"] ?? loadedTable[key.rawValue])
+            .map(WijetiLocalizedStrings.Key.strippingScaffolding)
     }
 
     /// Build a SwiftUI LocalizedStringKey when a view prefers the SwiftUI path.

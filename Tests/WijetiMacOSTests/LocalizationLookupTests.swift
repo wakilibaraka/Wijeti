@@ -31,4 +31,18 @@ final class LocalizationLookupTests: XCTestCase {
         )
         XCTAssertEqual(enUS, english)
     }
+
+    /// A role suffix in a key name is scaffolding, never copy: a table that still holds the
+    /// untranslated raw value must not leak "Installed (title)" onto the window.
+    func testRoleSuffixNeverReachesTheVisibleString() {
+        XCTAssertEqual(WijetiLocalizedStrings.Key.widgetLibraryRecentlyInstalledTitle.defaultEnglish, "Installed")
+        XCTAssertEqual(WijetiLocalizedStrings.Key.widgetLibraryAllWidgetsTitle.defaultEnglish, "All Widgets")
+
+        let displayed = WijetiL10n.localizedFor(
+            locale: Locale(identifier: "de"),
+            key: .widgetLibraryRecentlyInstalledTitle,
+            stringsDirectory: lprojURL
+        )
+        XCTAssertEqual(displayed, "Installed")
+    }
 }
