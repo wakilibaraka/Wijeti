@@ -465,18 +465,30 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         NSLog("loaded %@", webView.url?.absoluteString ?? "")
         // A reload drops the injected stylesheet, so put it back before anything is captured.
         applyNativeOwnedWidgetStyle()
-        // `readyState|childNodes|htmlLength|title`. A child count of 0 means the widget client
-        // received no widgets — the server could not bundle them, or no widget is visible on
-        // this screen/layer.
-        // The trailing field is the only way to see, from a log, whether the widget page is
-        // actually being told the system is in dark mode — which is what widget CSS keys off
-        // via `prefers-color-scheme`, and which there is no other way to assert.
+        logPageProbe()
+        // The widget client inserts widgets over its websocket after the navigation finishes, so
+        // a probe taken here sees an empty body. One delayed probe reports what actually painted.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            self?.logPageProbe()
+        }
+        onLoadFinished?()
+    }
+
+    /// `readyState|childNodes|htmlLength|title|appearance|visible widget ids`.
+    ///
+    /// A child count of 0 means the widget client received no widgets — the server could not
+    /// bundle them, or no widget is visible on this screen/layer. The appearance field is the
+    /// only way to see from a log whether the page is in dark mode, which widget CSS keys off
+    /// via `prefers-color-scheme`. The id list shows what the page actually laid out.
+    private func logPageProbe() {
+        // `offsetParent` is null for every `position: fixed` widget, which is what the bundled
+        // presets use, so visibility is judged from the laid-out client rects instead.
         webView.evaluateJavaScript(
             "[document.readyState, document.body ? document.body.children.length : -1,"
                 + " document.body ? document.body.innerHTML.length : -1, document.title,"
                 + " window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',"
-                + " Array.prototype.filter.call(document.querySelectorAll('.widget'),"
-                + " function(el){ return el.offsetParent !== null; })"
+                + " Array.prototype.filter.call(document.querySelectorAll('[data-widget-id], .widget'),"
+                + " function(el){ return el.getClientRects().length > 0; })"
                 + ".map(function(el){ return el.getAttribute('data-widget-id') || el.id; }).join(',')]"
                 + ".join('|')"
         ) { value, error in
@@ -484,7 +496,6 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
             let appearance = NSApp.effectiveAppearance.name.rawValue
             NSLog("%@", "page probe: \(value ?? "nil") appearance=\(appearance) \(error?.localizedDescription ?? "")")
         }
-        onLoadFinished?()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

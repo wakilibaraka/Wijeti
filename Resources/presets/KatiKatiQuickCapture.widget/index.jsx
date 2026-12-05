@@ -41,7 +41,9 @@ export const updateState = (event, previous) => {
 export const className = `
   position: fixed;
   left: 24px;
-  top: 60%;
+  /* Below the Word of the Day card (bottom: 32%), which shares this edge. At 60% the two
+     overlapped on a 1112 pt display; 72% clears it and still scales with the screen. */
+  top: 72%;
   width: 290px;
   box-sizing: border-box;
   padding: 14px 16px;
