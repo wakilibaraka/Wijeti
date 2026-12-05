@@ -660,6 +660,7 @@ private struct HomeGuardsCard: View {
 private enum HomeSettingsFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case general = "General"
+    case automation = "Automation"
     case placementAndGuards = "Placement & Guards"
     case permissionsAndData = "Permissions & Data"
     case engineAndDev = "Engine & Dev"
@@ -727,6 +728,9 @@ private struct HomeSystemSettingsSection: View {
             ) {
                 if showsCard(.general) {
                     generalAndUpdatesCard
+                }
+                if showsCard(.automation) {
+                    AutomationSettingsCard(settingsDirectory: model.settingsDirectoryURL)
                 }
                 if showsCard(.placementAndGuards) {
                     placementAndGuardsCard
@@ -1288,5 +1292,118 @@ private struct HomeSystemSettingsSection: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .bentoCardSurface()
+    }
+}
+
+// MARK: - Automation (settings)
+
+/// The Settings → Automation card: the rules the monitor runs, their enable switches, and the
+/// `wijeti://` links a Shortcut (or Raycast, or a terminal) can call.
+private struct AutomationSettingsCard: View {
+    @StateObject private var model: AutomationSettingsModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(settingsDirectory: URL) {
+        _model = StateObject(wrappedValue: AutomationSettingsModel(settingsDirectory: settingsDirectory))
+    }
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(WijetiL10n.localized(.automationTitle), systemImage: "bolt.badge.clock.fill")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                AppStatusBadge(text: "\(model.rules.count)", tone: model.rules.isEmpty ? .neutral : .positive)
+            }
+
+            if model.rules.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(WijetiL10n.localized(.automationEmpty))
+                        .font(.caption.weight(.semibold))
+                    Text(WijetiL10n.localized(.automationEmptyDetail))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(model.rules) { rule in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(rule.name)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            Toggle("", isOn: Binding(
+                                get: { rule.isEnabled },
+                                set: { model.setEnabled(rule.id, enabled: $0) }
+                            ))
+                            .labelsHidden()
+                            .controlSize(.mini)
+                            .accessibilityLabel(WijetiL10n.localized(.automationEnabledToggle))
+                            .accessibilityValue(rule.name)
+                            Button {
+                                model.remove(rule.id)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help(WijetiL10n.localized(.automationDeleteHelp))
+                            .accessibilityLabel(WijetiL10n.localized(.automationDelete))
+                        }
+                        Text("\(model.conditionSummary(for: rule)) · \(model.sceneName(for: rule.scenePresetID))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    .padding(8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(AppColor.bentoPill(isDark: isDark))
+                    )
+                }
+            }
+
+            if !model.status.isEmpty {
+                Text(model.status)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            Text(WijetiL10n.localized(.automationHelpTitle))
+                .font(.caption.weight(.semibold))
+            Text(WijetiL10n.localized(.automationHelpBody))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(model.actionLinks, id: \.url) { link in
+                HStack(spacing: 6) {
+                    Text(link.url)
+                        .font(.caption2.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 4)
+                    Button(WijetiL10n.localized(.automationCopy)) { model.copy(link.url) }
+                        .buttonStyle(.plain)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AppColor.skyText(isDark: isDark))
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+        .onAppear { model.reload() }
+        .onReceive(NotificationCenter.default.publisher(for: SceneAutomationStore.didChangeNotification)) { _ in
+            model.reload()
+        }
     }
 }

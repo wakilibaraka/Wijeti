@@ -276,18 +276,36 @@ landed and what did not, rather than implying the whole plan is finished.
 | --- | --- | --- |
 | CX-01 `wijeti://` | **Done** | `CFBundleURLTypes` in `Resources/Info.plist`; `WijetiURLRouter` gains `scene`, `calm` and `playback` (with round-trip tests); `WijetiMacOS/URLActionHandler.swift`; `AppDelegate.application(_:open:)` dispatches to the library, Calm Desktop and the wallpaper transport. |
 | CX-02 Liquid/Clear Glass | **Done as a material variant; native 26 glass gated** | `WidgetVisualStyle.glass`, `NativeWidgetStyle.usesGlass` + rim/tint tokens, and the specular-rim surface in `NativeWidgetCanvas`. This SDK (macOS 27.2) has no glass view symbol, so the look is built from `VisualEffectView` + rim and works on the 15 floor; the macOS 26 glass API path stays a gate. |
-| CX-03 `DesktopContext` | **Done** | `WijetiCore/DesktopContext.swift` (context, hour range, rule, rule set, store, driver). |
-| CX-04 Focus/context automation | **Rules done; Shortcuts copy not surfaced** | `DesktopContextMonitor` evaluates on a 60 s timer and on app activation, logging `automation: <rule> → “<scene>”`. Rules live in `Automations.json`. The Settings → Automation panel that shows the `wijeti://scene/<id>` to paste into Shortcuts is still to build. |
+| CX-03 `DesktopContext` | **Done** | `WijetiCore/DesktopContext.swift` (context, hour range, rule, rule set, store, driver). Hand-written rules decode leniently: a missing `apps`, `isEnabled` or `name` no longer voids the whole file. |
+| CX-04 Focus/context automation | **Done** | `DesktopContextMonitor` evaluates on a 60 s timer, on app activation and on `SceneAutomationStore.didChangeNotification`, logging `automation: <rule> → “<scene>”`. Rules live in `Automations.json`. The Settings → **Automation** card lists each rule with its condition summary and scene, toggles enable, deletes, and shows copyable `wijeti://scene/…`, `calm/on`, `playback/pause` and `playback/next` links with the Shortcuts note. A toggle persists and re-evaluates the running monitor immediately. |
 | CX-05 Per-Space scenes | **Map and wiring done; identifier is a guarded private provider** | `SpaceSceneMap` + store + tests; `DesktopContextMonitor.spaceChanged` applies an explicit binding on `activeSpaceDidChangeNotification`. `ActiveSpaceIDProvider` resolves `CGSGetActiveSpace` with `dlsym`; when absent it logs once and per-Space scenes stay inert. No public per-Space id exists. |
 | CX-06 Peek hotkey | **Done** | `Shortcut.releaseAction` + a `kEventHotKeyReleased` handler in `GlobalHotKeys`; ⌃⌥Space in `defaultBindings`; `ScreenCoordinator.beginPeek`/`endPeek` save and restore each window's level, with `shutdown` ending a stuck peek. Visual proof above a maximized app remains a person's check. |
-| CX-07 Drop-zone widgets | **Declaration parsing only** | `WidgetDropTarget` reads `drop: ["image","file","text"]` from a manifest, with tests. Desktop drag routing is not wired: it needs the JSX drop contract and a per-widget manifest lookup in the coordinator, which this slice did not define. |
-| CX-08 `.wijeti` bundles | **Done** | `ThemeBundleManifest`/`ThemeBundle`/`ThemeBundleArchiver`; round-trip and traversal tests; the library accepts a dropped `.wijeti` (`installThemeBundles`) and the Scene Presets rail gains **Theme…** / **Import Theme…**. Double-clicking a `.wijeti` in Finder needs a document type, which is not registered. |
+| CX-07 Drop-zone widgets | **Done** | `WidgetDropTarget` reads `drop: ["image","file","text"]` from a manifest. `WidgetDropDelivery` resolves the widget under the cursor to its folder/manifest, rejects a kind the widget did not declare, refuses a widget with no `drop`, flattens traversal names, caps sizes and stages files under `WidgetDrops/<widget>/…`. The page posts `{widgetID, text, files}` over the `wijetiDrop` WebKit channel; `DropWebView` also accepts the AppKit drag session for drags WebKit never turns into DOM events. Accepted payloads reach the widget as a `wijeti-drop` CustomEvent carrying the staged paths. Resolution/rejection/staging are covered by `WidgetDropDeliveryTests`. |
+| CX-08 `.wijeti` bundles | **Done** | `ThemeBundleManifest`/`ThemeBundle`/`ThemeBundleArchiver`; round-trip and traversal tests; the library accepts a dropped `.wijeti` (`installThemeBundles`) and the Scene Presets rail gains **Theme…** / **Import Theme…**; `CFBundleDocumentTypes` plus a `com.wijeti.theme` export make Finder double-click an entry point. |
 | CX-09 Audio-reactive depth | **Levels and gain cap done; capture not built** | `AudioLevels`, `AudioLevelSource`, `SyntheticAudioLevelSource`, capped `clockGain`, smoothing. No system-audio tap: that needs its own permission and wording decision. |
 
-Checks used: `swift build`, `swift test` (core suites 451 tests, including the new
+Checks used: `swift build`, `swift test` (core suites 470 tests, including
 `DesktopContextTests`, `SpaceSceneMapTests`, `AudioLevelsTests`, `WidgetDropTargetTests`,
-`ThemeBundleTests` and `GlassSurfaceTests`), `Scripts/check_localization.py`,
-`Scripts/validate-catalog.mjs`, `Scripts/check-no-nag.sh`.
+`WidgetDropDeliveryTests`, `AutomationJSONCompatibilityTests`, `ThemeBundleTests` and
+`GlassSurfaceTests`; the macOS XCTest suite, including `AutomationSettingsTests`, runs in the same
+command), `Scripts/check_localization.py` (318 keys, 9 locales), `Scripts/validate-catalog.mjs`,
+`Scripts/check-no-nag.sh`, `plutil -lint Resources/Info.plist`.
+
+Packaged proof for this pass (isolated `HOME`, rule written disabled, then toggled through the
+Settings model exactly as the panel switch does, plus a synthetic image drop per widget folder):
+
+```
+automation: 1 rule(s) loaded
+automation: Always Studio → “Studio Telemetry”
+automation panel: always enabled
+automation panel: always → on
+drop-self-test: DropBox.widget (DropBox-widget) — staged …/WidgetDrops/DropBox.widget/…/drop-test.png
+drop-self-test: Plain.widget (Plain-widget) — rejected: Plain-widget is not a drop target
+```
+
+`Automations.json` ended with `"isEnabled": true`, so the panel's write is the file the monitor
+reads. The drop self-test goes through `WidgetDropDelivery`, the same object the page channel and
+the AppKit drag destination call.
 
 Packaged proof (isolated `HOME`, `--url` routes through the same handler the URL scheme uses):
 
@@ -302,7 +320,16 @@ url: launch action wijeti://calm/on (handled)
 Studio Telemetry scene names. The `--url <wijeti://…>` flag is the harness form: registering the
 dev build with LaunchServices would take the scheme from the installed app on the user's Mac.
 
-Follow-up the same day: a `.wijeti` document type is now registered
-(`CFBundleDocumentTypes` + `UTExportedTypeDeclarations` for `com.wijeti.theme`), and
-`application(_:open:)` routes a double-clicked theme to the library's install path, so Finder is
-the third entry point next to the drop and the Import panel.
+## Still open (needs a person or an SDK that is not here)
+
+- **macOS 26 native glass.** This SDK (macOS 27.2) exposes no glass view symbol; the material
+  variant ships instead. Revisit on a macOS 26 machine with the real API.
+- **System-audio capture for CX-09.** Needs an audio tap, a permission prompt and wording the
+  owner has not approved. Levels and the gain cap are done; capture is not.
+- **Visual checks.** Peek above a maximized app, glass/peek appearance, VoiceOver and scrollbars.
+  Not judged from logs or tests.
+- **A real Finder drag onto a widget.** The AppKit destination and the DOM path are wired and the
+  delivery path is exercised by the self-test, but nobody has dragged a file by hand on screen.
+- **Space switching with per-Space scenes.** The binding applies on the notification; confirming
+  it across real Spaces is a person's check.
+- **Notarization (WT-08).** Out of scope for this pass.

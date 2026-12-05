@@ -57,6 +57,15 @@ public final class DesktopContextMonitor {
             MainActor.assumeIsolated { self?.spaceChanged() }
         })
 
+        // An edit in Settings (or another process writing the file) applies at once, not on the
+        // next minute-long poll.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: SceneAutomationStore.didChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.evaluate() }
+        })
+
         let timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.evaluate() }
         }
@@ -75,6 +84,7 @@ public final class DesktopContextMonitor {
         timer = nil
         for observer in observers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
         isStarted = false

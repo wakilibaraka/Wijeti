@@ -1248,6 +1248,10 @@ public final class WidgetLibraryModel: ObservableObject {
         return WidgetImporter.widgetID(for: entry, root: libraryDirectory)
     }
 
+    /// Where the app's settings (and so `Automations.json`) live. Exposed for the Settings
+    /// automation panel, which edits the same file the monitor reads.
+    public var settingsDirectoryURL: URL { host.settingsDirectoryURL }
+
     /// Re-reads the bundled catalog and everything that derives from the server's state.
     /// Reserved for the points where the catalog itself can have changed.
     public func reload() {

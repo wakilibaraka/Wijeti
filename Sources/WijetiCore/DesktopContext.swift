@@ -90,6 +90,20 @@ public struct SceneAutomationRule: Codable, Equatable, Identifiable, Sendable {
         self.minimumDisplays = minimumDisplays
     }
 
+    /// Hand-written files leave fields out: `apps` and `isEnabled` are not required by the plan's
+    /// example, and a strict decode would silently turn the whole file into "no rules".
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        scenePresetID = try container.decode(String.self, forKey: .scenePresetID)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? scenePresetID
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        hourRange = try container.decodeIfPresent(SceneAutomationHourRange.self, forKey: .hourRange)
+        apps = try container.decodeIfPresent([String].self, forKey: .apps) ?? []
+        spaceID = try container.decodeIfPresent(Int.self, forKey: .spaceID)
+        minimumDisplays = try container.decodeIfPresent(Int.self, forKey: .minimumDisplays)
+    }
+
     public func matches(_ context: DesktopContext, calendar: Calendar = .current) -> Bool {
         guard isEnabled else { return false }
         if let hourRange, !hourRange.contains(minute: context.minuteOfDay(in: calendar)) {
@@ -135,6 +149,9 @@ public struct SceneAutomationRuleSet: Codable, Equatable, Sendable {
 /// error the launch has to handle: no rules means no automation.
 public final class SceneAutomationStore {
     public static let fileName = "Automations.json"
+    /// Posted after a save, so a running monitor re-evaluates immediately instead of waiting for
+    /// its next poll and the Settings panel sees edits made elsewhere.
+    public static let didChangeNotification = Notification.Name("com.wijeti.sceneAutomationDidChange")
     public let url: URL
 
     public init(url: URL) {
@@ -154,6 +171,7 @@ public final class SceneAutomationStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(set).write(to: url, options: .atomic)
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
     }
 
     public func add(_ rule: SceneAutomationRule) throws {

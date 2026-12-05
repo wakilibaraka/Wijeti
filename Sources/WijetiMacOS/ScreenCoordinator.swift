@@ -941,6 +941,10 @@ public final class ScreenCoordinator {
     /// True while desktop widgets are dimmed so the scene reads while the user works.
     public private(set) var isCalmDesktop = false
 
+    /// Resolves a page drop to the widget that owns it. Set by `HostApp`, which owns the widget
+    /// directory the declaration is read from; nil means drops are reported but not delivered.
+    public var dropHandler: ((WidgetDropPayload, @escaping (WidgetDropOutcome) -> Void) -> Void)?
+
     /// Lets widget windows receive clicks. Off by default so the desktop stays clickable through
     /// the widget layer; on, a widget's own buttons and links work.
     public private(set) var areWidgetsInteractive = false
@@ -1596,6 +1600,7 @@ public final class ScreenCoordinator {
                     controller.webView.autoresizingMask = [.width, .height]
                     controller.webView.frame = CGRect(origin: .zero, size: area.size)
                     controller.onOpenExternal = openExternal
+                    controller.onDrop = dropHandler
                     window.contentView = controller.webView
                     controller.onLoadFinished = { [weak self] in
                         MainActor.assumeIsolated {

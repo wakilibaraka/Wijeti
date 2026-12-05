@@ -103,6 +103,15 @@ public final class HostApp {
             authToken: serverAuthToken,
             openExternal: { platform.openExternal($0) }
         )
+        // Drops are staged next to the settings, not inside the widget folder: a widget's own
+        // source directory stays exactly what the user installed.
+        let dropDelivery = WidgetDropDelivery(
+            widgetDirectory: widgetDirectory,
+            dropsDirectory: settingsDirectory.appendingPathComponent("WidgetDrops", isDirectory: true)
+        )
+        coordinator.dropHandler = { payload, reply in
+            reply(dropDelivery.deliver(payload))
+        }
         let bridge = BridgeHost()
         wallpaper = WallpaperEngine(
             bridge: bridge,

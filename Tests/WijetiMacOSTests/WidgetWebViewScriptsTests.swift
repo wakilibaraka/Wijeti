@@ -14,7 +14,7 @@ final class WidgetWebViewScriptsTests: XCTestCase {
             argvPath: "/tmp/a\nb'c\\d",
             authToken: "tok-123"
         )
-        XCTAssertEqual(scripts.count, 5)
+        XCTAssertEqual(scripts.count, 6)
 
         for (index, script) in scripts.enumerated() {
             exceptionMessage = nil

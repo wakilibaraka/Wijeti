@@ -74,6 +74,12 @@ struct Options {
     /// `--url <wijeti://…>`: route one action through the same handler the URL scheme uses, so a
     /// packaged run can prove the dispatch without registering the dev build with LaunchServices.
     var launchURL: URL?
+    /// `--automation-toggle <ruleID>=<on|off>`: toggle one rule through the Settings model, the
+    /// same code a switch in the panel runs, so a packaged run can prove the live pickup.
+    var automationToggle: (ruleID: String, enabled: Bool)?
+    /// `--drop-self-test`: deliver a synthetic image drop to every installed widget folder and
+    /// log the accept/reject outcome, exercising the real delivery path without a browser.
+    var dropSelfTest = false
 
     init(arguments: [String]) {
         var index = 0
@@ -146,6 +152,14 @@ struct Options {
             case "--url" where value != nil:
                 launchURL = URL(string: value!)
                 consumedValue = true
+            case "--automation-toggle" where value != nil:
+                let parts = value!.split(separator: "=", maxSplits: 1).map(String.init)
+                if parts.count == 2 {
+                    automationToggle = (parts[0], parts[1].lowercased() == "on" || parts[1] == "1")
+                }
+                consumedValue = true
+            case "--drop-self-test":
+                dropSelfTest = true
             case "--snapshot-delay" where value != nil:
                 snapshotDelay = TimeInterval(value ?? "") ?? 5
                 consumedValue = true
@@ -491,6 +505,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
         contextMonitor = monitor
 
+        if let toggle = options.automationToggle {
+            // Exactly the panel's action: the store posts didChangeNotification, the monitor
+            // observes it and re-evaluates without waiting for its poll or a relaunch.
+            let panel = AutomationSettingsModel(settingsDirectory: host.settingsDirectoryURL)
+            panel.setEnabled(toggle.ruleID, enabled: toggle.enabled)
+            NSLog("automation panel: %@ → %@", toggle.ruleID, toggle.enabled ? "on" : "off")
+        }
+
+        if options.dropSelfTest {
+            runDropSelfTest()
+        }
+
         if let launchURL = options.launchURL {
             let handled = urlActions.handle(launchURL)
             NSLog("url: launch action %@ (%@)", launchURL.absoluteString, handled ? "handled" : "unknown")
@@ -605,6 +631,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the app exits before it. Killing the registered children here is what guarantees
         // nothing survives to hold 41416 or the preview ports 41516+.
         ChildProcessRegistry.shared.terminateAll()
+    }
+
+    // MARK: - Drop self-test
+
+    /// Delivers one image to every installed widget folder through `WidgetDropDelivery` — the same
+    /// object the page's drop channel calls — and logs which accepted and which refused.
+    private func runDropSelfTest() {
+        let delivery = WidgetDropDelivery(
+            widgetDirectory: host.widgetDirectoryURL,
+            dropsDirectory: host.settingsDirectoryURL.appendingPathComponent("WidgetDrops", isDirectory: true)
+        )
+        let manager = FileManager.default
+        let folders = ((try? manager.contentsOfDirectory(
+            at: host.widgetDirectoryURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        )) ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        for folder in folders {
+            let widgetID = WidgetImporter.widgetID(for: folder, root: host.widgetDirectoryURL)
+            let payload = WidgetDropPayload(widgetID: widgetID, files: [
+                .init(name: "drop-test.png", mime: "image/png", data: png),
+            ])
+            let outcome = delivery.deliver(payload)
+            NSLog("drop-self-test: %@ (%@) — %@", folder.lastPathComponent, widgetID,
+                  Self.describe(outcome))
+        }
+    }
+
+    private static func describe(_ outcome: WidgetDropOutcome) -> String {
+        switch outcome {
+        case .delivered(let paths, _): return "staged " + paths.joined(separator: ", ")
+        case .rejected(let reason): return "rejected: " + reason
+        }
     }
 
     // MARK: - URL actions

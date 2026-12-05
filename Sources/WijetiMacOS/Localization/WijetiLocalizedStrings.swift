@@ -328,6 +328,24 @@ enum WijetiLocalizedStrings {
         case genericCopied = "Copied"
         case genericCopiedToast = "Copied to clipboard"
         case genericSearchPrompt = "Search prompt"
+
+        // MARK: Automation
+        case automationTitle = "Automation (automation)"
+        case automationEmpty = "No automations (automation)"
+        case automationEmptyDetail = "Write a rule in Automations.json, or let a Shortcut open a wijeti:// link when a Focus turns on. (automation)"
+        case automationAnyContext = "Any context (automation)"
+        case automationConditionTime = "Time {start}–{end} (automation)"
+        case automationConditionApp = "App {app} (automation)"
+        case automationConditionSpace = "Space {space} (automation)"
+        case automationConditionDisplays = "{count}+ displays (automation)"
+        case automationMissingScene = "Missing scene (automation)"
+        case automationHelpTitle = "Trigger from Shortcuts (automation)"
+        case automationHelpBody = "Add an Open URL action with one of these links. Focus, Raycast and a terminal call the same routes the app does. (automation)"
+        case automationCopy = "Copy (automation)"
+        case automationCopied = "Copied (automation)"
+        case automationDelete = "Delete (automation)"
+        case automationDeleteHelp = "Remove this automation (automation)"
+        case automationEnabledToggle = "Enabled (automation)"
     }
 }
 
@@ -353,7 +371,8 @@ extension WijetiLocalizedStrings.Key {
             " (category)",
             " (button)",
             " (help)",
-            " (plain)"
+            " (plain)",
+            " (automation)"
         ]
         for suffix in suffixes where text.hasSuffix(suffix) {
             return String(text.dropLast(suffix.count))

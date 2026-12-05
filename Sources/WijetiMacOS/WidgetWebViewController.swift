@@ -6,11 +6,14 @@ import WijetiCore
 /// Hosts one widget web view and speaks the two message-handler channels the widget
 /// client expects. Ported from `UBWebViewController`.
 final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-    let webView: WKWebView
+    let webView: DropWebView
 
     var onOpenExternal: ((URL) -> Void)?
     var onLoadFinished: (() -> Void)?
     var onLoadFailure: ((Error) -> Void)?
+    /// Runs a page drop through the delivery path and answers with what to tell the widget.
+    /// `nil` (the in-app preview) means the page never claims a drop.
+    var onDrop: ((WidgetDropPayload, @escaping (WidgetDropOutcome) -> Void) -> Void)?
 
     private let geolocation = GeolocationBridge()
     private var mainURL: URL?
@@ -31,6 +34,70 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
     })();
     """
 
+    /// The JSX drop contract, page side.
+    ///
+    /// A drop is owned by the widget element under the pointer (`data-widget-id`, then an `id`
+    /// on a `.widget`). The page does not decide whether the widget accepts the kind — it sends
+    /// name, MIME and bytes, and the native side checks the widget's `widget.json` `drop` list.
+    /// On acceptance the widget receives a `wijeti-drop` CustomEvent with the staged paths.
+    static let dropScript = """
+    (function(){
+      if (window.__wijetiDropInstalled) return;
+      window.__wijetiDropInstalled = true;
+      function ownerOf(el){
+        while (el && el.nodeType === 1) {
+          var id = el.getAttribute && el.getAttribute('data-widget-id');
+          if (!id && el.classList && el.classList.contains('widget')) id = el.id;
+          if (id) return id;
+          if (el === document.body) break;
+          el = el.parentElement;
+        }
+        return null;
+      }
+      function readFiles(files, done){
+        var out = [], i = 0;
+        function next(){
+          if (i >= files.length || out.length >= 20) { done(out); return; }
+          var f = files[i++];
+          if (f.size > 8 * 1024 * 1024) { next(); return; }
+          var reader = new FileReader();
+          reader.onload = function(){
+            var s = String(reader.result || '');
+            var comma = s.indexOf(',');
+            out.push({name: f.name, type: f.type || '', base64: comma >= 0 ? s.slice(comma + 1) : ''});
+            next();
+          };
+          reader.onerror = function(){ next(); };
+          reader.readAsDataURL(f);
+        }
+        next();
+      }
+      document.addEventListener('dragover', function(e){
+        if (ownerOf(e.target)) { e.preventDefault(); }
+      }, true);
+      document.addEventListener('drop', function(e){
+        var owner = ownerOf(e.target);
+        if (!owner) return;
+        e.preventDefault(); e.stopPropagation();
+        var dt = e.dataTransfer, text = '';
+        try { text = dt.getData('text/plain') || ''; } catch (err) { text = ''; }
+        var list = dt.files ? Array.prototype.slice.call(dt.files) : [];
+        readFiles(list, function(files){
+          try {
+            window.webkit.messageHandlers.wijetiDrop.postMessage({widgetID: owner, text: text, files: files});
+          } catch (err) {}
+        });
+      }, true);
+      window.__wijetiDropOwnerAt = function(x, y){
+        var el = document.elementFromPoint(x, y);
+        return el ? ownerOf(el) : null;
+      };
+      window.__wijetiDropEvent = function(paths, text){
+        window.dispatchEvent(new CustomEvent('wijeti-drop', {detail: {paths: paths || [], text: text || ''}}));
+      };
+    })();
+    """
+
     static func userScriptSources(argvPath: String, authToken: String?) -> [String] {
         var scripts = [
             uebersichtGeolocationScript,
@@ -45,6 +112,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         // host frame changes. The desktop window is the sole placement authority once the user
         // edits a widget, and the page itself must never scroll behind the wallpaper.
         scripts.append(viewportStyleScript)
+        scripts.append(dropScript)
         // A widget that throws leaves a blank, transparent window with nothing to read in
         // the log. Surfacing the message in the title means `page probe` below reports it.
         scripts.append("window.addEventListener('error', function (e) { document.title = 'jserror: ' + e.message; });")
@@ -56,10 +124,11 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         let config = WKWebViewConfiguration()
         config.userContentController = controller
 
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = DropWebView(frame: .zero, configuration: config)
         super.init()
 
         controller.add(self, name: "uebersicht")
+        controller.add(self, name: "wijetiDrop")
         controller.add(geolocation, name: "geolocation")
         for source in Self.userScriptSources(argvPath: argvPath, authToken: authToken) {
             controller.addUserScript(
@@ -68,6 +137,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         }
 
         webView.navigationDelegate = self
+        webView.dropOwner = self
         // A transparent web view is what lets widgets float on the wallpaper, and macOS offers
         // no public API for it. `underPageBackgroundColor` is *not* a substitute — it only
         // paints the area behind the page, and substituting it here was measured leaving the
@@ -273,6 +343,10 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
     // MARK: - WKScriptMessageHandler
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "wijetiDrop" {
+            handleDropMessage(message.body)
+            return
+        }
         guard message.name == "uebersicht", let body = message.body as? String else { return }
         switch body {
         case "widgetEnter":
@@ -283,6 +357,94 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
             window?.ignoresMouseEvents = !widgetsInteractive
         default:
             break
+        }
+    }
+
+    // MARK: - Drops
+
+    private func handleDropMessage(_ body: Any) {
+        guard let dictionary = body as? [String: Any],
+              let payload = WidgetDropPayload(dictionary: dictionary)
+        else {
+            NSLog("drop: unreadable payload")
+            return
+        }
+        guard let onDrop else {
+            NSLog("drop: no delivery path for %@", payload.widgetID)
+            return
+        }
+        onDrop(payload) { [weak self] outcome in
+            MainActor.assumeIsolated {
+                switch outcome {
+                case .rejected(let reason):
+                    NSLog("drop: rejected %@ — %@", payload.widgetID, reason)
+                case .delivered(let paths, let text):
+                    NSLog("drop: delivered %d file(s) to %@", paths.count, payload.widgetID)
+                    self?.dispatchDropEvent(paths: paths, text: text)
+                }
+            }
+        }
+    }
+
+    /// The native half of the drop contract: WebKit hands this view the AppKit drag session when
+    /// the user drops files or text on a widget, including drags that never reach the DOM. The
+    /// owning widget is looked up at the cursor, then the payload takes the same validated path
+    /// as a page drop.
+    func performDrag(_ info: NSDraggingInfo, in view: DropWebView) -> Bool {
+        guard let onDrop else { return false }
+        let pasteboard = info.draggingPasteboard
+        var files: [WidgetDropPayload.File] = []
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [
+            .urlReadingFileURLsOnly: true,
+        ]) as? [URL] ?? []
+        for url in urls.prefix(20) {
+            if let file = WidgetDropPayload.file(fromFileURL: url, maximumBytes: 8 * 1024 * 1024) {
+                files.append(file)
+            }
+        }
+        let text = pasteboard.string(forType: .string)
+        guard !files.isEmpty || !(text?.isEmpty ?? true) else { return false }
+
+        let location = view.convert(info.draggingLocation, from: nil)
+        let script = "window.__wijetiDropOwnerAt(\(location.x.rounded()), \(location.y.rounded()))"
+        view.evaluateJavaScript(script) { [weak self] result, error in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let error {
+                    NSLog("drop: owner lookup failed — %@", error.localizedDescription)
+                    return
+                }
+                guard let widgetID = result as? String, !widgetID.isEmpty else {
+                    NSLog("drop: no widget under the cursor")
+                    return
+                }
+                let payload = WidgetDropPayload(widgetID: widgetID, text: text, files: files)
+                onDrop(payload) { outcome in
+                    MainActor.assumeIsolated {
+                        switch outcome {
+                        case .rejected(let reason):
+                            NSLog("drop: rejected %@ — %@", widgetID, reason)
+                        case .delivered(let paths, let body):
+                            NSLog("drop: delivered %d file(s) to %@", paths.count, widgetID)
+                            self.dispatchDropEvent(paths: paths, text: body)
+                        }
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    /// Hands the widget the staged paths. A widget that listens for `wijeti-drop` decides what
+    /// to do with them; a widget that ignores the event has still received the file safely.
+    private func dispatchDropEvent(paths: [String], text: String?) {
+        let detail: [String: Any] = ["paths": paths, "text": text ?? ""]
+        guard let data = try? JSONSerialization.data(withJSONObject: detail),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__wijetiDropEvent(\\(json).paths, \\(json).text);") { _, error in
+            if let error {
+                NSLog("drop: event dispatch failed — %@", error.localizedDescription)
+            }
         }
     }
 
@@ -360,6 +522,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         geolocation.shutdown()
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: "uebersicht")
+        controller.removeScriptMessageHandler(forName: "wijetiDrop")
         controller.removeScriptMessageHandler(forName: "geolocation")
         webView.navigationDelegate = nil
         webView.stopLoading()
@@ -389,4 +552,36 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
 enum DeveloperMode {
     static let defaultsKey = "developerMode"
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: defaultsKey) }
+}
+
+/// A widget page that also accepts AppKit drag sessions.
+///
+/// WebKit routes most file drags into the DOM, but a plain page (no editable region) can swallow
+/// them before the drop event fires. Registering as a dragging destination makes the window accept
+/// the session itself, so a Finder drag always reaches `WidgetWebViewController.performDrag`.
+final class DropWebView: WKWebView {
+    weak var dropOwner: WidgetWebViewController?
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        registerForDraggedTypes([.fileURL, .string])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("DropWebView is created in code") }
+
+    private var acceptsDrop: Bool { dropOwner?.onDrop != nil }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        acceptsDrop ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        acceptsDrop ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let dropOwner else { return super.performDragOperation(sender) }
+        return dropOwner.performDrag(sender, in: self)
+    }
 }
