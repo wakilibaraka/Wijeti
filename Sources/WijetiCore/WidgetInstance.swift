@@ -7,6 +7,9 @@ public struct WidgetVisualStyle: Codable, Equatable, Sendable {
     public var font: String?
     public var opacity: Double?
     public var surface: WidgetCardStyle?
+    /// Glass treatment for a frosted surface (specular rim, thinner tint). Decoded with a
+    /// default so every instance written before the flag existed still loads.
+    public var glass: Bool?
 
     public init() {}
 }

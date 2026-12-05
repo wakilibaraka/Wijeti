@@ -260,6 +260,18 @@ struct WidgetLibraryView: View {
                                     .controlSize(.small)
                                     .frame(maxWidth: .infinity)
                             }
+                            HStack(spacing: 5) {
+                                Button("Theme…") { model.exportThemeBundle() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .frame(maxWidth: .infinity)
+                                    .help("Export this look as one shareable .wijeti file")
+                                Button("Import Theme…") { model.importThemeBundle() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .frame(maxWidth: .infinity)
+                                    .help("Open a .wijeti theme from someone else")
+                            }
                         }
                         .padding(.top, 4)
                     }

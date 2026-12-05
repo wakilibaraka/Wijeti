@@ -624,6 +624,19 @@ public enum WijetiAction: Equatable, Sendable {
     case library(category: String?)
     case addWidget(id: String)
     case wallpaperFolder(path: String?)
+    /// Switch to a saved scene preset (`wijeti://scene/<id>`).
+    case scene(id: String)
+    /// Turn Calm Desktop on or off (`wijeti://calm/on`, `wijeti://calm/off`).
+    case calm(Bool)
+    /// Pause, resume, or step the live video wallpaper (`wijeti://playback/<command>`).
+    case playback(PlaybackCommand)
+}
+
+public enum PlaybackCommand: String, Codable, Equatable, Sendable {
+    case pause
+    case resume
+    case next
+    case previous
 }
 
 public enum WijetiURLRouter {
@@ -646,6 +659,15 @@ public enum WijetiURLRouter {
             if let path, !path.isEmpty {
                 components.queryItems = [URLQueryItem(name: "path", value: path)]
             }
+        case .scene(let id):
+            components.host = "scene"
+            components.path = "/" + id
+        case .calm(let enabled):
+            components.host = "calm"
+            components.path = "/" + (enabled ? "on" : "off")
+        case .playback(let command):
+            components.host = "playback"
+            components.path = "/" + command.rawValue
         }
         // `URL` cannot be force-unwrapped here: the pieces are constants plus escaped query values.
         return components.url ?? URL(string: "\(scheme)://library")!
@@ -662,6 +684,20 @@ public enum WijetiURLRouter {
         case "library": return .library(category: query("category"))
         case "add-widget": return query("id").map { WijetiAction.addWidget(id: $0) }
         case "wallpaper": return .wallpaperFolder(path: query("path"))
+        case "scene":
+            let id = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return id.isEmpty ? nil : .scene(id: id)
+        case "calm":
+            let value = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            switch value {
+            case "on", "true", "1": return .calm(true)
+            case "off", "false", "0": return .calm(false)
+            case "": return .calm(true)
+            default: return nil
+            }
+        case "playback":
+            let value = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            return PlaybackCommand(rawValue: value).map { WijetiAction.playback($0) }
         default: return nil
         }
     }

@@ -266,3 +266,38 @@ CX-09 runs as a parallel track once its permission copy is agreed.
 - Packaged proof uses the existing flags (`--capture-ui`, `--snapshot-dir`,
   `--drop-widgets`, `--preview-preset`) in an isolated `HOME`; a blank or synthetic capture is
   recorded as a failure, never as proof.
+
+## Implementation status (2026-12-05)
+
+Phase 0, the rule engine and the sharing path are in the tree, with tests. Each row says what
+landed and what did not, rather than implying the whole plan is finished.
+
+| Slice | State | Where it lives |
+| --- | --- | --- |
+| CX-01 `wijeti://` | **Done** | `CFBundleURLTypes` in `Resources/Info.plist`; `WijetiURLRouter` gains `scene`, `calm` and `playback` (with round-trip tests); `WijetiMacOS/URLActionHandler.swift`; `AppDelegate.application(_:open:)` dispatches to the library, Calm Desktop and the wallpaper transport. |
+| CX-02 Liquid/Clear Glass | **Done as a material variant; native 26 glass gated** | `WidgetVisualStyle.glass`, `NativeWidgetStyle.usesGlass` + rim/tint tokens, and the specular-rim surface in `NativeWidgetCanvas`. This SDK (macOS 27.2) has no glass view symbol, so the look is built from `VisualEffectView` + rim and works on the 15 floor; the macOS 26 glass API path stays a gate. |
+| CX-03 `DesktopContext` | **Done** | `WijetiCore/DesktopContext.swift` (context, hour range, rule, rule set, store, driver). |
+| CX-04 Focus/context automation | **Rules done; Shortcuts copy not surfaced** | `DesktopContextMonitor` evaluates on a 60 s timer and on app activation, logging `automation: <rule> → “<scene>”`. Rules live in `Automations.json`. The Settings → Automation panel that shows the `wijeti://scene/<id>` to paste into Shortcuts is still to build. |
+| CX-05 Per-Space scenes | **Map and wiring done; identifier is a guarded private provider** | `SpaceSceneMap` + store + tests; `DesktopContextMonitor.spaceChanged` applies an explicit binding on `activeSpaceDidChangeNotification`. `ActiveSpaceIDProvider` resolves `CGSGetActiveSpace` with `dlsym`; when absent it logs once and per-Space scenes stay inert. No public per-Space id exists. |
+| CX-06 Peek hotkey | **Done** | `Shortcut.releaseAction` + a `kEventHotKeyReleased` handler in `GlobalHotKeys`; ⌃⌥Space in `defaultBindings`; `ScreenCoordinator.beginPeek`/`endPeek` save and restore each window's level, with `shutdown` ending a stuck peek. Visual proof above a maximized app remains a person's check. |
+| CX-07 Drop-zone widgets | **Declaration parsing only** | `WidgetDropTarget` reads `drop: ["image","file","text"]` from a manifest, with tests. Desktop drag routing is not wired: it needs the JSX drop contract and a per-widget manifest lookup in the coordinator, which this slice did not define. |
+| CX-08 `.wijeti` bundles | **Done** | `ThemeBundleManifest`/`ThemeBundle`/`ThemeBundleArchiver`; round-trip and traversal tests; the library accepts a dropped `.wijeti` (`installThemeBundles`) and the Scene Presets rail gains **Theme…** / **Import Theme…**. Double-clicking a `.wijeti` in Finder needs a document type, which is not registered. |
+| CX-09 Audio-reactive depth | **Levels and gain cap done; capture not built** | `AudioLevels`, `AudioLevelSource`, `SyntheticAudioLevelSource`, capped `clockGain`, smoothing. No system-audio tap: that needs its own permission and wording decision. |
+
+Checks used: `swift build`, `swift test` (core suites 451 tests, including the new
+`DesktopContextTests`, `SpaceSceneMapTests`, `AudioLevelsTests`, `WidgetDropTargetTests`,
+`ThemeBundleTests` and `GlassSurfaceTests`), `Scripts/check_localization.py`,
+`Scripts/validate-catalog.mjs`, `Scripts/check-no-nag.sh`.
+
+Packaged proof (isolated `HOME`, `--url` routes through the same handler the URL scheme uses):
+
+```
+automation: Always Studio → “Studio Telemetry”
+automation: 1 rule(s) loaded
+url: wijeti://calm/on → calm(true)
+url: launch action wijeti://calm/on (handled)
+```
+
+`DepthWallpaper.json` then carried `"activePackID" : "window-horizon-depth"`, the pack the
+Studio Telemetry scene names. The `--url <wijeti://…>` flag is the harness form: registering the
+dev build with LaunchServices would take the scheme from the installed app on the user's Mac.

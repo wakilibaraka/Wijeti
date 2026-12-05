@@ -67,7 +67,22 @@ public struct NativeWidgetCardView: View {
         } else if style.usesBlur {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                Color(wijetiHex: style.surfaceHex).opacity(0.55)
+                Color(wijetiHex: style.surfaceHex)
+                    .opacity(style.usesGlass ? NativeWidgetStyle.glassTintAlpha : 0.55)
+                if style.usesGlass {
+                    // The specular edge is what reads as glass over a bright picture; the blur
+                    // alone looks like every other frosted card.
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(NativeWidgetStyle.glassRimAlpha),
+                                Color.white.opacity(0.06),
+                            ],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+                }
             }
         } else {
             Color(wijetiHex: style.surfaceHex)
@@ -488,6 +503,7 @@ public struct NativeWidgetCanvasView: View {
             style.usesBlur = false
         case .frosted:
             style.usesBlur = true
+            style.usesGlass = instance?.style?.glass == true
         case .obsidian:
             style.surfaceHex = "#15151B"
             style.usesBlur = false

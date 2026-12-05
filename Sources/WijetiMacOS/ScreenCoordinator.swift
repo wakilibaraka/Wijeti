@@ -964,6 +964,46 @@ public final class ScreenCoordinator {
         MainActor.assumeIsolated { applyCalmAlpha() }
     }
 
+    // MARK: - Peek
+
+    /// True while the desktop widgets are temporarily above normal app windows.
+    public private(set) var isPeeking = false
+    private var peekRestore: [(window: NSWindow, level: NSWindow.Level, ignoresMouseEvents: Bool)] = []
+
+    /// Raises every widget surface above normal windows for a glance.
+    ///
+    /// The window still ignores clicks while raised: peek is a look, not an interaction, and
+    /// stealing a click from the app underneath would be a worse surprise than a missed click.
+    public func beginPeek() {
+        guard !isPeeking else { return }
+        isPeeking = true
+        peekRestore = []
+        for entry in windows.values { raiseForPeek(entry.window) }
+        for entry in nativeCanvases.values { raiseForPeek(entry.window) }
+        NSLog("peek: raised %d window(s)", peekRestore.count)
+    }
+
+    /// Restores every window peek touched. Safe to call more than once, and safe when a release
+    /// event was lost: `shutdown` also ends a peek.
+    public func endPeek() {
+        guard isPeeking else { return }
+        isPeeking = false
+        let raised = peekRestore
+        peekRestore = []
+        for item in raised {
+            item.window.level = item.level
+            item.window.ignoresMouseEvents = item.ignoresMouseEvents
+        }
+        NSLog("peek: lowered %d window(s)", raised.count)
+    }
+
+    private func raiseForPeek(_ window: NSWindow) {
+        peekRestore.append((window, window.level, window.ignoresMouseEvents))
+        window.ignoresMouseEvents = true
+        window.level = .floating
+        window.orderFrontRegardless()
+    }
+
     @MainActor
     private func applyCalmAlpha() {
         let alpha: CGFloat = isCalmDesktop && !editingLayout ? 0.55 : 1
@@ -1652,6 +1692,7 @@ public final class ScreenCoordinator {
     }
 
     public func shutdown() {
+        endPeek()
         closeAllWindows()
         // Forget what was applied: the next server may come back on the same port with the
         // same screens, and the guard in `apply(port:)` would otherwise leave the desktop empty.

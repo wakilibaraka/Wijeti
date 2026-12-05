@@ -71,6 +71,9 @@ struct Options {
     /// `--drag-smoke <file>`: run one modifier-drag through the coordinator's real path and write
     /// what moved to `<file>`, so a packaged build can prove the gesture without a mouse.
     var dragSmokeReport: URL?
+    /// `--url <wijeti://…>`: route one action through the same handler the URL scheme uses, so a
+    /// packaged run can prove the dispatch without registering the dev build with LaunchServices.
+    var launchURL: URL?
 
     init(arguments: [String]) {
         var index = 0
@@ -140,6 +143,9 @@ struct Options {
             case "--drag-smoke" where value != nil:
                 dragSmokeReport = URL(fileURLWithPath: value!)
                 consumedValue = true
+            case "--url" where value != nil:
+                launchURL = URL(string: value!)
+                consumedValue = true
             case "--snapshot-delay" where value != nil:
                 snapshotDelay = TimeInterval(value ?? "") ?? 5
                 consumedValue = true
@@ -200,6 +206,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminationSignals: TerminationSignalHandler?
     /// Global wallpaper shortcuts; nil until launch registers them.
     private var hotKeys: GlobalHotKeyController?
+    /// App-level dispatcher for `wijeti://` actions (Shortcuts, Raycast, `open`).
+    private lazy var urlActions = makeURLActions()
+    /// Applies scene automation rules and per-Space bindings while the app runs.
+    private var contextMonitor: DesktopContextMonitor?
 
     init(options: Options) {
         self.options = options
@@ -462,7 +472,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys.install(GlobalHotKeyController.defaultBindings(
             togglePause: { [weak self] in self?.host.toggleWallpaperPause() },
             previous: { [weak self] in self?.host.previousWallpaperVideo() },
-            next: { [weak self] in self?.host.nextWallpaperVideo() }
+            next: { [weak self] in self?.host.nextWallpaperVideo() },
+            peekStart: { [weak self] in self?.host.coordinator.beginPeek() },
+            peekEnd: { [weak self] in self?.host.coordinator.endPeek() }
         ))
         self.hotKeys = hotKeys
         if !hotKeys.conflicts.isEmpty {
@@ -472,6 +484,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // First-launch onboarding, before anything else. It is the intro surface, so it
         // should be the first thing the user sees, and it clears itself on dismiss.
         onboarding.show()
+
+        // Scene automation and per-Space bindings. With no Automations.json and no Space
+        // bindings the monitor reads two small files once a minute and changes nothing.
+        let monitor = DesktopContextMonitor(host: host)
+        monitor.start()
+        contextMonitor = monitor
+
+        if let launchURL = options.launchURL {
+            let handled = urlActions.handle(launchURL)
+            NSLog("url: launch action %@ (%@)", launchURL.absoluteString, handled ? "handled" : "unknown")
+        }
 
         if options.showLockStudio {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -574,6 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         snapshotWork?.cancel()
+        contextMonitor?.stop()
         hotKeys?.uninstall()
         library.shutdown()
         host.stop()
@@ -581,6 +605,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the app exits before it. Killing the registered children here is what guarantees
         // nothing survives to hold 41416 or the preview ports 41516+.
         ChildProcessRegistry.shared.terminateAll()
+    }
+
+    // MARK: - URL actions
+
+    /// Entry point for `open "wijeti://…"`, Shortcuts and any other process that opens the URL.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            urlActions.handle(url)
+        }
+    }
+
+    private func makeURLActions() -> URLActionHandler {
+        URLActionHandler(
+            openLibrary: { [weak self] category in
+                guard let self else { return }
+                self.library.show()
+                if let category, !category.isEmpty {
+                    self.library.model.selectedSection = .category(category)
+                } else {
+                    self.library.model.selectedSection = .allWidgets
+                }
+            },
+            addWidget: { [weak self] _ in
+                guard let self else { return }
+                self.library.show()
+                self.library.openAddWidgetSheet()
+            },
+            openWallpaperFolder: { [weak self] path in
+                guard let self else { return }
+                self.library.show()
+                self.library.model.selectedSection = .wallpapers
+                if let path, !path.isEmpty {
+                    NSLog("url: wallpaper folder %@ — the Wallpaper pane is open", path)
+                }
+            },
+            applyScene: { [weak self] id in
+                guard let self else { return }
+                self.library.model.applyScenePreset(id)
+            },
+            setCalmDesktop: { [weak self] enabled in
+                self?.host.setCalmDesktop(enabled)
+            },
+            playback: { [weak self] command in
+                guard let self else { return }
+                switch command {
+                case .pause, .resume: self.host.toggleWallpaperPause()
+                case .next: self.host.nextWallpaperVideo()
+                case .previous: self.host.previousWallpaperVideo()
+                }
+            }
+        )
     }
 
     // MARK: - AppleScript

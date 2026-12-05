@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 import WijetiCore
 
@@ -831,6 +832,70 @@ public final class WidgetLibraryModel: ObservableObject {
         }
     }
 
+    /// Writes the active look as a single shareable `.wijeti` file: manifest, the active scene,
+    /// and every installed widget folder the scene names.
+    public func exportThemeBundle() {
+        let active = scenePresets.first { $0.id == activeScenePresetID } ?? WholeMacScenePreset(
+            id: "export-\(Int(Date().timeIntervalSince1970))",
+            name: desktopPicture.activeDepthPack()?.name ?? "Wijeti Scene",
+            packId: desktopPicture.depth.activePackID,
+            phaseMode: desktopPicture.depth.phaseOverride?.rawValue ?? "day",
+            minutes: desktopPicture.depth.scrubberMinutes ?? 559,
+            clock: desktopPicture.depth.clockStyle,
+            dockTheme: desktopPicture.depth.companions.musicDockTheme,
+            installedWidgetIDs: Array(installedPresetIDs).sorted()
+        )
+        let folders = active.installedWidgetIDs.filter { folder in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(
+                atPath: host.widgetDirectoryURL.appendingPathComponent(folder).path,
+                isDirectory: &isDirectory
+            ) && isDirectory.boolValue
+        }
+        let manifest = ThemeBundleManifest(
+            name: active.name,
+            widgets: folders,
+            scenes: [active]
+        )
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: ThemeBundleManifest.fileExtension) ?? .zip]
+        panel.nameFieldStringValue = "\(active.id).\(ThemeBundleManifest.fileExtension)"
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wijeti-theme-export-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        do {
+            try ThemeBundle.write(manifest, widgetsFrom: host.widgetDirectoryURL, to: scratch)
+            try ThemeBundleArchiver().archive(directory: scratch, to: dest)
+            status = "Exported theme to \(dest.lastPathComponent)"
+            NSLog("theme: exported %@ (%d scene(s), %d widget(s))",
+                  dest.lastPathComponent, manifest.scenes.count, manifest.widgets.count)
+        } catch {
+            status = "Theme export failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Picks a `.wijeti` file and runs the same install path a drop uses.
+    public func importThemeBundle() {
+        let panel = NSOpenPanel()
+        if let type = UTType(filenameExtension: ThemeBundleManifest.fileExtension) {
+            panel.allowedContentTypes = [type]
+        }
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        status = "Installing…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let messages = self.installThemeBundles(at: [chosen])
+            DispatchQueue.main.async {
+                self.status = messages.first ?? "Theme import failed"
+                self.reload()
+            }
+        }
+    }
+
     public func importScenePresetJSON() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
@@ -1577,18 +1642,74 @@ public final class WidgetLibraryModel: ObservableObject {
             return
         }
         status = "Installing…"
+        // A .wijeti is a theme, not a widget: it carries scenes plus the widget folders it names.
+        let themes = urls.filter { $0.pathExtension.lowercased() == ThemeBundleManifest.fileExtension }
+        let widgets = urls.filter { $0.pathExtension.lowercased() != ThemeBundleManifest.fileExtension }
         // Unzipping and copying leave the main thread; the UI messages come back on it.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            let themeMessages = self.installThemeBundles(at: themes)
             do {
-                let result = try self.importer.importWidgets(at: urls)
-                DispatchQueue.main.async { self.finishImport(result) }
+                let result = try self.importer.importWidgets(at: widgets)
+                DispatchQueue.main.async {
+                    self.finishImport(result)
+                    if !themeMessages.isEmpty {
+                        self.status = ([self.status] + themeMessages)
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " · ")
+                    }
+                }
             } catch {
                 DispatchQueue.main.async {
                     self.status = "\(WijetiL10n.localized(.widgetDropImportFailed)): \(error.localizedDescription)"
+                    if !themeMessages.isEmpty {
+                        self.status += " · " + themeMessages.joined(separator: " · ")
+                    }
                 }
             }
         }
+    }
+
+    /// Installs a dropped `.wijeti` theme: unpack with the same validated extractor widgets use,
+    /// install the widget folders it names through the same importer, and save its scenes next to
+    /// the user's own. Returns one message per bundle for the status line.
+    func installThemeBundles(at urls: [URL]) -> [String] {
+        guard !urls.isEmpty else { return [] }
+        var messages: [String] = []
+        for url in urls {
+            let scratch = FileManager.default.temporaryDirectory
+                .appendingPathComponent("wijeti-theme-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            do {
+                let roots = try WidgetArchive().extract(url, into: scratch)
+                let manifestURL = roots.first {
+                    FileManager.default.fileExists(
+                        atPath: $0.appendingPathComponent(ThemeBundleManifest.fileName).path
+                    )
+                } ?? roots.first
+                guard let root = manifestURL else { throw ThemeBundleError.missingManifest }
+                let manifest = try ThemeBundle.readManifest(from: root)
+
+                let folders = manifest.widgets
+                    .map { root.appendingPathComponent($0) }
+                    .filter { FileManager.default.fileExists(atPath: $0.path) }
+                let result = try importer.importWidgets(at: folders)
+                for id in result.installed { host.updateSettings(id) { $0.hidden = false } }
+                for scene in manifest.scenes { try scenePresetStore.saveCustom(scene) }
+                scenePresets = scenePresetStore.allPresets()
+
+                messages.append(
+                    "Imported “\(manifest.name)” — \(manifest.scenes.count) scene(s), \(result.installed.count) widget(s)"
+                )
+                NSLog("theme: imported %@ (%d scenes, %d widgets, %d skipped)",
+                      manifest.name, manifest.scenes.count, result.installed.count,
+                      result.skipped.count)
+            } catch {
+                messages.append("Theme \(url.lastPathComponent): \(error.localizedDescription)")
+                NSLog("theme: %@ failed — %@", url.lastPathComponent, error.localizedDescription)
+            }
+        }
+        return messages
     }
 
     private func finishImport(_ result: WidgetImporter.Result) {

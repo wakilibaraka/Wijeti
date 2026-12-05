@@ -105,21 +105,30 @@ public struct NativeWidgetStyle: Equatable, Sendable {
     public var cornerRadius: Double
     public var usesBlur: Bool
     public var isDark: Bool
+    /// Opt-in glass treatment for a blurred surface: a brighter rim and a thinner tint. It is a
+    /// variant of the existing frosted material, not a fourth surface style.
+    public var usesGlass: Bool = false
 
     /// The inset every card shares. Kept here so the card views and the design tests read the
     /// same number instead of each spelling 14 or 16.
     public static let cardPadding: Double = 16
+    /// The specular edge the glass variant draws, and the tint over its blur. Calibrated so the
+    /// card still separates from a bright wallpaper without becoming a white slab.
+    public static let glassRimAlpha: Double = 0.55
+    public static let glassTintAlpha: Double = 0.28
     /// Opacity of body copy over the surface. Primary is near-solid ink; secondary still clears
     /// WCAG AA at the smallest caption size the cards use.
     public var primaryTextAlpha: Double { isDark ? 0.94 : 0.86 }
     public var secondaryTextAlpha: Double { isDark ? 0.70 : 0.62 }
 
-    public init(accentHex: String, surfaceHex: String, cornerRadius: Double, usesBlur: Bool, isDark: Bool) {
+    public init(accentHex: String, surfaceHex: String, cornerRadius: Double, usesBlur: Bool, isDark: Bool,
+                usesGlass: Bool = false) {
         self.accentHex = accentHex
         self.surfaceHex = surfaceHex
         self.cornerRadius = cornerRadius
         self.usesBlur = usesBlur
         self.isDark = isDark
+        self.usesGlass = usesGlass
     }
 
     // MARK: - Contrast
