@@ -39,7 +39,9 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
     /// A drop is owned by the widget element under the pointer (`data-widget-id`, then an `id`
     /// on a `.widget`). The page does not decide whether the widget accepts the kind — it sends
     /// name, MIME and bytes, and the native side checks the widget's `widget.json` `drop` list.
-    /// On acceptance the widget receives a `wijeti-drop` CustomEvent with the staged paths.
+    /// On acceptance the page receives a `wijeti-drop` CustomEvent with the staged paths and the
+    /// id of the widget the drop resolved to, so a page hosting several widgets can tell whose
+    /// drop it is.
     static let dropScript = """
     (function(){
       if (window.__wijetiDropInstalled) return;
@@ -92,8 +94,10 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         var el = document.elementFromPoint(x, y);
         return el ? ownerOf(el) : null;
       };
-      window.__wijetiDropEvent = function(paths, text){
-        window.dispatchEvent(new CustomEvent('wijeti-drop', {detail: {paths: paths || [], text: text || ''}}));
+      window.__wijetiDropEvent = function(paths, text, widgetID){
+        window.dispatchEvent(new CustomEvent('wijeti-drop', {
+          detail: {widgetID: widgetID || '', paths: paths || [], text: text || ''}
+        }));
       };
     })();
     """
@@ -380,7 +384,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
                     NSLog("drop: rejected %@ — %@", payload.widgetID, reason)
                 case .delivered(let paths, let text):
                     NSLog("drop: delivered %d file(s) to %@", paths.count, payload.widgetID)
-                    self?.dispatchDropEvent(paths: paths, text: text)
+                    self?.dispatchDropEvent(paths: paths, text: text, widgetID: payload.widgetID)
                 }
             }
         }
@@ -426,7 +430,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
                             NSLog("drop: rejected %@ — %@", widgetID, reason)
                         case .delivered(let paths, let body):
                             NSLog("drop: delivered %d file(s) to %@", paths.count, widgetID)
-                            self.dispatchDropEvent(paths: paths, text: body)
+                            self.dispatchDropEvent(paths: paths, text: body, widgetID: widgetID)
                         }
                     }
                 }
@@ -435,13 +439,20 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
         return true
     }
 
-    /// Hands the widget the staged paths. A widget that listens for `wijeti-drop` decides what
-    /// to do with them; a widget that ignores the event has still received the file safely.
-    private func dispatchDropEvent(paths: [String], text: String?) {
-        let detail: [String: Any] = ["paths": paths, "text": text ?? ""]
+    /// Hands the page the staged paths and the widget they belong to. A widget that listens for
+    /// `wijeti-drop` decides what to do with them; one that ignores the event has still received
+    /// the file safely.
+    ///
+    /// `widgetID` is the id the drop resolved to — the `data-widget-id` of the element under the
+    /// pointer. One page hosts every widget on a screen, so the event is page-wide and this is how
+    /// a widget tells its own drop from a neighbour's.
+    private func dispatchDropEvent(paths: [String], text: String?, widgetID: String) {
+        let detail: [String: Any] = ["paths": paths, "text": text ?? "", "widgetID": widgetID]
         guard let data = try? JSONSerialization.data(withJSONObject: detail),
               let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.__wijetiDropEvent(\\(json).paths, \\(json).text);") { _, error in
+        webView.evaluateJavaScript(
+            "window.__wijetiDropEvent(\\(json).paths, \\(json).text, \\(json).widgetID);"
+        ) { _, error in
             if let error {
                 NSLog("drop: event dispatch failed — %@", error.localizedDescription)
             }

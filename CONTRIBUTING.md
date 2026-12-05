@@ -104,9 +104,10 @@ and fires one `CustomEvent` on `window`:
 
 ```js
 window.addEventListener('wijeti-drop', function (event) {
-  // event.detail.paths — absolute paths of the staged copies, in drop order.
-  //                      Empty for a text-only drop.
-  // event.detail.text  — the dragged plain text, or "".
+  // event.detail.widgetID — id of the widget the drop resolved to (its data-widget-id).
+  // event.detail.paths    — absolute paths of the staged copies, in drop order.
+  //                         Empty for a text-only drop.
+  // event.detail.text     — the dragged plain text, or "".
 });
 ```
 
@@ -118,10 +119,10 @@ hidden dot-files are skipped, duplicate names in one drop get `-2`, `-3`
 suffixes, and `<timestamp>` is Unix seconds.
 
 Because one page hosts every widget on a screen, `wijeti-drop` is page-wide: a
-widget that listens sees accepted drops that targeted other widgets too. A page
-with a single drop target needs no filtering; if several widgets declare `drop`,
-check that `paths` fall under the widget's own `WidgetDrops/<folder>` directory
-before acting on them.
+widget that listens sees accepted drops that targeted other widgets too. Filter
+on `event.detail.widgetID` before acting. That id is the `data-widget-id` the
+host puts on the widget container, so it is the same string your widget element
+carries in the page. A page with one drop target can skip the check.
 
 A short working widget (`index.html` plus the manifest above):
 
@@ -131,7 +132,9 @@ A short working widget (`index.html` plus the manifest above):
 <body>
   <div id="note">Drop an image, a file or some text.</div>
   <script>
+    var WIDGET_ID = 'DropBox-widget'; // this widget's own data-widget-id
     window.addEventListener('wijeti-drop', function (event) {
+      if (event.detail.widgetID !== WIDGET_ID) return; // belongs to another widget
       var paths = event.detail.paths;
       var text = event.detail.text;
       document.getElementById('note').textContent =
