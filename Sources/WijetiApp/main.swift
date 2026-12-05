@@ -74,6 +74,11 @@ struct Options {
     /// `--url <wijeti://…>`: route one action through the same handler the URL scheme uses, so a
     /// packaged run can prove the dispatch without registering the dev build with LaunchServices.
     var launchURL: URL?
+    /// `--url-sequence <url1,url2,…>` + `--url-interval <seconds>`: route several actions with a
+    /// gap, so one packaged run can show a video scene followed by a depth scene.
+    var urlSequence: [URL] = []
+    var urlInterval: TimeInterval = 6
+    var exitAfterURLSequence = false
     /// `--automation-toggle <ruleID>=<on|off>`: toggle one rule through the Settings model, the
     /// same code a switch in the panel runs, so a packaged run can prove the live pickup.
     var automationToggle: (ruleID: String, enabled: Bool)?
@@ -152,6 +157,14 @@ struct Options {
             case "--url" where value != nil:
                 launchURL = URL(string: value!)
                 consumedValue = true
+            case "--url-sequence" where value != nil:
+                urlSequence = value!.split(separator: ",").compactMap { URL(string: String($0)) }
+                consumedValue = true
+            case "--url-interval" where value != nil:
+                urlInterval = TimeInterval(value!) ?? 6
+                consumedValue = true
+            case "--exit-after-url-sequence":
+                exitAfterURLSequence = true
             case "--automation-toggle" where value != nil:
                 let parts = value!.split(separator: "=", maxSplits: 1).map(String.init)
                 if parts.count == 2 {
@@ -520,6 +533,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let launchURL = options.launchURL {
             let handled = urlActions.handle(launchURL)
             NSLog("url: launch action %@ (%@)", launchURL.absoluteString, handled ? "handled" : "unknown")
+        }
+
+        if !options.urlSequence.isEmpty {
+            let urls = options.urlSequence
+            let interval = options.urlInterval
+            let exitWhenDone = options.exitAfterURLSequence
+            for (index, url) in urls.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1)) { [weak self] in
+                    guard let self else { return }
+                    let handled = self.urlActions.handle(url)
+                    NSLog("url: sequence %d/%d %@ (%@)",
+                          index + 1, urls.count, url.absoluteString, handled ? "handled" : "unknown")
+                    if exitWhenDone, index == urls.count - 1 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { NSApp.terminate(nil) }
+                    }
+                }
+            }
         }
 
         if options.showLockStudio {

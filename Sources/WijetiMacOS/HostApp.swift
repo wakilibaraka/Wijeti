@@ -78,6 +78,9 @@ public final class HostApp {
     private let socket = HostSocket()
     private let serverAuthToken = HostSocket.generateAuthToken()
     private var pollTimer: Timer?
+    /// The user's own video playlist, held while a scene owns the background so leaving the
+    /// scene restores it instead of silently destroying their library.
+    private var manualVideoRestore: [WallpaperVideo]?
     private var pollInFlight = false
     private var lastLocalChange = Date.distantPast
 
@@ -88,7 +91,8 @@ public final class HostApp {
         settingsDirectory: URL,
         port requestedPort: Int?,
         loginShell: Bool,
-        pollInterval: TimeInterval
+        pollInterval: TimeInterval,
+        buildsDesktopSurfaces: Bool = true
     ) {
         self.platform = platform
         self.widgetDirectory = widgetDirectory
@@ -132,11 +136,14 @@ public final class HostApp {
             quotaBytes: videoStore.load().clampedCacheQuota
         )
         videoCache = cache
-        videoWallpaper = VideoWallpaperController(store: videoStore, cache: cache)
+        videoWallpaper = VideoWallpaperController(
+            store: videoStore, cache: cache, paintsSurfaces: buildsDesktopSurfaces
+        )
         depthWallpaper = DepthWallpaperController(
             bridge: bridge,
             settingsDirectory: settingsDirectory,
-            nowPlayingProbe: mediaProbe
+            nowPlayingProbe: mediaProbe,
+            paintsSurfaces: buildsDesktopSurfaces
         )
         dynamicWallpaper = DynamicWallpaperController(
             bridge: bridge, settingsDirectory: settingsDirectory
@@ -402,12 +409,28 @@ public final class HostApp {
     /// the same writes, and so the active preset id is persisted once for both surfaces.
     @MainActor
     public func applyScenePreset(_ preset: WholeMacScenePreset) {
-        deactivateOtherWallpaperEngines(except: .depth)
         // The lock facet first: it writes `matchesSystemWallpaper`, which the scene sync reads
-        // when the depth change below notifies it.
+        // when the background change below notifies it. It is engine-agnostic.
         if let facet = preset.lock {
             lockScreen.update { $0.apply(facet) }
         }
+        switch preset.backgroundEngine {
+        case .depth:
+            applyDepthScene(preset)
+        case .video:
+            applyVideoScene(preset)
+        }
+        rememberActiveScenePreset(preset.id)
+        if !preset.installedWidgetIDs.isEmpty {
+            installSceneWidgets?(preset.installedWidgetIDs)
+        }
+    }
+
+    /// The historical half of a scene: a Depth pack, a phase, the clock and the dock.
+    @MainActor
+    private func applyDepthScene(_ preset: WholeMacScenePreset) {
+        deactivateOtherWallpaperEngines(except: .depth)
+        restoreManualVideoPlaylistIfNeeded()
         depthWallpaper.update({ settings in
             settings.activePackID = preset.packId
             settings.phaseOverride = DepthPhaseKind(rawValue: preset.phaseMode)
@@ -416,10 +439,58 @@ public final class HostApp {
             settings.companions.musicDockTheme = preset.dockTheme
             if !settings.isEnabled { settings.isEnabled = true }
         }, animated: true)
-        rememberActiveScenePreset(preset.id)
-        if !preset.installedWidgetIDs.isEmpty {
-            installSceneWidgets?(preset.installedWidgetIDs)
+    }
+
+    /// The video half: the live engine takes the background and the scene's one video replaces
+    /// the active playlist. The clock/dock facets are Depth-rendered, so they are not painted.
+    @MainActor
+    private func applyVideoScene(_ preset: WholeMacScenePreset) {
+        guard let facet = preset.video else {
+            // A malformed video scene falls back to its depth half rather than a blank desktop.
+            applyDepthScene(preset)
+            return
         }
+        deactivateOtherWallpaperEngines(except: .video)
+        if manualVideoRestore == nil {
+            manualVideoRestore = videoWallpaper.settings.playlist
+        }
+        let video = resolvedVideo(for: facet)
+        videoWallpaper.update { settings in
+            settings.playlist = [video]
+            if let rate = facet.playbackRate { settings.playbackRate = rate }
+            if let rotation = facet.rotation { settings.rotation = rotation }
+            settings.isEnabled = true
+        }
+    }
+
+    /// Puts the user's own playlist back when a scene stops owning the background. The engine
+    /// stays off; the library is restored so re-enabling video shows it again.
+    @MainActor
+    private func restoreManualVideoPlaylistIfNeeded() {
+        guard let restore = manualVideoRestore else { return }
+        manualVideoRestore = nil
+        videoWallpaper.update { $0.playlist = restore }
+    }
+
+    /// Prefer a playlist entry with the same catalogue id (it may point at a cached copy), then
+    /// rebuild the scene's video from the saved snapshot.
+    @MainActor
+    private func resolvedVideo(for facet: SceneVideoBackground) -> WallpaperVideo {
+        if let match = videoWallpaper.settings.playlist.first(where: { $0.id == facet.videoID }) {
+            return match
+        }
+        return WallpaperVideo(
+            id: facet.videoID,
+            title: facet.title,
+            caption: nil,
+            timeOfDay: facet.timeOfDay,
+            scene: nil,
+            pack: facet.pack,
+            url: facet.url,
+            source: facet.source,
+            duration: nil,
+            rotation: facet.rotation ?? 0
+        )
     }
 
     @MainActor

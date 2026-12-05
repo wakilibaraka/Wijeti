@@ -785,8 +785,27 @@ public final class WidgetLibraryModel: ObservableObject {
         }
     }
 
+    /// The current video background as a scene facet, or `nil` when Depth is painting.
+    private func videoSceneFacet() -> SceneVideoBackground? {
+        guard host.videoWallpaper.isEnabled,
+              let video = host.videoWallpaper.settings.playlist.first else { return nil }
+        return SceneVideoBackground(
+            videoID: video.id,
+            url: video.url,
+            title: video.title,
+            pack: video.pack,
+            timeOfDay: video.timeOfDay,
+            source: video.source,
+            playbackRate: host.videoWallpaper.settings.playbackRate,
+            rotation: host.videoWallpaper.settings.clampedRotation
+        )
+    }
+
     public func saveCurrentScenePreset() {
-        let packName = desktopPicture.activeDepthPack()?.name.split(separator: " ").first.map(String.init) ?? "Scene"
+        let video = videoSceneFacet()
+        let packName = video?.title.split(separator: " ").first.map(String.init)
+            ?? desktopPicture.activeDepthPack()?.name.split(separator: " ").first.map(String.init)
+            ?? "Scene"
         let mins = desktopPicture.depth.scrubberMinutes ?? 559
         let title = String(format: "%@ %02d:%02d", packName, (mins / 60) % 24, mins % 60)
         let id = "custom-scene-\(Int(Date().timeIntervalSince1970))"
@@ -799,7 +818,9 @@ public final class WidgetLibraryModel: ObservableObject {
             minutes: mins,
             clock: desktopPicture.depth.clockStyle,
             dockTheme: desktopPicture.depth.companions.musicDockTheme,
-            installedWidgetIDs: Array(installedPresetIDs).sorted()
+            installedWidgetIDs: Array(installedPresetIDs).sorted(),
+            backgroundEngine: video == nil ? .depth : .video,
+            video: video
         )
         do {
             try scenePresetStore.saveCustom(scene)
@@ -813,6 +834,7 @@ public final class WidgetLibraryModel: ObservableObject {
     }
 
     public func exportScenePresetJSON() {
+        let video = videoSceneFacet()
         let active = scenePresets.first { $0.id == activeScenePresetID } ?? WholeMacScenePreset(
             id: "export-\(Int(Date().timeIntervalSince1970))",
             name: desktopPicture.activeDepthPack()?.name ?? "Wijeti Scene",
@@ -821,7 +843,9 @@ public final class WidgetLibraryModel: ObservableObject {
             minutes: desktopPicture.depth.scrubberMinutes ?? 559,
             clock: desktopPicture.depth.clockStyle,
             dockTheme: desktopPicture.depth.companions.musicDockTheme,
-            installedWidgetIDs: Array(installedPresetIDs).sorted()
+            installedWidgetIDs: Array(installedPresetIDs).sorted(),
+            backgroundEngine: video == nil ? .depth : .video,
+            video: video
         )
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
@@ -839,6 +863,7 @@ public final class WidgetLibraryModel: ObservableObject {
     /// Writes the active look as a single shareable `.wijeti` file: manifest, the active scene,
     /// and every installed widget folder the scene names.
     public func exportThemeBundle() {
+        let video = videoSceneFacet()
         let active = scenePresets.first { $0.id == activeScenePresetID } ?? WholeMacScenePreset(
             id: "export-\(Int(Date().timeIntervalSince1970))",
             name: desktopPicture.activeDepthPack()?.name ?? "Wijeti Scene",
@@ -847,7 +872,9 @@ public final class WidgetLibraryModel: ObservableObject {
             minutes: desktopPicture.depth.scrubberMinutes ?? 559,
             clock: desktopPicture.depth.clockStyle,
             dockTheme: desktopPicture.depth.companions.musicDockTheme,
-            installedWidgetIDs: Array(installedPresetIDs).sorted()
+            installedWidgetIDs: Array(installedPresetIDs).sorted(),
+            backgroundEngine: video == nil ? .depth : .video,
+            video: video
         )
         let folders = active.installedWidgetIDs.filter { folder in
             var isDirectory: ObjCBool = false

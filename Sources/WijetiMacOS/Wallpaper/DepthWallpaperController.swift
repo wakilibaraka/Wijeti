@@ -17,6 +17,10 @@ final class DepthWallpaperController {
     private(set) var builtInPacks: [DepthScenePack] = []
     private var catalogRootURL: URL?
 
+    /// Test seam: when false the controller still resolves and persists settings but creates no
+    /// desktop windows. Production always leaves this true.
+    private let paintsSurfaces: Bool
+
     private var surfaces: [String: DepthWallpaperSurface] = [:]
     private var companionWindows: [String: DepthCompanionWindow] = [:]
     private var musicDockWindows: [String: MusicDockWindow] = [:]
@@ -32,9 +36,11 @@ final class DepthWallpaperController {
     init(
         bridge: BridgeHost,
         settingsDirectory: URL,
-        nowPlayingProbe: NowPlayingProbe = NowPlayingProbe()
+        nowPlayingProbe: NowPlayingProbe = NowPlayingProbe(),
+        paintsSurfaces: Bool = true
     ) {
         self.bridge = bridge
+        self.paintsSurfaces = paintsSurfaces
         self.settingsStore = DepthWallpaperSettingsStore(
             url: settingsDirectory.appendingPathComponent("DepthWallpaper.json")
         )
@@ -333,6 +339,7 @@ final class DepthWallpaperController {
     // MARK: - Rendering
 
     private func rebuildAll(animated: Bool) {
+        guard paintsSurfaces else { return }
         let screens = NSScreen.screens
         let activeUUIDs = Set(screens.compactMap(WallpaperEngine.displayUUID(for:)).filter { settings.isEnabled(onDisplay: $0) })
 
@@ -508,6 +515,8 @@ final class DepthWallpaperController {
     }
 
     private func syncMediaPolling() {
+        // A headless scene apply (tests) must not spawn the media probe.
+        guard paintsSurfaces else { return }
         if settings.hasActiveDisplays && settings.companions.showMusicDock {
             if mediaTimer == nil { startMediaPolling() }
         } else {

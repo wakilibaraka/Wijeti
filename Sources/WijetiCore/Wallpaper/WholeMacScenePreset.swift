@@ -1,7 +1,49 @@
 import Foundation
 
-/// Whole-Mac Scene Preset unifying Depth wallpaper pack, phase/time, Layer 1 Depth Clock style,
-/// bottom-center Music Dock theme, and placed widget IDs — schema-compatible with `wijeti-v5.html`.
+/// Which engine paints a scene's background. Depth is the historical default; video is the
+/// Aerial/live-video engine, which owns its own surfaces and settings.
+public enum SceneBackgroundEngine: String, Codable, Equatable, Sendable {
+    case depth
+    case video
+}
+
+/// A video background a scene names. The catalogue id is the stable key; the URL is the snapshot
+/// used when that id is no longer in the current manifest.
+public struct SceneVideoBackground: Codable, Equatable, Sendable {
+    public var videoID: String
+    public var url: URL
+    public var title: String
+    public var pack: String?
+    public var timeOfDay: WallpaperPhase?
+    public var source: WallpaperVideo.Source
+    /// `nil` keeps the user's current playback rate / rotation instead of overriding it.
+    public var playbackRate: Double?
+    public var rotation: Int?
+
+    public init(
+        videoID: String,
+        url: URL,
+        title: String,
+        pack: String? = nil,
+        timeOfDay: WallpaperPhase? = nil,
+        source: WallpaperVideo.Source = .aerial,
+        playbackRate: Double? = nil,
+        rotation: Int? = nil
+    ) {
+        self.videoID = videoID
+        self.url = url
+        self.title = title
+        self.pack = pack
+        self.timeOfDay = timeOfDay
+        self.source = source
+        self.playbackRate = playbackRate
+        self.rotation = rotation
+    }
+}
+
+/// Whole-Mac Scene Preset unifying a background (Depth pack or Aerial video), phase/time, Layer 1
+/// Depth Clock style, bottom-center Music Dock theme, and placed widget IDs — schema-compatible
+/// with `wijeti-v5.html`.
 public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -15,6 +57,13 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
     /// The lock screen half of the scene. Optional so every preset written before the facet
     /// existed still decodes, and so a preset that only themes the desktop stays a valid preset.
     public var lock: LockScreenThemeFacet?
+    /// Which engine paints the background. Presets written before this field existed read as
+    /// `.depth`, so every built-in and saved pack keeps its current behaviour.
+    public var backgroundEngine: SceneBackgroundEngine
+    /// Required when `backgroundEngine == .video`; ignored (and dropped on decode) for Depth.
+    public var video: SceneVideoBackground?
+    /// A hook for future migrations; v1 never rewrites a saved scene.
+    public var schemaVersion: Int
 
     public init(
         id: String,
@@ -26,7 +75,10 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         clock: DepthClockStyle = .default,
         dockTheme: MusicDockTheme = .frostedDark,
         installedWidgetIDs: [String] = [],
-        lock: LockScreenThemeFacet? = nil
+        lock: LockScreenThemeFacet? = nil,
+        backgroundEngine: SceneBackgroundEngine = .depth,
+        video: SceneVideoBackground? = nil,
+        schemaVersion: Int = 1
     ) {
         self.id = id
         self.name = name
@@ -38,6 +90,69 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         self.dockTheme = dockTheme
         self.installedWidgetIDs = installedWidgetIDs
         self.lock = lock
+        // A video scene with no video cannot be painted; keep it usable as a depth scene.
+        if backgroundEngine == .video, video != nil {
+            self.backgroundEngine = .video
+            self.video = video
+        } else {
+            self.backgroundEngine = .depth
+            self.video = nil
+        }
+        self.schemaVersion = schemaVersion
+    }
+
+    // MARK: - Coding
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, swatchHex, packId, phaseMode, minutes, clock, dockTheme
+        case installedWidgetIDs, lock, backgroundEngine, video, schemaVersion
+    }
+
+    /// Tolerant decoding: a scene written before the video facet existed is a depth scene, and a
+    /// `video` block without an explicit engine is treated as a video scene.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        swatchHex = try container.decodeIfPresent(String.self, forKey: .swatchHex) ?? "#38BDF8"
+        packId = try container.decodeIfPresent(String.self, forKey: .packId)
+            ?? DepthWallpaperSettings.defaultPackID
+        phaseMode = try container.decodeIfPresent(String.self, forKey: .phaseMode) ?? "day"
+        minutes = try container.decodeIfPresent(Int.self, forKey: .minutes) ?? 559
+        clock = try container.decodeIfPresent(DepthClockStyle.self, forKey: .clock) ?? .default
+        dockTheme = try container.decodeIfPresent(MusicDockTheme.self, forKey: .dockTheme) ?? .frostedDark
+        installedWidgetIDs = try container.decodeIfPresent([String].self, forKey: .installedWidgetIDs) ?? []
+        lock = try container.decodeIfPresent(LockScreenThemeFacet.self, forKey: .lock)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+
+        let decodedVideo = try container.decodeIfPresent(SceneVideoBackground.self, forKey: .video)
+        let explicit = try container.decodeIfPresent(String.self, forKey: .backgroundEngine)
+            .flatMap(SceneBackgroundEngine.init(rawValue:))
+        let engine = explicit ?? (decodedVideo == nil ? .depth : .video)
+        if engine == .video, let decodedVideo {
+            backgroundEngine = .video
+            video = decodedVideo
+        } else {
+            backgroundEngine = .depth
+            video = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(swatchHex, forKey: .swatchHex)
+        try container.encode(packId, forKey: .packId)
+        try container.encode(phaseMode, forKey: .phaseMode)
+        try container.encode(minutes, forKey: .minutes)
+        try container.encode(clock, forKey: .clock)
+        try container.encode(dockTheme, forKey: .dockTheme)
+        try container.encode(installedWidgetIDs, forKey: .installedWidgetIDs)
+        try container.encodeIfPresent(lock, forKey: .lock)
+        try container.encode(backgroundEngine, forKey: .backgroundEngine)
+        try container.encodeIfPresent(video, forKey: .video)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
     }
 
     public static let builtIn: [WholeMacScenePreset] = [
@@ -173,6 +288,25 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             lockFacet = try? JSONDecoder().decode(LockScreenThemeFacet.self, from: lockData)
         }
 
+        // A video background travels as one nested object; a build that cannot read it falls back
+        // to the depth half rather than failing the whole scene.
+        var videoFacet: SceneVideoBackground?
+        if let videoDict = dict["video"] as? [String: Any],
+           let videoData = try? JSONSerialization.data(withJSONObject: videoDict) {
+            videoFacet = try? JSONDecoder().decode(SceneVideoBackground.self, from: videoData)
+        }
+        let rawEngine = (dict["backgroundEngine"] as? String) ?? (dict["engine"] as? String)
+        let declaredEngine = rawEngine.flatMap(SceneBackgroundEngine.init(rawValue:))
+        let resolvedEngine: SceneBackgroundEngine
+        if declaredEngine == .video, videoFacet != nil {
+            resolvedEngine = .video
+        } else if declaredEngine == nil, videoFacet != nil {
+            resolvedEngine = .video
+        } else {
+            resolvedEngine = .depth
+        }
+        let schemaVersion = (dict["schemaVersion"] as? Int) ?? 1
+
         var style = DepthClockStyle.default
         if let clockObj = dict["clock"] as? [String: Any] {
             if let fontRaw = (clockObj["fontFamily"] as? String) ?? (clockObj["font"] as? String) {
@@ -223,7 +357,10 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             clock: style,
             dockTheme: dockTheme,
             installedWidgetIDs: installed,
-            lock: lockFacet
+            lock: lockFacet,
+            backgroundEngine: resolvedEngine,
+            video: resolvedEngine == .video ? videoFacet : nil,
+            schemaVersion: schemaVersion
         )
     }
 
@@ -237,7 +374,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         case .jetbrainsMono: fontKey = "mono"
         case .condensedTall: fontKey = "condensed"
         }
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "id": id,
             "name": name,
             "swatch": swatchHex,
@@ -260,6 +397,21 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
                 "depthOcclusionStrength": clock.depthOcclusionStrength,
             ],
         ]
+        payload["backgroundEngine"] = backgroundEngine.rawValue
+        payload["schemaVersion"] = schemaVersion
+        if let video {
+            var videoPayload: [String: Any] = [
+                "videoID": video.videoID,
+                "url": video.url.absoluteString,
+                "title": video.title,
+                "source": video.source.rawValue,
+            ]
+            if let pack = video.pack { videoPayload["pack"] = pack }
+            if let phase = video.timeOfDay { videoPayload["timeOfDay"] = phase.rawValue }
+            if let rate = video.playbackRate { videoPayload["playbackRate"] = rate }
+            if let rotation = video.rotation { videoPayload["rotation"] = rotation }
+            payload["video"] = videoPayload
+        }
         return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
     }
 

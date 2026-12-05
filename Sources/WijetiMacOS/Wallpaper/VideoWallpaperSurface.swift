@@ -142,6 +142,21 @@ final class VideoWallpaperSurface {
         }
 
         currentVideo = video
+        // Packaged-run evidence: `WIJETI_VIDEO_DIAGNOSTICS=1` logs whether AVPlayer actually
+        // loaded and is advancing, which the desktop window's existence alone cannot show.
+        if ProcessInfo.processInfo.environment["WIJETI_VIDEO_DIAGNOSTICS"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak incoming] in
+                guard let incoming else { return }
+                let item = incoming.player.currentItem
+                NSLog("video wallpaper: diag %@ status=%d control=%d rate=%.2f time=%.2f error=%@",
+                      video.id,
+                      item?.status.rawValue ?? -1,
+                      incoming.player.timeControlStatus.rawValue,
+                      incoming.player.rate,
+                      incoming.player.currentTime().seconds,
+                      item?.error?.localizedDescription ?? "none")
+            }
+        }
         isPaused = paused
         if paused {
             // A guard can pause the moment a video is presented. Let the first frame decode

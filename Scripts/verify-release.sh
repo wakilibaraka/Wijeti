@@ -56,6 +56,15 @@ for ARCH_DIR in dist/*/; do
       fail "$DMG_NAME.sha256 is missing"
     fi
 
+    # -- the notarization ticket
+    if command -v xcrun >/dev/null 2>&1; then
+      if xcrun stapler validate "$DMG" >/dev/null 2>&1; then
+        ok "$DMG_NAME is notarized and stapled"
+      else
+        fail "$DMG_NAME is not stapled — run Scripts/notarize.sh before publishing"
+      fi
+    fi
+
     # -- the Sparkle feed entry
     if [ ! -f "$FEED" ]; then
       fail "$FEED is missing"

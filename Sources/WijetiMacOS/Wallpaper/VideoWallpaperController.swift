@@ -51,9 +51,14 @@ final class VideoWallpaperController {
     /// tests) that never download anything.
     private let cache: VideoCacheManager?
 
-    init(store: DesktopVideoSettingsStore, cache: VideoCacheManager? = nil) {
+    /// Test seam: when false the controller still owns the settings and playlist but creates no
+    /// desktop windows. Production always leaves this true.
+    private let paintsSurfaces: Bool
+
+    init(store: DesktopVideoSettingsStore, cache: VideoCacheManager? = nil, paintsSurfaces: Bool = true) {
         self.store = store
         self.cache = cache
+        self.paintsSurfaces = paintsSurfaces
         settings = store.load()
         overrideActive = UserDefaults.standard.bool(forKey: Self.overrideKey)
     }
@@ -175,6 +180,7 @@ final class VideoWallpaperController {
     // MARK: - Surfaces
 
     private func rebuildSurfaces() {
+        guard paintsSurfaces else { return }
         let screens = NSScreen.screens
         let keys = Set(screens.map(Self.key(for:)))
         for (key, surface) in surfaces where !keys.contains(key) {
@@ -255,6 +261,8 @@ final class VideoWallpaperController {
     // MARK: - Timers
 
     private func restartTimers() {
+        // A headless scene apply (tests) must not schedule guards or read the camera.
+        guard paintsSurfaces else { return }
         restartAdvanceTimer()
         guardTimer?.invalidate()
         guardTimer = nil

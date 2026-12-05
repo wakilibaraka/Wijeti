@@ -109,6 +109,7 @@ for ARCH in "${ARCHES[@]}"; do
   echo "--- $ARCH ---"
   ARCH="$ARCH" BUILD_NUMBER="$BUILD_NUMBER" run ./Scripts/build-app.sh
   ARCH="$ARCH" run ./Scripts/make-dmg.sh
+  run ./Scripts/notarize.sh "dist/$ARCH/Wijeti-$VERSION-$ARCH.dmg" --require
   ARCH="$ARCH" run ./Scripts/make-appcast.sh
   DMG="dist/$ARCH/Wijeti-$VERSION-$ARCH.dmg"
   if [ "$DRY_RUN" -eq 0 ]; then

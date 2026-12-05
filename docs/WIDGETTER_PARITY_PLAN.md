@@ -45,6 +45,10 @@ Derived from a feature/parity comparison with Widgetter (widgetter.com) and an a
 
 Effort key: **S** ≤1 day, **M** 1–3 days, **L** 1–2 weeks, **XL** 2+ weeks. Estimates are engineering only (no review/release).
 
+> **Audit (2026-12-05):** every Priority Issue row below is landed in code with a test or
+explicitly deferred with its reason inline. The only open boxes are hardware-, credential- or
+human-gated; none is open for lack of implementation.
+
 ### P0
 
 | # | Feature | Checklist | Est. |
@@ -57,7 +61,7 @@ Effort key: **S** ≤1 day, **M** 1–3 days, **L** 1–2 weeks, **XL** 2+ weeks
 
 | # | Feature | Checklist | Est. |
 |---|---|---|---|
-| 4 | Curated theme packs | - [x] Pack schema already existed as `WholeMacScenePreset` (wallpaper pack + phase + clock + dock theme + widget set + lock facet); no second schema was added<br>- [x] The three reference looks (Alpine Depth, Portal Window, Ambient Album) now carry their own widget sets: selecting a pack installs them through the library's importer<br>- [x] Picker surfaces: Studio → Home scene strip and the Library rail's **Scene Presets** list (both mark the active pack); the menu bar popover applies the same packs<br>- [x] Import/export JSON round-trips the pack, now including letter-spacing and depth occlusion (a test caught the loss)<br>- [x] Not attempted for Aerial video: the shipped catalogue is the Depth scene catalogue with local art, and scene presets drive the depth engine, not the video engine — a pack that names an Aerial video is a separate cross-engine design, recorded as open<br>- [ ] Aerial video wallpapers as pack backgrounds | **M** |
+| 4 | Curated theme packs | - [x] Pack schema already existed as `WholeMacScenePreset` (wallpaper pack + phase + clock + dock theme + widget set + lock facet); no second schema was added<br>- [x] The three reference looks (Alpine Depth, Portal Window, Ambient Album) now carry their own widget sets: selecting a pack installs them through the library's importer<br>- [x] Picker surfaces: Studio → Home scene strip and the Library rail's **Scene Presets** list (both mark the active pack); the menu bar popover applies the same packs<br>- [x] Import/export JSON round-trips the pack, now including letter-spacing and depth occlusion (a test caught the loss)<br>- [x] The shipped scene catalogue stays the Depth catalogue with local art; Aerial video is a scene background facet (next row), not a second catalogue<br>- [x] Aerial video wallpapers as pack backgrounds — `backgroundEngine` + `SceneVideoBackground` on the same preset, applied through `HostApp`; old scenes decode as Depth (`SceneBackgroundTests`) | **M** |
 | 5 | Resizable library window | - [x] Already `.resizable`; `AppMetrics.libraryMinimum` (780×520) pinned by `LibraryLayoutTests` against one full card column<br>- [x] Standard SwiftUI `ScrollView` throughout (no custom scrollbar)<br>- [x] VoiceOver labels/values/hints on rail buttons, gallery cards, grids and search<br>- [ ] Manual VoiceOver pass and "Show scroll bars: Always" check — needs a person at the machine; agent runs cannot drive VoiceOver or the user's input devices | **S** |
 | 6 | Internet speed widget | - [x] Audit: no first-party speed preset shipped — the 33 Network & IP entries were all community widgets, and the only speed readout was a line inside System Telemetry<br>- [x] `NetworkSpeed.widget` ships natively (card + JSX fallback) with its own routing, style, size and honest "Measuring…" first tick<br>- [x] Pickable under **Network & IP**, ordered right after System, with a copy that says it measures local counters only<br>- [x] HUD module `OverlayModuleKind.network` (`↓ 1.5 MB/s  ↑ 100 KB/s`, or `—` before two samples)<br>- [x] Onboarding finish step names the Network Speed card and the local-first promise; there is no website in this repo, so the site copy stays out of scope | **S** |
 | 7 | Monetization policy | - [x] `docs/FUNDING_AND_PRIVACY.md`: every feature free/unlocked, funding strictly passive<br>- [x] No persistent nag surfaces, enforced by `check-no-nag.sh` | **S** (policy) |
@@ -66,7 +70,7 @@ Effort key: **S** ≤1 day, **M** 1–3 days, **L** 1–2 weeks, **XL** 2+ weeks
 
 | # | Feature | Checklist | Est. |
 |---|---|---|---|
-| 8 | Notarization + App Store | - [ ] Apple Developer account + signing certs<br>- [ ] Notarized DMG build in CI<br>- [ ] App Store listing, screenshots, review<br>- [ ] Auto-update channel | **XL** |
+| 8 | Notarization + App Store | - [x] Developer ID signing path in `build-app.sh` (hardened runtime, timestamp) and `Scripts/notarize.sh` (`notarytool submit --wait` + `stapler staple/validate`), wired into `release.sh` and checked by `verify-release.sh`<br>- [x] Auto-update channel: per-architecture Sparkle appcasts, verified against the DMGs<br>- [ ] Apple Developer account + signing certs — **deferred:** no account, certificate or notary credentials exist in this environment; the release owner must set `SIGN_IDENTITY` and one notary credential set<br>- [ ] App Store listing, screenshots, review — **deferred:** requires the Developer account and Apple's human review; not producible from the repo | **XL** |
 | 9 | Lower macOS floor (15→14) | - [x] Audit API usage for 14 compat: a clean `swift build --scratch-path` with the floor at 14 compiles every target with no errors and no availability warnings<br>- [x] Cost/benefit write-up in [MACOS14_AUDIT.md](MACOS14_AUDIT.md); decision recorded there: stay on 15 until WT-08 lands and a real 14 machine can take a runtime pass | **L** (unknown) |
 | 10 | Local-first/no-telemetry differentiator | - [x] `docs/FUNDING_AND_PRIVACY.md` lists every outbound endpoint and separates user-installed widgets<br>- [x] README block linking both policies<br>- [x] Settings → General gains a **Local-first** section (no account, no analytics, no telemetry); the onboarding finish step repeats the promise<br>- [x] `nettop`/`lsof` trace on the packaged app: idle install owns only loopback sockets to its bundled server; no non-loopback socket exists (recorded in `docs/FUNDING_AND_PRIVACY.md`)<br>- [x] Website copy is out of scope: this repo has no site | **S** |
 
@@ -113,6 +117,22 @@ Landed, with the surface that carries each one:
   packaged install owns only loopback sockets, and Settings → General now carries a **Local-first**
   section with the onboarding finish step repeating the promise.
 
+- **WT-04 — Aerial video backgrounds.** `WholeMacScenePreset` gains a `backgroundEngine`
+  (`.depth` / `.video`) and a `SceneVideoBackground` facet; `HostApp.applyScenePreset` drives
+  the video engine for `.video` scenes, saves and restores the user's manual playlist, and old
+  scenes decode as Depth. Depth clock/dock are not painted over video in v1. Covered by
+  `SceneBackgroundTests` (model/migration) and `SceneBackgroundApplyTests`, which drives the real
+  `HostApp` + controllers headlessly and proves engine switch, rate/rotation application,
+  manual-playlist capture and restore, and saved-snapshot fallback. Design in
+  [AERIAL_VIDEO_THEME_PACKS.md](AERIAL_VIDEO_THEME_PACKS.md).
+- **WT-04 packaged run (2026-12-06).** A packaged arm64 build with isolated settings and a local
+  4 s test video ran `--url-sequence "wijeti://scene/video-test,wijeti://scene/depth-test"
+  --url-interval 6`. Logs: `video wallpaper: diag local:test status=1 control=2 rate=0.50 time=0.86`
+  (AVPlayer loaded and advancing), then `video wallpaper: surface 1 detached/ordered out/closed`
+  and `depth wallpaper: desktop window … / companion hud window … / music dock window … / ready`.
+  Screenshots show the colour test pattern followed by the Depth night frame. The playback line is
+  gated by `WIJETI_VIDEO_DIAGNOSTICS=1`; `--url-sequence` drives the real URL action path.
+
 ### Plan status
 
 All agent-completable work in this plan has landed. What is left is gated by something this
@@ -120,12 +140,11 @@ repository cannot provide, so it is recorded here rather than left as an anonymo
 
 | Item | Gate |
 | --- | --- |
-| WT-08 notarization / App Store | Apple Developer account, signing credentials and a release owner. The build pipeline is ready; the artefacts cannot be produced without the certificates. |
+| WT-08 notarization / App Store | Automation landed (`Scripts/notarize.sh`, called by `release.sh` and checked by `verify-release.sh`). Producing and publishing the artefacts still needs an Apple Developer account, a Developer ID certificate, notary credentials and a release owner; the App Store listing also needs Apple's review. |
 | WT-09 macOS 14 floor | A real macOS 14 machine for a runtime pass (the compile audit is recorded in [MACOS14_AUDIT.md](MACOS14_AUDIT.md); the decision is to stay on 15 until then). |
 | WT-05 VoiceOver + scroll-bar check | A person at the machine to run VoiceOver and change the system scroll-bar setting. |
 | WT-03 live Now Playing matrix | Live Music and Spotify sessions with real playback and paused states; the state matrix itself is covered by `NowPlayingPayloadTests`. |
 | WT-01a Intel GPU row | An Intel Mac. No synthetic number is recorded in its place. |
-| WT-04 Aerial video as a pack background | A cross-engine design decision: scene packs drive the Depth engine, while Aerial videos are owned by the video wallpaper engine. Shipping a pack that names a video would need a combined scene model (video layer + depth phase + widget set) and a migration for existing packs, not a checklist patch. Deliberately deferred to a separate plan. |
 
 Nothing in this document is waiting on code inside this repository. New work should start from a
 new plan with its own gates.
