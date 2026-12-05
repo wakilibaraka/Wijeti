@@ -612,7 +612,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Entry point for `open "wijeti://…"`, Shortcuts and any other process that opens the URL.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            urlActions.handle(url)
+            if url.isFileURL {
+                guard url.pathExtension.lowercased() == ThemeBundleManifest.fileExtension else {
+                    NSLog("open: unsupported file %@", url.path)
+                    continue
+                }
+                NSLog("open: theme %@", url.lastPathComponent)
+                library.show()
+                library.model.installThemeFile(url)
+            } else {
+                urlActions.handle(url)
+            }
         }
     }
 

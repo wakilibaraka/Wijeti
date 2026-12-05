@@ -301,3 +301,8 @@ url: launch action wijeti://calm/on (handled)
 `DepthWallpaper.json` then carried `"activePackID" : "window-horizon-depth"`, the pack the
 Studio Telemetry scene names. The `--url <wijeti://…>` flag is the harness form: registering the
 dev build with LaunchServices would take the scheme from the installed app on the user's Mac.
+
+Follow-up the same day: a `.wijeti` document type is now registered
+(`CFBundleDocumentTypes` + `UTExportedTypeDeclarations` for `com.wijeti.theme`), and
+`application(_:open:)` routes a double-clicked theme to the library's install path, so Finder is
+the third entry point next to the drop and the Import panel.

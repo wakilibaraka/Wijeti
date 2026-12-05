@@ -505,6 +505,10 @@ public final class WidgetLibraryModel: ObservableObject {
     @Published public private(set) var libraryDirectory: URL
     private static let libraryPathDefaultsKey = "library.directory"
 
+    /// Declared in `Info.plist` (`com.wijeti.theme`, extension `wijeti`), so the save and open
+    /// panels use the bundle's own type instead of a guessed `.zip`.
+    static let themeContentType = UTType(exportedAs: "com.wijeti.theme", conformingTo: .zip)
+
     /// Built on demand rather than stored: the widget folder can change while the app runs, so
     /// a cached importer would keep writing into the folder the user just moved away from.
     private var importer: WidgetImporter {
@@ -859,7 +863,7 @@ public final class WidgetLibraryModel: ObservableObject {
         )
 
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: ThemeBundleManifest.fileExtension) ?? .zip]
+        panel.allowedContentTypes = [Self.themeContentType]
         panel.nameFieldStringValue = "\(active.id).\(ThemeBundleManifest.fileExtension)"
         guard panel.runModal() == .OK, let dest = panel.url else { return }
 
@@ -880,15 +884,19 @@ public final class WidgetLibraryModel: ObservableObject {
     /// Picks a `.wijeti` file and runs the same install path a drop uses.
     public func importThemeBundle() {
         let panel = NSOpenPanel()
-        if let type = UTType(filenameExtension: ThemeBundleManifest.fileExtension) {
-            panel.allowedContentTypes = [type]
-        }
+        panel.allowedContentTypes = [Self.themeContentType]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        installThemeFile(chosen)
+    }
+
+    /// Installs one `.wijeti` file off the main thread. Shared by the open panel, a library drop
+    /// and a double-click on the document (which arrives through `application(_:open:)`).
+    public func installThemeFile(_ url: URL) {
         status = "Installing…"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
-            let messages = self.installThemeBundles(at: [chosen])
+            let messages = self.installThemeBundles(at: [url])
             DispatchQueue.main.async {
                 self.status = messages.first ?? "Theme import failed"
                 self.reload()
