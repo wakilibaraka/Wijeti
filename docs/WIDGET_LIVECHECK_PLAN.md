@@ -14,6 +14,8 @@ Investigation first, then increments. Everything below was checked against a pac
 | 5 | There is **no code editor path**: installed widgets and presets offer "Reveal" only, and community widgets are installed JSX copies, so the source exists but nothing opens it for editing. | `WidgetLibraryView` rows: `Reveal`, `Reveal Source`. | `WidgetLibraryModel.revealSource(for:)` |
 | 6 | Imports already accept `.widget` folders, `.zip`, `.jsx`, `.coffee`, `.js`, `.html`/`.htm` — but only through the Add Widget sheet's drop target and the library window drop. HTML is wrapped into a generated `index.jsx`. | `WidgetImporter.entryExtensions` / `htmlExtensions`; `AddWidgetSheet` copy. | `WidgetImporter.swift` |
 | 7 | The Depth clock and widget cards share the same canvas: nothing reserved the clock band, so a card could land on the big clock. | `NativeWidgetLayout.placements` only knew card rects and the canvas. | `NativeWidgetLayout` — **fixed** (see increment 5) |
+| 8 | The page probe reported **no visible widgets** on every run, so the mixed-layer check could not prove which web widgets were painted. | The probe reported `complete`, one body child, 37 bytes of HTML and `dark`, with an empty id list, while six KatiKati cards were on screen. `offsetParent` is `null` for `position: fixed` elements, and the probe ran once at `didFinish`, before the widget client inserted anything. | `WidgetWebViewController.logPageProbe` — **fixed**: queries `[data-widget-id], .widget`, judges visibility from `getClientRects()`, and probes again 3 s after navigation; the log now lists all six ids. |
+| 9 | **Quick Capture overlapped Word of the Day** on the bottom-left of a fresh install. | `foreground-screen1.png`: both cards are `position: fixed; left: 24px`; Word sits at `bottom: 32%`, Quick Capture at `top: 60%`, and the two rects intersect on a 1112 pt display. | `Resources/presets/KatiKatiQuickCapture.widget/index.jsx` and `widgets/katikati/quick-capture/index.jsx` — **fixed**: Quick Capture anchors at `top: 72%`; the rebuilt snapshot shows the cards stacked with a gap. |
 
 The crash seen mid-investigation was self-inflicted: an interrupted `build-app.sh` had left an
 incomplete bundle (no `Info.plist`, no presets). A complete rebuild runs clean; not a product bug.
@@ -89,9 +91,11 @@ The packaged smoke run uses these flags:
 - `--snapshot-dir <dir> --snapshot-delay 15 --click-widget 240,200 --exit-after-snapshot`
   captures the desktop layers, delivers local AppKit mouse-down/mouse-up to the foreground
   widget view, then captures `*-after.png`. It doesn't move the user's mouse.
-- The page probe line (`page probe: ready|nodes|bytes|title|appearance|ids`) now lists the ids of
-  visible `.widget` elements, which is how the mixed-layer run shows the page hiding the native
-  card without a screenshot.
+- The page probe line (`page probe: ready|nodes|bytes|title|appearance|ids`) lists the ids of
+  laid-out `[data-widget-id]`/`.widget` elements, which is how the mixed-layer run shows the page
+  hiding the native card without a screenshot. It is taken once at `didFinish` and again 3 s later:
+  the first probe lands before the client inserts widgets, and `offsetParent` cannot be used for
+  visibility because the bundled presets are `position: fixed`.
 
 The packaged run installed HTML, JSX, CoffeeScript and ZIP, and reported both the broken
 ZIP and PNG as rejected. The actual desktop layer showed all four and changed the HTML button
@@ -103,9 +107,11 @@ best-effort fallback when the primary snapshot is unavailable; a blank fallback 
 ## Plan status
 
 Every code increment in this plan is implemented and covered: harness, Edit Code, flicker,
-interactive buttons, clock band, drop everywhere, design tokens and mixed layers. What remains
-is not implementation work in this repository; it needs a person, hardware or a platform gate,
-and each item says which:
+interactive buttons, clock band, drop everywhere, design tokens and mixed layers. A later packaged
+run found and fixed two regressions, both proved in the rebuilt app: the fixed-position page probe
+(finding 8) and the Quick Capture / Word of the Day overlap (finding 9). What remains is not
+implementation work in this repository; it needs a person, hardware or a platform gate, and each
+item says which:
 
 - **Real Finder drag, physical click, external editor launch.** The harness feeds the library
   handler directly (`--drop-widgets`), delivers AppKit mouse events to the widget view
