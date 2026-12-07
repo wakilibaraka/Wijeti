@@ -97,6 +97,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let interactive = makeMenuItem("Interactive Widgets", #selector(toggleInteractiveWidgets))
         menu.addItem(interactive)
         interactiveMenuItem = interactive
+        menu.addItem(vinylSceneMenu())
         menu.addItem(.separator())
         let library = makeMenuItem("Widget Library…", #selector(openLibrary))
         library.keyEquivalent = "l"
@@ -661,6 +662,48 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
         root.submenu = submenu
         return root
+    }
+
+    /// The three rooms, reachable in one right-click. "Off" is explicit so a vinyl scene can be
+    /// dismissed without hunting for the toggle in the Studio.
+    private func vinylSceneMenu() -> NSMenuItem {
+        return MainActor.assumeIsolated {
+            let root = NSMenuItem(title: "Vinyl Scene", action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            let off = NSMenuItem(title: "Off", action: #selector(disableVinyl), keyEquivalent: "")
+            off.target = self
+            off.state = host.vinylTurntable.isEnabled ? .off : .on
+            submenu.addItem(off)
+            submenu.addItem(.separator())
+            let active = host.vinylTurntable.isEnabled
+                ? host.vinylTurntable.settings.scene.variant
+                : nil
+            for (index, variant) in VinylSceneVariant.allCases.enumerated() {
+                let item = NSMenuItem(title: variant.title, action: #selector(selectVinylVariant(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = index
+                item.state = variant == active ? .on : .off
+                submenu.addItem(item)
+            }
+            root.submenu = submenu
+            return root
+        }
+    }
+
+    @objc private func selectVinylVariant(_ sender: NSMenuItem) {
+        let variants = VinylSceneVariant.allCases
+        guard variants.indices.contains(sender.tag) else { return }
+        MainActor.assumeIsolated {
+            host.deactivateOtherWallpaperEngines(except: .vinyl)
+            host.vinylTurntable.update { settings in
+                settings.scene.variant = variants[sender.tag]
+                settings.isEnabled = true
+            }
+        }
+    }
+
+    @objc private func disableVinyl() {
+        MainActor.assumeIsolated { host.vinylTurntable.setEnabled(false) }
     }
 
     @objc private func openLockStudio() {

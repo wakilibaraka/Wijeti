@@ -195,6 +195,8 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             clockPanel
         case .dock:
             dockPanel
+        case .vinyl:
+            vinylPanel
         case .scene:
             scenePanel
         case .widget:
@@ -339,6 +341,63 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 get: { comp.previewMusicDockWhenIdle },
                 set: { val in desktop.updateDepth { $0.companions.previewMusicDockWhenIdle = val } }
             ))
+        }
+        .font(.caption)
+    }
+
+    private var vinylPanel: some View {
+        let scene = desktop.vinyl.scene
+        return VStack(alignment: .leading, spacing: 10) {
+            inspectorRow("Scene") {
+                Picker("Vinyl scene", selection: Binding(
+                    get: { scene.variant },
+                    set: { variant in desktop.updateVinyl { $0.scene.variant = variant } }
+                )) {
+                    ForEach(VinylSceneVariant.allCases) { variant in
+                        Text(variant.title).tag(variant)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 148)
+            }
+
+            BentoToggleRow(title: "Hide Background", isOn: Binding(
+                get: { scene.hideBackground || scene.variant == .turntableOnly },
+                set: { on in desktop.updateVinyl { $0.scene.hideBackground = on } }
+            ))
+
+            BentoToggleRow(title: "Album Stand", isOn: Binding(
+                get: { scene.showAlbumStand },
+                set: { on in desktop.updateVinyl { $0.scene.showAlbumStand = on } }
+            ))
+
+            BentoToggleRow(title: "Now Playing Label", isOn: Binding(
+                get: { scene.showNowPlayingStrip },
+                set: { on in desktop.updateVinyl { $0.scene.showNowPlayingStrip = on } }
+            ))
+
+            BentoSliderRow(
+                title: "Scale",
+                valueText: String(format: "%.2f×", scene.clampedScale),
+                value: Binding(
+                    get: { scene.turntableScale },
+                    set: { value in desktop.updateVinyl { $0.scene.turntableScale = value } }
+                ),
+                range: 0.7...1.3,
+                step: 0.01
+            )
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            BentoToggleRow(title: "Vinyl Turntable", isOn: Binding(
+                get: { desktop.vinyl.isEnabled },
+                set: { on in desktop.setVinylEnabled(on) }
+            ))
+
+            Text(String(format: "%.2f rpm · artwork from Music and Spotify", scene.clampedRPM))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
         .font(.caption)
     }

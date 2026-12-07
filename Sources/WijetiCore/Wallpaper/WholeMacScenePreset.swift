@@ -5,6 +5,8 @@ import Foundation
 public enum SceneBackgroundEngine: String, Codable, Equatable, Sendable {
     case depth
     case video
+    /// The Vinyl turntable surface: a room backdrop (or none) with a deck bound to now-playing.
+    case vinyl
 }
 
 /// A video background a scene names. The catalogue id is the stable key; the URL is the snapshot
@@ -62,6 +64,9 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
     public var backgroundEngine: SceneBackgroundEngine
     /// Required when `backgroundEngine == .video`; ignored (and dropped on decode) for Depth.
     public var video: SceneVideoBackground?
+    /// The Vinyl half: which room, what the deck shows, and how fast it spins.
+    /// Optional so every preset written before the surface existed still decodes.
+    public var vinyl: VinylSceneConfig?
     /// A hook for future migrations; v1 never rewrites a saved scene.
     public var schemaVersion: Int
 
@@ -78,6 +83,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         lock: LockScreenThemeFacet? = nil,
         backgroundEngine: SceneBackgroundEngine = .depth,
         video: SceneVideoBackground? = nil,
+        vinyl: VinylSceneConfig? = nil,
         schemaVersion: Int = 1
     ) {
         self.id = id
@@ -91,12 +97,19 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         self.installedWidgetIDs = installedWidgetIDs
         self.lock = lock
         // A video scene with no video cannot be painted; keep it usable as a depth scene.
-        if backgroundEngine == .video, video != nil {
+        // Vinyl needs no asset at all: a missing facet falls back to the default scene.
+        if backgroundEngine == .vinyl {
+            self.backgroundEngine = .vinyl
+            self.vinyl = vinyl ?? VinylSceneConfig()
+            self.video = nil
+        } else if backgroundEngine == .video, video != nil {
             self.backgroundEngine = .video
             self.video = video
+            self.vinyl = nil
         } else {
             self.backgroundEngine = .depth
             self.video = nil
+            self.vinyl = nil
         }
         self.schemaVersion = schemaVersion
     }
@@ -105,7 +118,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, swatchHex, packId, phaseMode, minutes, clock, dockTheme
-        case installedWidgetIDs, lock, backgroundEngine, video, schemaVersion
+        case installedWidgetIDs, lock, backgroundEngine, video, vinyl, schemaVersion
     }
 
     /// Tolerant decoding: a scene written before the video facet existed is a depth scene, and a
@@ -126,15 +139,22 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
 
         let decodedVideo = try container.decodeIfPresent(SceneVideoBackground.self, forKey: .video)
+        let decodedVinyl = try container.decodeIfPresent(VinylSceneConfig.self, forKey: .vinyl)
         let explicit = try container.decodeIfPresent(String.self, forKey: .backgroundEngine)
             .flatMap(SceneBackgroundEngine.init(rawValue:))
-        let engine = explicit ?? (decodedVideo == nil ? .depth : .video)
-        if engine == .video, let decodedVideo {
+        let engine = explicit ?? (decodedVinyl != nil ? .vinyl : (decodedVideo == nil ? .depth : .video))
+        if engine == .vinyl {
+            backgroundEngine = .vinyl
+            vinyl = decodedVinyl ?? VinylSceneConfig()
+            video = nil
+        } else if engine == .video, let decodedVideo {
             backgroundEngine = .video
             video = decodedVideo
+            vinyl = nil
         } else {
             backgroundEngine = .depth
             video = nil
+            vinyl = nil
         }
     }
 
@@ -152,6 +172,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(lock, forKey: .lock)
         try container.encode(backgroundEngine, forKey: .backgroundEngine)
         try container.encodeIfPresent(video, forKey: .video)
+        try container.encodeIfPresent(vinyl, forKey: .vinyl)
         try container.encode(schemaVersion, forKey: .schemaVersion)
     }
 
@@ -295,10 +316,17 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
            let videoData = try? JSONSerialization.data(withJSONObject: videoDict) {
             videoFacet = try? JSONDecoder().decode(SceneVideoBackground.self, from: videoData)
         }
+        var vinylFacet: VinylSceneConfig?
+        if let vinylDict = dict["vinyl"] as? [String: Any],
+           let vinylData = try? JSONSerialization.data(withJSONObject: vinylDict) {
+            vinylFacet = try? JSONDecoder().decode(VinylSceneConfig.self, from: vinylData)
+        }
         let rawEngine = (dict["backgroundEngine"] as? String) ?? (dict["engine"] as? String)
         let declaredEngine = rawEngine.flatMap(SceneBackgroundEngine.init(rawValue:))
         let resolvedEngine: SceneBackgroundEngine
-        if declaredEngine == .video, videoFacet != nil {
+        if declaredEngine == .vinyl || (declaredEngine == nil && vinylFacet != nil) {
+            resolvedEngine = .vinyl
+        } else if declaredEngine == .video, videoFacet != nil {
             resolvedEngine = .video
         } else if declaredEngine == nil, videoFacet != nil {
             resolvedEngine = .video
@@ -360,6 +388,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             lock: lockFacet,
             backgroundEngine: resolvedEngine,
             video: resolvedEngine == .video ? videoFacet : nil,
+            vinyl: resolvedEngine == .vinyl ? (vinylFacet ?? VinylSceneConfig()) : nil,
             schemaVersion: schemaVersion
         )
     }
@@ -411,6 +440,17 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
             if let rate = video.playbackRate { videoPayload["playbackRate"] = rate }
             if let rotation = video.rotation { videoPayload["rotation"] = rotation }
             payload["video"] = videoPayload
+        }
+        if let vinyl {
+            let vinylPayload: [String: Any] = [
+                "variant": vinyl.variant.rawValue,
+                "hideBackground": vinyl.hideBackground,
+                "showAlbumStand": vinyl.showAlbumStand,
+                "showNowPlayingStrip": vinyl.showNowPlayingStrip,
+                "rpm": vinyl.rpm,
+                "turntableScale": vinyl.turntableScale,
+            ]
+            payload["vinyl"] = vinylPayload
         }
         return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
     }

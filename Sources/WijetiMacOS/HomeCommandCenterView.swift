@@ -38,6 +38,7 @@ struct HomeCommandCenterView: View {
     }
 
     private var activeEngineTitle: String {
+        if desktop.vinyl.isEnabled { return "Vinyl Turntable" }
         if desktop.depth.hasActiveDisplays { return "4-Layer Depth" }
         if desktop.video.isEnabled { return "Live Video" }
         if desktop.mode.isActive { return "Time-of-Day Still" }
@@ -120,8 +121,11 @@ struct HomeCommandCenterView: View {
                 )
                 AppStatusBadge(
                     text: activeEngineTitle,
-                    tone: (desktop.depth.isEnabled || desktop.video.isEnabled) ? .positive : .neutral,
-                    symbol: desktop.depth.isEnabled ? "square.stack.3d.up.fill" : "sparkles"
+                    tone: (desktop.depth.isEnabled || desktop.video.isEnabled || desktop.vinyl.isEnabled)
+                        ? .positive : .neutral,
+                    symbol: desktop.vinyl.isEnabled
+                        ? "record.circle.fill"
+                        : (desktop.depth.isEnabled ? "square.stack.3d.up.fill" : "sparkles")
                 )
                 HeroCoverageBadge(
                     telemetry: desktop.videoTelemetry,
@@ -212,6 +216,17 @@ struct HomeCommandCenterView: View {
     private func heroPreviewCanvas(logicalSize: CGSize) -> some View {
         switch heroSurface {
         case .desktop:
+            if desktop.vinyl.isEnabled {
+                VinylStageView(
+                    config: desktop.vinyl.scene,
+                    track: desktop.vinylTrack,
+                    artwork: desktop.vinylArtwork,
+                    sampledAt: desktop.vinylSampledAt,
+                    animating: false
+                )
+                .frame(width: logicalSize.width, height: logicalSize.height)
+                .clipShape(Rectangle())
+            } else {
             DesktopVirtualScreenView(
                 logicalSize: logicalSize,
                 desktop: desktop,
@@ -238,6 +253,7 @@ struct HomeCommandCenterView: View {
                     model.inspectorVisible = true
                 }
             )
+            }
         case .lockScreen:
             LockScreenVirtualScreenView(
                 logicalSize: logicalSize,

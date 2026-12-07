@@ -288,6 +288,7 @@ public final class WidgetLibraryModel: ObservableObject {
     public enum StudioInspectorTab: String, CaseIterable, Identifiable, Sendable {
         case clock = "Clock"
         case dock = "Dock"
+        case vinyl = "Vinyl"
         case scene = "Scene"
         case widget = "Widget"
         public var id: String { rawValue }
@@ -785,6 +786,12 @@ public final class WidgetLibraryModel: ObservableObject {
         }
     }
 
+    /// The active Vinyl look as a scene facet, or `nil` when the turntable is off.
+    private func vinylSceneFacet() -> VinylSceneConfig? {
+        guard host.vinylTurntable.isEnabled else { return nil }
+        return host.vinylTurntable.settings.scene
+    }
+
     /// The current video background as a scene facet, or `nil` when Depth is painting.
     private func videoSceneFacet() -> SceneVideoBackground? {
         guard host.videoWallpaper.isEnabled,
@@ -803,6 +810,7 @@ public final class WidgetLibraryModel: ObservableObject {
 
     public func saveCurrentScenePreset() {
         let video = videoSceneFacet()
+        let vinyl = vinylSceneFacet()
         let packName = video?.title.split(separator: " ").first.map(String.init)
             ?? desktopPicture.activeDepthPack()?.name.split(separator: " ").first.map(String.init)
             ?? "Scene"
@@ -819,8 +827,9 @@ public final class WidgetLibraryModel: ObservableObject {
             clock: desktopPicture.depth.clockStyle,
             dockTheme: desktopPicture.depth.companions.musicDockTheme,
             installedWidgetIDs: Array(installedPresetIDs).sorted(),
-            backgroundEngine: video == nil ? .depth : .video,
-            video: video
+            backgroundEngine: vinyl != nil ? .vinyl : (video == nil ? .depth : .video),
+            video: video,
+            vinyl: vinyl
         )
         do {
             try scenePresetStore.saveCustom(scene)
@@ -835,6 +844,7 @@ public final class WidgetLibraryModel: ObservableObject {
 
     public func exportScenePresetJSON() {
         let video = videoSceneFacet()
+        let vinyl = vinylSceneFacet()
         let active = scenePresets.first { $0.id == activeScenePresetID } ?? WholeMacScenePreset(
             id: "export-\(Int(Date().timeIntervalSince1970))",
             name: desktopPicture.activeDepthPack()?.name ?? "Wijeti Scene",
@@ -844,8 +854,9 @@ public final class WidgetLibraryModel: ObservableObject {
             clock: desktopPicture.depth.clockStyle,
             dockTheme: desktopPicture.depth.companions.musicDockTheme,
             installedWidgetIDs: Array(installedPresetIDs).sorted(),
-            backgroundEngine: video == nil ? .depth : .video,
-            video: video
+            backgroundEngine: vinyl != nil ? .vinyl : (video == nil ? .depth : .video),
+            video: video,
+            vinyl: vinyl
         )
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
@@ -864,6 +875,7 @@ public final class WidgetLibraryModel: ObservableObject {
     /// and every installed widget folder the scene names.
     public func exportThemeBundle() {
         let video = videoSceneFacet()
+        let vinyl = vinylSceneFacet()
         let active = scenePresets.first { $0.id == activeScenePresetID } ?? WholeMacScenePreset(
             id: "export-\(Int(Date().timeIntervalSince1970))",
             name: desktopPicture.activeDepthPack()?.name ?? "Wijeti Scene",
@@ -873,8 +885,9 @@ public final class WidgetLibraryModel: ObservableObject {
             clock: desktopPicture.depth.clockStyle,
             dockTheme: desktopPicture.depth.companions.musicDockTheme,
             installedWidgetIDs: Array(installedPresetIDs).sorted(),
-            backgroundEngine: video == nil ? .depth : .video,
-            video: video
+            backgroundEngine: vinyl != nil ? .vinyl : (video == nil ? .depth : .video),
+            video: video,
+            vinyl: vinyl
         )
         let folders = active.installedWidgetIDs.filter { folder in
             var isDirectory: ObjCBool = false

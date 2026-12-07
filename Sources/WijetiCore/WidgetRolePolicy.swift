@@ -42,15 +42,29 @@ public enum WidgetRolePolicy {
     ///   - onboardingRetired: the starter card was retired on an earlier run. A *visible*
     ///     onboarding card still means the hide never landed, so it is offered again; once it
     ///     is actually hidden it disappears from `visible` and no decision is produced.
+    ///   - vinylActive: the Vinyl turntable surface is on. It shows the same track, with live
+    ///     artwork on the label and sleeve, so it owns `nowPlaying` even when the Music Dock is
+    ///     hidden by it.
     public static func decisions(
         visible: [RolePolicyWidget],
         depthActive: Bool,
         musicDockVisible: Bool,
-        onboardingRetired: Bool
+        onboardingRetired: Bool,
+        vinylActive: Bool = false
     ) -> [Decision] {
         var result: [Decision] = []
 
-        if musicDockVisible {
+        if vinylActive {
+            result += visible
+                .filter { $0.role == .nowPlaying }
+                .map {
+                    Decision(
+                        id: $0.id,
+                        role: $0.role,
+                        reason: "the Vinyl turntable already owns now-playing"
+                    )
+                }
+        } else if musicDockVisible {
             result += visible
                 .filter { $0.role == .nowPlaying }
                 .map {

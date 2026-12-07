@@ -32,6 +32,9 @@ final class DepthWallpaperController {
     private var latestTrack: NowPlayingRichTrack?
 
     var onStateChange: (() -> Void)?
+    /// Set by the host while another surface owns now-playing (the Vinyl turntable). The dock is
+    /// ordered out rather than deleted, so it returns the moment that surface stops.
+    var hideMusicDockOverride: (() -> Bool)?
 
     init(
         bridge: BridgeHost,
@@ -396,7 +399,16 @@ final class DepthWallpaperController {
               surfaces.count, settings.arrangement.rawValue)
     }
 
+    private var isMusicDockSuppressed: Bool { hideMusicDockOverride?() ?? false }
+
+    /// Re-lays the companion windows without touching the scene, for a host that changed which
+    /// surface owns a role (Vinyl turning on or off).
+    func refreshCompanionSurfaces() {
+        refreshCompanions()
+    }
+
     func isMusicDockVisible(onDisplay uuid: String) -> Bool {
+        guard !isMusicDockSuppressed else { return false }
         guard settings.companions.showMusicDock, settings.isEnabled(onDisplay: uuid) else { return false }
         return settings.companions.displayPolicy == .allDisplays
             || (NSScreen.main ?? NSScreen.screens.first).flatMap(WallpaperEngine.displayUUID(for:)) == uuid
@@ -419,11 +431,16 @@ final class DepthWallpaperController {
                 companionWindows[uuid] = comp
                 comp.update(settings: settings.companions, snapshot: snapshot)
 
-                let dock = musicDockWindows[uuid] ?? makeMusicDock(for: screen, uuid: uuid)
-                musicDockWindows[uuid] = dock
-                var companions = settings.companions
-                if let preset = settings.preset(forDisplayUUID: uuid) { companions.musicDockTheme = preset.dockTheme }
-                dock.update(settings: companions, liveTrack: liveTrack)
+                if isMusicDockSuppressed {
+                    musicDockWindows[uuid]?.teardown()
+                    musicDockWindows.removeValue(forKey: uuid)
+                } else {
+                    let dock = musicDockWindows[uuid] ?? makeMusicDock(for: screen, uuid: uuid)
+                    musicDockWindows[uuid] = dock
+                    var companions = settings.companions
+                    if let preset = settings.preset(forDisplayUUID: uuid) { companions.musicDockTheme = preset.dockTheme }
+                    dock.update(settings: companions, liveTrack: liveTrack)
+                }
             } else {
                 companionWindows[uuid]?.teardown()
                 companionWindows.removeValue(forKey: uuid)

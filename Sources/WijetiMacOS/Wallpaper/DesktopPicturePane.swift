@@ -54,6 +54,12 @@ final class DesktopPictureModel: ObservableObject {
     @Published private(set) var depthMessage = ""
     @Published private(set) var depthBusy = false
 
+    // Vinyl turntable
+    @Published private(set) var vinyl: VinylSettings
+    @Published private(set) var vinylTrack: NowPlayingRichTrack?
+    @Published private(set) var vinylArtwork: NSImage?
+    @Published private(set) var vinylSampledAt = Date()
+
     // Aerial catalogue, cache and feeds
     @Published var catalogFilter = AerialCatalogFilter()
     @Published private(set) var cacheBytes: Int64 = 0
@@ -72,6 +78,7 @@ final class DesktopPictureModel: ObservableObject {
     private var videoObserver: NSObjectProtocol?
     private var overlayObserver: NSObjectProtocol?
     private var depthObserver: NSObjectProtocol?
+    private var vinylObserver: NSObjectProtocol?
 
     init(host: HostApp) {
         self.host = host
@@ -85,6 +92,10 @@ final class DesktopPictureModel: ObservableObject {
         overlay = host.overlay.layout
         depth = host.depthWallpaper.settings
         depthPacks = host.depthWallpaper.allPacks
+        vinyl = host.vinylTurntable.settings
+        vinylTrack = host.vinylTurntable.currentTrack
+        vinylArtwork = host.vinylTurntable.artwork
+        vinylSampledAt = host.vinylTurntable.sampledAt
         refresh()
         refreshVideo()
         refreshCache()
@@ -109,12 +120,20 @@ final class DesktopPictureModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshDepth() }
         }
+        vinylObserver = NotificationCenter.default.addObserver(
+            forName: VinylTurntableController.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshVinyl() }
+        }
     }
 
     deinit {
         if let videoObserver { NotificationCenter.default.removeObserver(videoObserver) }
         if let overlayObserver { NotificationCenter.default.removeObserver(overlayObserver) }
         if let depthObserver { NotificationCenter.default.removeObserver(depthObserver) }
+        if let vinylObserver { NotificationCenter.default.removeObserver(vinylObserver) }
     }
 
     // MARK: Still scenes
@@ -313,6 +332,39 @@ final class DesktopPictureModel: ObservableObject {
 
     func setDepthPack(_ packID: String) {
         updateDepth({ $0.activePackID = packID }, animated: true)
+    }
+
+    // MARK: Vinyl turntable
+
+    func refreshVinyl() {
+        vinyl = host.vinylTurntable.settings
+        vinylTrack = host.vinylTurntable.currentTrack
+        vinylArtwork = host.vinylTurntable.artwork
+        vinylSampledAt = host.vinylTurntable.sampledAt
+    }
+
+    func setVinylEnabled(_ enabled: Bool) {
+        if enabled {
+            host.deactivateOtherWallpaperEngines(except: .vinyl)
+            refresh()
+            refreshVideo()
+        }
+        host.vinylTurntable.setEnabled(enabled)
+        refreshVinyl()
+    }
+
+    func updateVinyl(_ mutate: (inout VinylSettings) -> Void) {
+        host.vinylTurntable.update(mutate)
+        refreshVinyl()
+    }
+
+    func applyVinyl(variant: VinylSceneVariant) {
+        host.deactivateOtherWallpaperEngines(except: .vinyl)
+        host.vinylTurntable.update { settings in
+            settings.scene.variant = variant
+            settings.isEnabled = true
+        }
+        refreshVinyl()
     }
 
     func activeDepthPack() -> DepthScenePack? {
@@ -725,6 +777,7 @@ extension DesktopPicturePane {
 struct DesktopPicturePane: View {
     enum GalleryTab: String, CaseIterable, Identifiable {
         case depth = "Depth Scenes"
+        case vinyl = "Vinyl"
         case video = "Aerial Videos"
         case still = "Still Packs"
         var id: String { rawValue }
@@ -751,6 +804,8 @@ struct DesktopPicturePane: View {
                 switch tab {
                 case .depth:
                     depthGallery
+                case .vinyl:
+                    vinylGallery
                 case .video:
                     videoGallery
                 case .still:
@@ -767,6 +822,106 @@ struct DesktopPicturePane: View {
         }
     }
 
+    // MARK: - Vinyl Gallery
+
+    private var vinylGallery: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                BentoToggleRow(
+                    title: "Vinyl Turntable",
+                    isOn: Binding(
+                        get: { model.vinyl.isEnabled },
+                        set: { model.setVinylEnabled($0) }
+                    )
+                )
+                .frame(maxWidth: 230)
+
+                Spacer(minLength: 8)
+
+                BentoActionButton(title: "Vinyl Controls", symbol: "slider.horizontal.3", prominent: true) {
+                    onOpenInspectorTab?(.vinyl)
+                }
+            }
+            .padding(12)
+            .bentoCardSurface(radius: 13)
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 230, maximum: 340), spacing: 12)],
+                spacing: 12
+            ) {
+                ForEach(VinylSceneVariant.allCases) { variant in
+                    vinylCard(variant)
+                }
+            }
+
+            Text("Live artwork from Music and Spotify, no login. The deck parks above the Dock, owns now-playing while it is on, and freezes when the desktop is covered.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func vinylCard(_ variant: VinylSceneVariant) -> some View {
+        let selected = model.vinyl.isEnabled && model.vinyl.scene.variant == variant
+        return Button {
+            model.applyVinyl(variant: variant)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    if let name = variant.backdropName,
+                       let image = VinylBackdrop.image(named: name) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        LinearGradient(
+                            colors: variant == .afterHours
+                                ? [Color(red: 0.55, green: 0.32, blue: 0.22), Color(red: 0.16, green: 0.09, blue: 0.06)]
+                                : [Color(red: 0.90, green: 0.89, blue: 0.85), Color(red: 0.60, green: 0.58, blue: 0.54)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(systemName: variant.symbol)
+                            .font(.system(size: 30, weight: .light))
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                }
+                .frame(height: 132)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(variant.title)
+                            .font(.callout.weight(.semibold))
+                        Text(variant.subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(AppColor.skyAccent)
+                    }
+                }
+            }
+            .padding(9)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(AppColor.bentoElevated(isDark: isDark))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        selected ? AppColor.skyAccent : AppColor.bentoHairline(isDark: isDark),
+                        lineWidth: selected ? 1.5 : 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .help(variant.subtitle)
+    }
+
     // MARK: - Header
 
     private var headerRow: some View {
@@ -774,7 +929,7 @@ struct DesktopPicturePane: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Wallpaper")
                     .font(.title2.weight(.semibold))
-                Text("Pick a 4-layer Depth Scene, Aerial video, or solar still pack. Fine-tune Clock & Dock layers in the inspector.")
+                Text("Pick a 4-layer Depth Scene, a Vinyl turntable, an Aerial video, or a solar still pack. Fine-tune Clock, Dock and Vinyl layers in the inspector.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

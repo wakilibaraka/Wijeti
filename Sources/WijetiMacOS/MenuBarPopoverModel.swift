@@ -10,6 +10,7 @@ import WijetiCore
 @MainActor
 enum MenuBarStatusBuilder {
     static func engineKind(_ host: HostApp) -> MenuBarEngineKind {
+        if host.vinylTurntable.isEnabled { return .vinyl }
         if host.depthWallpaper.isEnabled { return .depth }
         if host.videoWallpaper.isEnabled { return .aerial }
         if host.dynamicWallpaper.isActive { return .dynamic }
@@ -101,6 +102,8 @@ final class MenuBarPopoverModel: ObservableObject {
     @Published private(set) var artwork: NSImage?
     @Published private(set) var isEditingLayout = false
     @Published private(set) var musicDockVisible = false
+    @Published private(set) var vinylEnabled = false
+    @Published private(set) var vinylVariant: VinylSceneVariant = .afterHours
     @Published private(set) var lockPreviewActive = false
     @Published private(set) var activeWidgets: [ActiveWidgetRow] = []
 
@@ -174,6 +177,8 @@ final class MenuBarPopoverModel: ObservableObject {
         calm = preferences.calmDesktop
         activeSceneID = preferences.activeScenePresetID
         presets = store.allPresets()
+        vinylEnabled = host.vinylTurntable.isEnabled
+        vinylVariant = host.vinylTurntable.settings.scene.variant
 
         let depth = host.depthWallpaper
         let video = host.videoWallpaper
@@ -187,7 +192,11 @@ final class MenuBarPopoverModel: ObservableObject {
         overriding = video.isOverriding
         isGuarded = video.isEnabled && !video.isPaused && !video.lastReasons.isEmpty
         pauseReason = video.isEnabled ? video.lastReasons.first : nil
-        isPlaying = video.isEnabled ? !video.isPaused && !video.playbackPaused : depth.isEnabled
+        if host.vinylTurntable.isEnabled {
+            isPlaying = host.vinylTurntable.currentTrack?.snapshot.isPlaying ?? false
+        } else {
+            isPlaying = video.isEnabled ? !video.isPaused && !video.playbackPaused : depth.isEnabled
+        }
         isEditingLayout = host.isEditingLayout
         musicDockVisible = depth.settings.companions.showMusicDock
         activeWidgets = host.widgetIDs.map { id in
@@ -208,6 +217,8 @@ final class MenuBarPopoverModel: ObservableObject {
             sceneTitle = "Desktop picture"
         case .aerial:
             sceneTitle = video.currentTitle ?? "Live wallpaper"
+        case .vinyl:
+            sceneTitle = "Vinyl · \(host.vinylTurntable.settings.scene.variant.title)"
         case .dynamic:
             sceneTitle = host.dynamicWallpaper.activePack?.name ?? "Dynamic scene"
         case .none:
@@ -288,6 +299,17 @@ final class MenuBarPopoverModel: ObservableObject {
 
     func applyScene(_ preset: WholeMacScenePreset) {
         host?.applyScenePreset(preset)
+        refresh()
+    }
+
+    /// One click from the menu bar: take the desktop and show the chosen room.
+    func setVinylVariant(_ variant: VinylSceneVariant) {
+        guard let host else { return }
+        host.deactivateOtherWallpaperEngines(except: .vinyl)
+        host.vinylTurntable.update { settings in
+            settings.scene.variant = variant
+            settings.isEnabled = true
+        }
         refresh()
     }
 

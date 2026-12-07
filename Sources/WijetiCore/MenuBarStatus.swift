@@ -6,6 +6,7 @@ public enum MenuBarEngineKind: String, CaseIterable, Sendable {
     case depth
     case aerial
     case dynamic
+    case vinyl
     case still
     case none
 
@@ -14,6 +15,7 @@ public enum MenuBarEngineKind: String, CaseIterable, Sendable {
         case .depth: return "Depth"
         case .aerial: return "Aerial 4K"
         case .dynamic: return "Dynamic"
+        case .vinyl: return "Vinyl"
         case .still: return "Still"
         case .none: return "Off"
         }
@@ -25,6 +27,7 @@ public enum MenuBarEngineKind: String, CaseIterable, Sendable {
         case .depth: return "Depth scene"
         case .aerial: return "Aerial video"
         case .dynamic: return "Dynamic scene"
+        case .vinyl: return "Vinyl turntable"
         case .still: return "Still picture"
         case .none: return "No wallpaper"
         }

@@ -114,6 +114,9 @@ public final class ScreenCoordinator {
     public var isDepthSceneActive: () -> Bool = { false }
     /// Whether the frosted Music Dock is visible; it owns the `nowPlaying` role when it is.
     public var isMusicDockVisible: () -> Bool = { false }
+    /// Whether the Vinyl turntable is up. It owns `nowPlaying` too, and unlike the dock it can be
+    /// the only media surface while the dock is ordered out.
+    public var isVinylActive: () -> Bool = { false }
 
     /// Widgets the role policy already hid this session, so a re-shown widget is not fought.
     private var autoHiddenWidgets: Set<String> = []
@@ -270,7 +273,9 @@ public final class ScreenCoordinator {
                         case .digitalClock:
                             return !self.isDepthSceneActiveOnDisplay(uuid) && singleRoles.insert(instance.kind).inserted
                         case .nowPlaying:
-                            return !self.isMusicDockVisibleOnDisplay(uuid) && singleRoles.insert(instance.kind).inserted
+                            return !self.isVinylActive()
+                                && !self.isMusicDockVisibleOnDisplay(uuid)
+                                && singleRoles.insert(instance.kind).inserted
                         default:
                             return true
                         }
@@ -434,7 +439,8 @@ public final class ScreenCoordinator {
             visible: visible,
             depthActive: isDepthSceneActive(),
             musicDockVisible: isMusicDockVisible(),
-            onboardingRetired: defaults.bool(forKey: Self.onboardingRetiredKey)
+            onboardingRetired: defaults.bool(forKey: Self.onboardingRetiredKey),
+            vinylActive: isVinylActive()
         )
         for decision in decisions where !autoHiddenWidgets.contains(decision.id) {
             autoHiddenWidgets.insert(decision.id)

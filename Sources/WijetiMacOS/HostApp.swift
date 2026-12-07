@@ -42,6 +42,9 @@ public final class HostApp {
     private let mediaProbe: NowPlayingProbe
     /// 4-layer depth wallpapers, customizable Depth Clock, Companion HUD, and Music Dock.
     let depthWallpaper: DepthWallpaperController
+    /// The Vinyl turntable surface: three rooms, a live record, and a tonearm bound to the same
+    /// now-playing read the Music Dock uses.
+    let vinylTurntable: VinylTurntableController
     /// Dynamic `.heic` packs (Solar, Time, Appearance) played directly by Wijeti's scheduler.
     let dynamicWallpaper: DynamicWallpaperController
     /// On-disk cache for downloaded aerial scenes, shared with the catalogue UI.
@@ -145,6 +148,12 @@ public final class HostApp {
             nowPlayingProbe: mediaProbe,
             paintsSurfaces: buildsDesktopSurfaces
         )
+        vinylTurntable = VinylTurntableController(
+            bridge: bridge,
+            settingsDirectory: settingsDirectory,
+            nowPlayingProbe: mediaProbe,
+            paintsSurfaces: buildsDesktopSurfaces
+        )
         dynamicWallpaper = DynamicWallpaperController(
             bridge: bridge, settingsDirectory: settingsDirectory
         )
@@ -190,6 +199,17 @@ public final class HostApp {
                 guard let settings = depthWallpaper?.settings else { return false }
                 return settings.isEnabled && settings.companions.showMusicDock
             }
+        }
+        // Vinyl owns now-playing while it is up: the standalone card goes quiet, and the dock is
+        // ordered out rather than deleted so it comes back when Vinyl stops.
+        coordinator.isVinylActive = { [weak vinylTurntable] in
+            MainActor.assumeIsolated { vinylTurntable?.isEnabled ?? false }
+        }
+        depthWallpaper.hideMusicDockOverride = { [weak vinylTurntable] in
+            MainActor.assumeIsolated { vinylTurntable?.isEnabled ?? false }
+        }
+        vinylTurntable.onStateChange = { [weak depthWallpaper] in
+            depthWallpaper?.refreshCompanionSurfaces()
         }
 
         let serverResources = platform
@@ -241,6 +261,7 @@ public final class HostApp {
         wallpaper.start()
         videoWallpaper.start()
         depthWallpaper.start()
+        vinylTurntable.start()
         dynamicWallpaper.start()
         overlay.start()
         MainActor.assumeIsolated {
@@ -376,7 +397,7 @@ public final class HostApp {
     }
 
     public enum WallpaperEngineKind: Sendable {
-        case still, video, depth, dynamic
+        case still, video, depth, dynamic, vinyl
     }
 
     @MainActor
@@ -392,6 +413,9 @@ public final class HostApp {
         }
         if active != .dynamic, dynamicWallpaper.isActive {
             dynamicWallpaper.deactivate(restore: true)
+        }
+        if active != .vinyl, vinylTurntable.isEnabled {
+            vinylTurntable.setEnabled(false)
         }
     }
 
@@ -419,6 +443,8 @@ public final class HostApp {
             applyDepthScene(preset)
         case .video:
             applyVideoScene(preset)
+        case .vinyl:
+            applyVinylScene(preset)
         }
         rememberActiveScenePreset(preset.id)
         if !preset.installedWidgetIDs.isEmpty {
@@ -459,6 +485,18 @@ public final class HostApp {
             settings.playlist = [video]
             if let rate = facet.playbackRate { settings.playbackRate = rate }
             if let rotation = facet.rotation { settings.rotation = rotation }
+            settings.isEnabled = true
+        }
+    }
+
+    /// The Vinyl half: the turntable surface takes the desktop and the deck's config comes from
+    /// the scene. Depth's clock and Music Dock are depth-only, so they are not painted here.
+    @MainActor
+    private func applyVinylScene(_ preset: WholeMacScenePreset) {
+        deactivateOtherWallpaperEngines(except: .vinyl)
+        restoreManualVideoPlaylistIfNeeded()
+        vinylTurntable.update { settings in
+            settings.scene = preset.vinyl ?? VinylSceneConfig()
             settings.isEnabled = true
         }
     }
@@ -518,6 +556,7 @@ public final class HostApp {
         lockScreen.stop()
         overlay.stop()
         MainActor.assumeIsolated { depthWallpaper.stop() }
+        MainActor.assumeIsolated { vinylTurntable.stop() }
         MainActor.assumeIsolated { dynamicWallpaper.stop() }
         MainActor.assumeIsolated { videoWallpaper.stop() }
         wallpaper.stop()

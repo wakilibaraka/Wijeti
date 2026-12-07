@@ -9,7 +9,7 @@ import WijetiCore
 /// keeps its own copy of wallpaper state.
 struct MenuBarPopoverView: View {
     static let width: CGFloat = 340
-    static let height: CGFloat = 658
+    static let height: CGFloat = 700
 
     @ObservedObject var model: MenuBarPopoverModel
     @Environment(\.colorScheme) private var colorScheme
@@ -180,6 +180,8 @@ struct MenuBarPopoverView: View {
 
     private var presetsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("Vinyl")
+            vinylRow
             sectionHeader("Whole-Mac Scenes")
             LazyVGrid(
                 columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
@@ -197,6 +199,43 @@ struct MenuBarPopoverView: View {
         }
         .padding(10)
         .bentoCardSurface(radius: 12)
+    }
+
+    private var vinylRow: some View {
+        HStack(spacing: 6) {
+            ForEach(VinylSceneVariant.allCases) { variant in
+                let selected = model.vinylEnabled && model.vinylVariant == variant
+                Button {
+                    model.setVinylVariant(variant)
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: variant.symbol)
+                            .font(.system(size: 11))
+                        Text(variant.title)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule().fill(
+                            selected
+                                ? AppColor.skyAccent.opacity(0.18)
+                                : AppColor.bentoElevated(isDark: isDark)
+                        )
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            selected ? AppColor.skyAccent : AppColor.bentoHairline(isDark: isDark),
+                            lineWidth: 1
+                        )
+                    )
+                    .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help(variant.subtitle)
+            }
+        }
     }
 
     private func presetTile(_ preset: WholeMacScenePreset) -> some View {
