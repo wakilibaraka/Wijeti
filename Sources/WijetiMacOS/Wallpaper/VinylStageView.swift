@@ -13,9 +13,10 @@ struct VinylStageView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let deckWidth = min(geo.size.width * 0.70, 980) * config.clampedScale
+            let deckWidth = min(geo.size.width * 0.64, 920) * config.clampedScale
             ZStack(alignment: .bottom) {
                 backdrop(size: geo.size)
+                VinylFilmGrade(variant: config.variant)
                 VinylDeckView(
                     config: config,
                     track: track,
@@ -23,13 +24,13 @@ struct VinylStageView: View {
                     sampledAt: sampledAt,
                     animating: animating
                 )
-                .frame(width: deckWidth, height: deckWidth * 0.62)
-                .padding(.bottom, max(12, bottomInset + 4))
+                .frame(width: deckWidth, height: deckWidth * 0.60)
+                .padding(.bottom, max(10, bottomInset + 10))
                 .shadow(
-                    color: .black.opacity(config.resolvedHidesBackground ? 0.5 : 0.32),
-                    radius: 22,
+                    color: .black.opacity(0.55),
+                    radius: 28,
                     x: 0,
-                    y: 12
+                    y: 18
                 )
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -110,23 +111,23 @@ struct VinylPalette {
     init(variant: VinylSceneVariant, hidesBackground: Bool) {
         switch variant {
         case .afterHours:
-            plinthTop = Color(red: 0.97, green: 0.95, blue: 0.91)
-            plinthBottom = Color(red: 0.86, green: 0.83, blue: 0.77)
-            plinthEdge = Color(red: 0.70, green: 0.66, blue: 0.60)
-            woodTop = Color(red: 0.36, green: 0.22, blue: 0.14)
-            woodBottom = Color(red: 0.20, green: 0.11, blue: 0.07)
-            metal = Color(red: 0.80, green: 0.77, blue: 0.72)
-            accent = Color(red: 0.94, green: 0.62, blue: 0.30)
+            plinthTop = Color(red: 0.98, green: 0.92, blue: 0.82)
+            plinthBottom = Color(red: 0.82, green: 0.68, blue: 0.50)
+            plinthEdge = Color(red: 0.58, green: 0.46, blue: 0.34)
+            woodTop = Color(red: 0.42, green: 0.26, blue: 0.16)
+            woodBottom = Color(red: 0.18, green: 0.09, blue: 0.06)
+            metal = Color(red: 0.82, green: 0.74, blue: 0.62)
+            accent = Color(red: 0.98, green: 0.66, blue: 0.28)
             primaryText = Color.white.opacity(0.94)
             secondaryText = Color.white.opacity(0.62)
         case .listeningRoom:
-            plinthTop = Color(red: 0.99, green: 0.98, blue: 0.96)
-            plinthBottom = Color(red: 0.90, green: 0.89, blue: 0.86)
-            plinthEdge = Color(red: 0.78, green: 0.76, blue: 0.71)
-            woodTop = Color(red: 0.74, green: 0.56, blue: 0.36)
-            woodBottom = Color(red: 0.52, green: 0.37, blue: 0.23)
-            metal = Color(red: 0.82, green: 0.82, blue: 0.81)
-            accent = Color(red: 0.36, green: 0.52, blue: 0.66)
+            plinthTop = Color(red: 0.98, green: 0.94, blue: 0.85)
+            plinthBottom = Color(red: 0.86, green: 0.78, blue: 0.63)
+            plinthEdge = Color(red: 0.66, green: 0.58, blue: 0.45)
+            woodTop = Color(red: 0.55, green: 0.36, blue: 0.20)
+            woodBottom = Color(red: 0.30, green: 0.17, blue: 0.10)
+            metal = Color(red: 0.84, green: 0.78, blue: 0.66)
+            accent = Color(red: 0.85, green: 0.52, blue: 0.20)
             primaryText = Color.black.opacity(0.84)
             secondaryText = Color.black.opacity(0.55)
         case .turntableOnly:
@@ -184,6 +185,37 @@ struct VinylFallbackRoom: View {
                     .frame(height: size.height * 0.34)
             }
         }
+    }
+}
+
+/// Warm film grade: vignette, amber tint and fine grain so the photo and the deck share one light.
+struct VinylFilmGrade: View {
+    let variant: VinylSceneVariant
+    var body: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            ZStack {
+                Color(red: 1.0, green: 0.72, blue: 0.42).opacity(0.07).blendMode(.multiply)
+                RadialGradient(
+                    colors: [.clear, .black.opacity(0.38)],
+                    center: .center,
+                    startRadius: size.width * 0.28,
+                    endRadius: size.width * 0.72
+                )
+                LinearGradient(colors: [.black.opacity(0.22), .clear, .clear, .black.opacity(0.42)], startPoint: .top, endPoint: .bottom)
+                Canvas { ctx, s in
+                    for i in 0..<900 {
+                        let x = (sin(Double(i) * 12.9898) * 43758.5453).truncatingRemainder(dividingBy: 1)
+                        let y = (sin(Double(i) * 78.233) * 12543.123).truncatingRemainder(dividingBy: 1)
+                        let px = abs(x) * s.width
+                        let py = abs(y) * s.height
+                        ctx.fill(Path(CGRect(x: px, y: py, width: 1.1, height: 1.1)), with: .color(.white.opacity(0.035)))
+                    }
+                }
+                .opacity(0.5)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -282,8 +314,8 @@ struct VinylDeckView: View {
                             progress: progress,
                             palette: palette
                         )
-                        .frame(width: size.width * 0.365)
-                        .offset(x: size.width * 0.335, y: size.height * 0.848)
+                        .frame(width: size.width * 0.36)
+                        .offset(x: size.width * 0.335, y: size.height * 0.925)
                     }
                 }
                 .frame(width: size.width, height: size.height)
@@ -324,10 +356,10 @@ private struct VinylDeckCanvas: View {
     private let unitHeight: CGFloat = 620
 
     // Deck geometry in unit space.
-    private let plinth = CGRect(x: 252, y: 300, width: 632, height: 264)
-    private let discCenter = CGPoint(x: 452, y: 412)
-    private let discRadius: CGFloat = 108
-    private let pivot = CGPoint(x: 824, y: 346)
+    private let plinth = CGRect(x: 252, y: 300, width: 632, height: 252)
+    private let discCenter = CGPoint(x: 440, y: 398)
+    private let discRadius: CGFloat = 138
+    private let pivot = CGPoint(x: 830, y: 348)
 
     var body: some View {
         Canvas { context, size in
@@ -335,7 +367,8 @@ private struct VinylDeckCanvas: View {
             let centre = CGPoint(x: discCenter.x * u, y: discCenter.y * u)
             let radius = discRadius * u
             let plinthRect = plinth.scaled(u)
-            let woodRect = CGRect(x: 232, y: 520, width: 672, height: 96).scaled(u)
+            let woodRect = CGRect(x: 232, y: 528, width: 672, height: 88).scaled(u)
+            drawContactShadow(context: &context, centre: CGPoint(x: 568 * u, y: 612 * u), u: u)
             let pivotPoint = CGPoint(x: pivot.x * u, y: pivot.y * u)
 
             drawWoodCase(context: &context, rect: woodRect, u: u)
@@ -371,6 +404,22 @@ private struct VinylDeckCanvas: View {
                 with: .color(.black.opacity(0.16)),
                 lineWidth: max(0.8, 1.2 * u)
             )
+            // Plinth thickness and warm lamp pool on the right cheek.
+            context.fill(
+                Path(roundedRect: CGRect(x: plinthRect.minX, y: plinthRect.maxY - 10 * u, width: plinthRect.width, height: 10 * u), cornerRadius: 5 * u),
+                with: .color(palette.plinthEdge.opacity(0.85))
+            )
+            context.blendMode = .screen
+            context.fill(
+                Path(roundedRect: plinthRect, cornerRadius: 20 * u),
+                with: .radialGradient(
+                    Gradient(colors: [Color(red: 1.0, green: 0.76, blue: 0.42).opacity(0.22), .clear]),
+                    center: CGPoint(x: plinthRect.maxX - 70 * u, y: plinthRect.minY + 70 * u),
+                    startRadius: 0,
+                    endRadius: 260 * u
+                )
+            )
+            context.blendMode = .normal
 
             // Record well.
             context.fill(
@@ -391,6 +440,20 @@ private struct VinylDeckCanvas: View {
             drawControls(context: &context, plinth: plinthRect, u: u)
         }
         .drawingGroup(opaque: false)
+    }
+
+    private func drawContactShadow(context: inout GraphicsContext, centre: CGPoint, u: CGFloat) {
+        context.blendMode = .multiply
+        context.fill(
+            Path(ellipseIn: CGRect(x: centre.x - 320 * u, y: centre.y - 14 * u, width: 640 * u, height: 28 * u)),
+            with: .radialGradient(
+                Gradient(colors: [.black.opacity(0.55), .clear]),
+                center: centre,
+                startRadius: 0,
+                endRadius: 320 * u
+            )
+        )
+        context.blendMode = .normal
     }
 
     private func drawWoodCase(context: inout GraphicsContext, rect: CGRect, u: CGFloat) {
@@ -473,13 +536,19 @@ private struct VinylDeckCanvas: View {
                 Path(ellipseIn: discRect(centre: centre, radius: radius)),
                 with: .radialGradient(
                     Gradient(colors: [
-                        Color(white: 0.155), Color(white: 0.045),
-                        Color(white: 0.085), Color(white: 0.035),
+                        Color(white: 0.10), Color(white: 0.018),
+                        Color(white: 0.055), Color(white: 0.012),
                     ]),
                     center: centre,
                     startRadius: radius * 0.2,
                     endRadius: radius
                 )
+            )
+            // Track band and lead-in ring catch the lamp.
+            layer.stroke(
+                Path(ellipseIn: discRect(centre: centre, radius: radius * 0.62)),
+                with: .color(Color(red: 1.0, green: 0.80, blue: 0.50).opacity(0.10)),
+                lineWidth: radius * 0.10
             )
 
             // Micro-grooves.
@@ -487,7 +556,7 @@ private struct VinylDeckCanvas: View {
             for index in 0..<grooveCount {
                 let fraction = CGFloat(index) / CGFloat(grooveCount)
                 let ringRadius = radius * (0.30 + 0.675 * fraction)
-                let alpha = 0.055 + 0.065 * Double(1 - fraction)
+                let alpha = 0.10 + 0.11 * Double(1 - fraction)
                 layer.stroke(
                     Path(ellipseIn: discRect(centre: centre, radius: ringRadius)),
                     with: .color(.white.opacity(alpha)),
@@ -597,7 +666,7 @@ private struct VinylDeckCanvas: View {
             x: centre.x + cos(bearing) * grooveRadius,
             y: centre.y + sin(bearing) * grooveRadius
         )
-        let restPoint = CGPoint(x: 806 * u, y: 518 * u)
+        let restPoint = CGPoint(x: 748 * u, y: 522 * u)
         let fraction = CGFloat(min(max(armFraction, 0), 1))
         let stylus = CGPoint(
             x: restPoint.x + (groovePoint.x - restPoint.x) * fraction,
@@ -622,8 +691,8 @@ private struct VinylDeckCanvas: View {
         var tube = Path()
         tube.move(to: back)
         tube.addLine(to: stylus)
-        context.stroke(tube, with: .color(Color(white: 0.24)), lineWidth: max(2, 6.4 * u))
-        context.stroke(tube, with: .color(palette.metal), lineWidth: max(1.2, 4.0 * u))
+        context.stroke(tube, with: .color(Color(white: 0.20)), lineWidth: max(2.5, 8.2 * u))
+        context.stroke(tube, with: .color(palette.metal), lineWidth: max(1.5, 5.2 * u))
 
         // Counterweight behind the bearing.
         context.stroke(
@@ -799,6 +868,9 @@ private struct VinylAlbumSleeve: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: size.width * 0.02, style: .continuous))
                 .blendMode(.overlay)
+                Color(red: 1.0, green: 0.74, blue: 0.42).opacity(0.10)
+                    .clipShape(RoundedRectangle(cornerRadius: size.width * 0.02, style: .continuous))
+                    .blendMode(.multiply)
 
                 // The wooden easel rail the sleeve leans on.
                 RoundedRectangle(cornerRadius: size.width * 0.012, style: .continuous)
@@ -832,12 +904,12 @@ private struct VinylNowPlayingStrip: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(track?.snapshot.title ?? "Nothing playing")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(palette.primaryText)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(red: 1.0, green: 0.86, blue: 0.62))
                         .lineLimit(1)
                     Text(track?.snapshot.artist ?? "Play Music or Spotify")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(palette.secondaryText)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.50).opacity(0.72))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
@@ -861,12 +933,14 @@ private struct VinylNowPlayingStrip: View {
             }
             .frame(height: 2)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(Color.black.opacity(0.22))
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color(red: 0.10, green: 0.06, blue: 0.04).opacity(0.82))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color(red: 0.98, green: 0.72, blue: 0.36).opacity(0.35), lineWidth: 0.8))
         )
+        .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
     }
 
     private static func clock(_ seconds: Double) -> String {
