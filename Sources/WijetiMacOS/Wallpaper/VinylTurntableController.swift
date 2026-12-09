@@ -33,6 +33,8 @@ final class VinylTurntableController {
     private var artworkImage: NSImage?
     private var conditions = MachineConditions()
     private var displayAsleep = false
+    private var lastGuardSignature = "<initial>"
+    private var lastPaintedAnimating: Bool?
     private(set) var lastReasons: [PauseReason] = []
 
     var onStateChange: (() -> Void)?
@@ -157,6 +159,12 @@ final class VinylTurntableController {
     private func sampleGuards() {
         conditions = DesktopGuardSampler.conditions()
         lastReasons = PlaybackGuard.reasons(guards: settings.guards, conditions: conditions)
+        let signature = lastReasons.map(\.rawValue).sorted().joined(separator: ",")
+        if signature != lastGuardSignature {
+            lastGuardSignature = signature
+            NSLog("vinyl turntable: guards %@ coverage %.2f",
+                  signature.isEmpty ? "clear" : signature, conditions.coverage)
+        }
     }
 
     // MARK: - Surfaces
@@ -181,6 +189,12 @@ final class VinylTurntableController {
                 bridge: bridge
             )
             surfaces[uuid] = surface
+            if isAnimating != lastPaintedAnimating {
+                lastPaintedAnimating = isAnimating
+                NSLog("vinyl turntable: animating=%@ asleep=%@ reasons=%@",
+                      isAnimating ? "1" : "0", displayAsleep ? "1" : "0",
+                      lastReasons.map(\.rawValue).joined(separator: ","))
+            }
             surface.update(
                 config: settings.scene,
                 track: latestTrack,

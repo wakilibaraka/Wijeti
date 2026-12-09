@@ -623,6 +623,27 @@ private struct VinylDeckCanvas: View {
                 with: .color(.white.opacity(0.22)),
                 lineWidth: max(0.7, 0.9 * u)
             )
+            // Printed band on the label. It turns with the record, so the spin is readable even
+            // when the artwork is a plain, symmetric image.
+            layer.drawLayer { bandLayer in
+                bandLayer.addFilter(.shadow(color: .black.opacity(0.55), radius: 2 * u, x: 0, y: 1.2 * u))
+                let bandText = bandLayer.resolve(
+                    Text("WIJETI · 33⅓")
+                        .font(.system(size: max(5, labelRadius * 0.235), weight: .semibold))
+                        .foregroundStyle(Color(red: 0.98, green: 0.94, blue: 0.85).opacity(0.92))
+                )
+                bandLayer.draw(bandText, at: CGPoint(x: centre.x, y: centre.y + labelRadius * 0.60))
+            }
+            // Stamped matrix mark in the lead-out, a small asymmetry a real record carries.
+            var matrix = Path()
+            matrix.addArc(
+                center: centre,
+                radius: radius * 0.935,
+                startAngle: .degrees(-74),
+                endAngle: .degrees(-40),
+                clockwise: false
+            )
+            layer.stroke(matrix, with: .color(.white.opacity(0.42)), lineWidth: max(0.9, 1.8 * u))
             let holeRadius = radius * 0.021
             layer.fill(
                 Path(ellipseIn: discRect(centre: centre, radius: holeRadius)),
