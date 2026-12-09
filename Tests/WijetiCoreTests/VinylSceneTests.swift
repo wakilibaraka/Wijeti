@@ -267,6 +267,32 @@ final class VinylSceneTests: XCTestCase {
         XCTAssertTrue(decisions.isEmpty)
     }
 
+    // MARK: Frame policy
+
+    func testAPausedSceneDrawsThroughTheCoastThenStops() {
+        // While playing the deck needs every frame.
+        XCTAssertTrue(VinylFramePolicy.shouldDraw(animating: true, settled: false))
+        // Paused, but still coasting or swinging home: keep drawing.
+        XCTAssertTrue(VinylFramePolicy.shouldDraw(animating: true, settled: false))
+        // Settled: no frame is needed, so the loop must be paused.
+        XCTAssertFalse(VinylFramePolicy.shouldDraw(animating: true, settled: true))
+        // A guard (covered desk, sleeping display, battery) always stops the loop.
+        XCTAssertFalse(VinylFramePolicy.shouldDraw(animating: false, settled: false))
+        XCTAssertFalse(VinylFramePolicy.shouldDraw(animating: false, settled: true))
+    }
+
+    func testTheSettleDelayOutlastsTheCoastAndTheArmSwing() {
+        XCTAssertGreaterThan(
+            VinylFramePolicy.settleDelay,
+            VinylPlatter.coastTime * 4 + VinylTonearm.swingDuration
+        )
+        XCTAssertLessThan(VinylFramePolicy.settleDelay, 10)
+    }
+
+    func testAVinylSceneFramesPerSecondIsRealistic() {
+        XCTAssertEqual(VinylPlatter.degreesPerSecond(rpm: 33.33), 199.98, accuracy: 0.001)
+    }
+
     func testVinylDoesNotTouchOtherRoles() {
         let weather = RolePolicyWidget(id: "WeatherNow.widget", role: .weather)
         let clock = RolePolicyWidget(id: "DigitalClock.widget", role: .depthClock)

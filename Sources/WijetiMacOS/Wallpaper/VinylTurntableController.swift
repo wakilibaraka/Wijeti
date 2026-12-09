@@ -127,7 +127,10 @@ final class VinylTurntableController {
 
     // MARK: - Media
 
-    private func readTrack() {
+    /// Reads the media sources. Returns true when the surface needs a repaint, so an unchanged
+    /// paused reading does not rebuild the scene every poll.
+    @discardableResult
+    private func readTrack() -> Bool {
         let probed = nowPlayingProbe.track(maxAge: 1.8)
         let bridged: NowPlayingRichTrack? = {
             guard let snapshot = bridge.katiKatiState?.sharedData.nowPlaying,
@@ -140,18 +143,21 @@ final class VinylTurntableController {
         let changed = latestTrack?.snapshot != next?.snapshot
         if changed { trackSampledAt = Date() }
         latestTrack = next
-        applyArtwork(next?.artworkData)
+        let artworkChanged = applyArtwork(next?.artworkData)
         // Only on a track change, so the hero preview and the inspector follow the record without
         // posting on every poll.
         if changed {
             NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         }
+        return changed || artworkChanged
     }
 
-    private func applyArtwork(_ data: Data?) {
-        guard data != artworkData else { return }
+    /// Returns true when the artwork actually changed.
+    private func applyArtwork(_ data: Data?) -> Bool {
+        guard data != artworkData else { return false }
         artworkData = data
         artworkImage = data.flatMap(NSImage.init(data:))
+        return true
     }
 
     // MARK: - Guards
@@ -242,8 +248,7 @@ final class VinylTurntableController {
             let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.settings.isEnabled else { return }
-                    self.readTrack()
-                    self.rebuildSurfaces()
+                    if self.readTrack() { self.rebuildSurfaces() }
                 }
             }
             timer.tolerance = 0.4

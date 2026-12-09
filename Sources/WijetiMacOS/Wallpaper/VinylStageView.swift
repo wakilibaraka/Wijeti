@@ -11,6 +11,10 @@ struct VinylStageView: View {
     let animating: Bool
     var bottomInset: CGFloat = 0
 
+    /// Shared by the deck and the room glow: when the deck settles, the whole scene stops asking
+    /// for frames, so a paused wallpaper paints one still image and nothing else.
+    @StateObject private var activity = VinylSceneActivity()
+
     var body: some View {
         GeometryReader { geo in
             let deckWidth = min(geo.size.width * 0.64, 920) * config.clampedScale
@@ -22,7 +26,8 @@ struct VinylStageView: View {
                     track: track,
                     artwork: artwork,
                     sampledAt: sampledAt,
-                    animating: animating
+                    animating: animating,
+                    activity: activity
                 )
                 .frame(width: deckWidth, height: deckWidth * 0.60)
                 .padding(.bottom, max(10, bottomInset + 10))
@@ -51,7 +56,12 @@ struct VinylStageView: View {
                     .scaledToFill()
                     .frame(width: size.width, height: size.height)
                     .clipped()
-                VinylRoomGlow(variant: config.variant, animating: animating)
+                VinylRoomGlow(
+                    variant: config.variant,
+                    animating: animating,
+                    settled: activity.settled,
+                    activity: activity
+                )
             }
         } else {
             VinylFallbackRoom(variant: config.variant)
@@ -223,10 +233,24 @@ struct VinylFilmGrade: View {
 struct VinylRoomGlow: View {
     let variant: VinylSceneVariant
     let animating: Bool
+    var settled = false
+    var activity: VinylSceneActivity?
+
+    /// The phase the glow rests at: sin(0) is 0, so the bloom sits at its mean brightness and the
+    /// still frame keeps the colours the scene was designed around.
+    private static let restPhase: Double = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !animating)) { context in
-            let phase = context.date.timeIntervalSinceReferenceDate * 0.35
+        TimelineView(
+            .animation(
+                minimumInterval: 1.0 / 12.0,
+                paused: !VinylFramePolicy.shouldDraw(animating: animating, settled: settled)
+            )
+        ) { context in
+            let _ = activity?.glowFrame(at: context.date)
+            let phase = settled
+                ? Self.restPhase
+                : context.date.timeIntervalSinceReferenceDate * 0.35
             let sway = 0.035 * sin(phase)
             GeometryReader { geo in
                 ZStack {
@@ -261,12 +285,13 @@ struct VinylDeckView: View {
     let artwork: NSImage?
     let sampledAt: Date
     let animating: Bool
+    /// Observed, not just held: the deck must re-evaluate its TimelineView the moment the scene
+    /// settles, or the paused loop keeps asking for frames.
+    @ObservedObject var activity: VinylSceneActivity
 
     @StateObject private var motion = VinylMotionState()
-    /// True once the platter has coasted to a stop and the arm has parked, so the deck stops
-    /// asking for frames instead of redrawing a still picture 30 times a second.
-    @State private var settled = true
 
+    private var settled: Bool { activity.settled }
     private var isPlaying: Bool { track?.snapshot.isPlaying ?? false }
 
     private var activityKey: String { "\(animating)-\(isPlaying)" }
@@ -278,8 +303,14 @@ struct VinylDeckView: View {
         GeometryReader { geo in
             let size = geo.size
             let unit = size.width / 1000
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animating || settled)) { context in
+            TimelineView(
+                .animation(
+                    minimumInterval: 1.0 / 30.0,
+                    paused: !VinylFramePolicy.shouldDraw(animating: animating, settled: settled)
+                )
+            ) { context in
                 let now = context.date
+                let _ = activity.deckFrame(at: now)
                 let progress = VinylTonearm.progress(
                     elapsed: track?.snapshot.elapsed,
                     duration: track?.snapshot.duration,
@@ -328,29 +359,30 @@ struct VinylDeckView: View {
         }
         .onAppear {
             motion.sync(isPlaying: isPlaying, animating: animating, at: Date())
-            settled = false
+            activity.setSettled(false)
         }
         .onChange(of: isPlaying) { _, playing in
             motion.sync(isPlaying: playing, animating: animating, at: Date())
-            if playing { settled = false }
+            if playing { activity.setSettled(false) }
         }
         .onChange(of: animating) { _, active in
             motion.sync(isPlaying: isPlaying, animating: active, at: Date())
-            settled = true
+            // A guard freezes the scene exactly, so nothing is left to draw. Coming back from a
+            // guard only resumes the loop when playback is running; the task below decides.
+            if !active { activity.setSettled(true) }
         }
         .task(id: activityKey) {
             // Keep drawing through the coast-down and the arm's swing home, then stop. The next
             // play, resize or guard change restarts the frames.
             guard animating else {
-                settled = true
+                activity.setSettled(true)
                 return
             }
-            settled = false
+            activity.setSettled(false)
             guard !isPlaying else { return }
-            let settleDelay = VinylPlatter.coastTime * 4 + VinylTonearm.swingDuration + 0.3
-            try? await Task.sleep(nanoseconds: UInt64(settleDelay * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(VinylFramePolicy.settleDelay * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            settled = true
+            activity.setSettled(true)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -989,6 +1021,58 @@ private struct VinylNowPlayingStrip: View {
     private static func clock(_ seconds: Double) -> String {
         let total = max(0, Int(seconds.rounded()))
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+// MARK: - Scene activity
+
+/// Shares one "the scene has settled" answer between the deck and the room glow, and counts the
+/// frames each one actually asks for so the still state can be checked at runtime.
+@MainActor
+final class VinylSceneActivity: ObservableObject {
+    @Published private(set) var settled = true
+
+    private var deckFrames = 0
+    private var glowFrames = 0
+    private var settledAt = Date()
+    /// SwiftUI re-evaluates a paused timeline when the view is invalidated. That is not a new
+    /// frame: only a new tick date counts, so the numbers below mean what they say.
+    private var lastDeckTick: Date?
+    private var lastGlowTick: Date?
+
+    func setSettled(_ value: Bool) {
+        guard settled != value else { return }
+        settled = value
+        settledAt = Date()
+        NSLog("vinyl scene: %@ (%d deck frames, %d glow frames)",
+              value ? "settled, frames paused" : "drawing again",
+              deckFrames, glowFrames)
+    }
+
+    /// A frame that arrives once the scene has settled is a defect: the timeline should be paused.
+    private func noteFrameIfSettled(_ kind: String) {
+        guard settled, Date().timeIntervalSince(settledAt) > 1 else { return }
+        NSLog("vinyl scene: unexpected %@ frame while settled", kind)
+    }
+
+    /// One deck timeline frame. Logs rarely, so a running loop is visible in the log and a
+    /// stopped loop is visibly absent.
+    func deckFrame(at date: Date) {
+        guard date != lastDeckTick else { return }
+        lastDeckTick = date
+        deckFrames += 1
+        noteFrameIfSettled("deck")
+        guard deckFrames.isMultiple(of: 300) else { return }
+        NSLog("vinyl scene: deck frame %d settled=%@", deckFrames, settled ? "1" : "0")
+    }
+
+    func glowFrame(at date: Date) {
+        guard date != lastGlowTick else { return }
+        lastGlowTick = date
+        glowFrames += 1
+        noteFrameIfSettled("glow")
+        guard glowFrames.isMultiple(of: 120) else { return }
+        NSLog("vinyl scene: glow frame %d settled=%@", glowFrames, settled ? "1" : "0")
     }
 }
 

@@ -66,6 +66,22 @@ public struct VinylPlatter: Equatable, Sendable {
     public var isStopped: Bool { abs(velocity) < 0.5 && targetVelocity == 0 }
 }
 
+/// When the scene still needs new frames, and when it may rest on one still image.
+///
+/// The platter coasts down analytically and the arm eases home, so the scene must keep drawing
+/// for a while after playback stops. Once both have finished nothing changes on screen, and a
+/// wallpaper that keeps asking for frames would burn power for a picture nobody can see move.
+public enum VinylFramePolicy {
+    /// Long enough for the coast-down and the arm swing to finish, plus a margin for a slow frame.
+    public static let settleDelay: TimeInterval =
+        VinylPlatter.coastTime * 4 + VinylTonearm.swingDuration + 0.3
+
+    /// Drawing is needed only while the surface is allowed to animate and has not settled yet.
+    public static func shouldDraw(animating: Bool, settled: Bool) -> Bool {
+        animating && !settled
+    }
+}
+
 /// Where the stylus sits, and where the arm points.
 public enum VinylTonearm {
     /// Off the record, behind the platter.
