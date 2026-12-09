@@ -263,8 +263,13 @@ struct VinylDeckView: View {
     let animating: Bool
 
     @StateObject private var motion = VinylMotionState()
+    /// True once the platter has coasted to a stop and the arm has parked, so the deck stops
+    /// asking for frames instead of redrawing a still picture 30 times a second.
+    @State private var settled = true
 
     private var isPlaying: Bool { track?.snapshot.isPlaying ?? false }
+
+    private var activityKey: String { "\(animating)-\(isPlaying)" }
     private var palette: VinylPalette {
         VinylPalette(variant: config.variant, hidesBackground: config.resolvedHidesBackground)
     }
@@ -273,7 +278,7 @@ struct VinylDeckView: View {
         GeometryReader { geo in
             let size = geo.size
             let unit = size.width / 1000
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animating)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animating || settled)) { context in
                 let now = context.date
                 let progress = VinylTonearm.progress(
                     elapsed: track?.snapshot.elapsed,
@@ -323,12 +328,29 @@ struct VinylDeckView: View {
         }
         .onAppear {
             motion.sync(isPlaying: isPlaying, animating: animating, at: Date())
+            settled = false
         }
-        .onChange(of: isPlaying) { _, _ in
-            motion.sync(isPlaying: isPlaying, animating: animating, at: Date())
+        .onChange(of: isPlaying) { _, playing in
+            motion.sync(isPlaying: playing, animating: animating, at: Date())
+            if playing { settled = false }
         }
-        .onChange(of: animating) { _, _ in
-            motion.sync(isPlaying: isPlaying, animating: animating, at: Date())
+        .onChange(of: animating) { _, active in
+            motion.sync(isPlaying: isPlaying, animating: active, at: Date())
+            settled = true
+        }
+        .task(id: activityKey) {
+            // Keep drawing through the coast-down and the arm's swing home, then stop. The next
+            // play, resize or guard change restarts the frames.
+            guard animating else {
+                settled = true
+                return
+            }
+            settled = false
+            guard !isPlaying else { return }
+            let settleDelay = VinylPlatter.coastTime * 4 + VinylTonearm.swingDuration + 0.3
+            try? await Task.sleep(nanoseconds: UInt64(settleDelay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            settled = true
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
