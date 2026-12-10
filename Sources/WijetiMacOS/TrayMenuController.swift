@@ -31,7 +31,8 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     private var popoverController: MenuBarPopoverController?
     private let weather = MenuBarWeatherProvider()
     private var weatherTimer: Timer?
-    private var lastStatusInput: MenuBarStatusInput?
+    private var trackTimer: Timer?
+    private var refreshCoordinator: MenuBarRefreshCoordinator?
 
     public var onShowPreferences: (() -> Void)?
     public var onOpenLibrary: (() -> Void)?
@@ -194,6 +195,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         statusMenu = menu
         MainActor.assumeIsolated { wireMenuBarSurface() }
         refreshStatus()
+        refreshStatusItem()
         NSLog(
             "tray installed: %d menu item(s) [%@]",
             menu.numberOfItems,
@@ -242,22 +244,21 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         statusItem?.button?.toolTip = "Wijeti — \(health.label)"
         refreshActiveWidgets()
         refreshVideoMenu()
-        refreshStatusItem()
     }
 
     // MARK: - Menu bar status item
 
     @MainActor
     private func wireMenuBarSurface() {
-        weather.onUpdate = { [weak self] in self?.refreshStatus() }
-        // Selector-based observers rather than blocks: the callback is already on the main
-        // queue, so no Sendable capture is needed to reach the controller.
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(menuBarPreferencesChanged),
-            name: MenuBarPreferences.didChangeNotification,
-            object: nil
-        )
+        // The provider posts its own notification after a fetch, so the coordinator owns every
+        // redraw path instead of this closure calling one surface directly.
+        weather.onUpdate = nil
+        let coordinator = MenuBarRefreshCoordinator { [weak self] in
+            self?.refreshStatus()
+            self?.refreshStatusItemOnMain()
+        }
+        coordinator.start()
+        refreshCoordinator = coordinator
         // The status glyph is not a template image, so it does not repaint itself when the menu
         // bar switches between light and dark. This is the system's own signal for that switch.
         DistributedNotificationCenter.default().addObserver(
@@ -269,8 +270,17 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func menuBarPreferencesChanged() {
-        lastStatusInput = nil
         refreshStatus()
+        refreshStatusItem()
+    }
+
+    /// Public so the app's lifecycle hooks can redraw after the server starts or stops.
+    public func refreshStatusItem() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { refreshStatusItemOnMain() }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.refreshStatusItemOnMain() }
+        }
     }
 
     /// Builds the popover the first time it is needed, so a user who only ever right-clicks never
@@ -300,7 +310,6 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
             controller?.close()
             self?.onQuit?()
         }
-        controller.model.onModeChanged = { [weak self] in self?.refreshStatusItem() }
         popoverController = controller
         return controller
     }
@@ -353,36 +362,40 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         item.menu = nil
     }
 
-    private func refreshStatusItem() {
-        if Thread.isMainThread {
-            MainActor.assumeIsolated { refreshStatusItemOnMain() }
-        } else {
-            DispatchQueue.main.async { [weak self] in self?.refreshStatusItem() }
-        }
-    }
-
     @MainActor
     private func refreshStatusItemOnMain() {
         guard let button = statusItem?.button else { return }
         let preferences = MenuBarPreferences.load()
-        // The status item refreshes on the 1 Hz state poll; a 15 s adapter cache keeps the music
-        // glance live without spawning the MediaRemote helper every few seconds.
-        let track = preferences.mode == .nowPlaying ? host.nowPlayingTrack(maxAge: 15) : nil
+        // An adaptive item may show music, so read the track for it as well. The 15 s cache
+        // keeps the MediaRemote helper cheap; the track timer below asks again sooner while a
+        // music-aware mode is on screen.
+        let wantsTrack = preferences.mode == .adaptive || preferences.mode == .nowPlaying
+        let track = wantsTrack ? host.nowPlayingTrack(maxAge: 15) : nil
+        let usesFahrenheit = preferences.temperatureUnit.usesFahrenheit(
+            widgetValue: weather.usesFahrenheit
+        )
         let input = MenuBarStatusBuilder.input(
             host: host,
             mode: preferences.mode,
             temperature: weather.celsius,
-            fahrenheit: weather.usesFahrenheit,
+            fahrenheit: usesFahrenheit,
             track: track
         )
         updateWeatherTimer(mode: preferences.mode)
-        guard input != lastStatusInput else { return }
-        lastStatusInput = input
+        updateTrackTimer(mode: preferences.mode)
 
+        let content = MenuBarStatusFormatter.adaptiveContent(for: input)
+        let artwork: NSImage? = {
+            guard content.isMusic || (preferences.mode == .nowPlaying && input.isTrackPlaying),
+                  preferences.showsArtwork
+            else { return nil }
+            return track?.artworkData.flatMap(NSImage.init(data:))
+        }()
         let title = MenuBarStatusFormatter.title(for: input)
         button.image = MenuBarStatusIcon.image(
             symbolName: MenuBarStatusFormatter.symbolName(for: input),
-            tone: MenuBarStatusFormatter.dotTone(input)
+            tone: MenuBarStatusFormatter.dotTone(input),
+            artwork: artwork
         )
         button.attributedTitle = Self.statusTitle(title)
         statusItem?.length = title == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
@@ -400,10 +413,10 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         )
     }
 
-    /// Only the weather glance needs its own refresh; the rest ride existing notifications.
+    /// Only modes that can show a temperature need the weather timer.
     @MainActor
     private func updateWeatherTimer(mode: MenuBarDisplayMode) {
-        guard mode == .weatherGlance else {
+        guard mode == .weatherGlance || mode == .adaptive else {
             weatherTimer?.invalidate()
             weatherTimer = nil
             return
@@ -419,6 +432,24 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         )
         timer.tolerance = 60
         weatherTimer = timer
+    }
+
+    /// macOS has no public now-playing change notification. While the item can show music, ask
+    /// the cached probe again every 8 s; it posts `nowPlayingDidChangeNotification` only when the
+    /// answer really changed, so this timer is a read, not an unconditional redraw.
+    @MainActor
+    private func updateTrackTimer(mode: MenuBarDisplayMode) {
+        guard mode == .adaptive || mode == .nowPlaying else {
+            trackTimer?.invalidate()
+            trackTimer = nil
+            return
+        }
+        guard trackTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshStatusItemOnMain() }
+        }
+        timer.tolerance = 2
+        trackTimer = timer
     }
 
     @objc private func refreshWeatherNow() {

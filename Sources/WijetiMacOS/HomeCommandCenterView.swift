@@ -676,6 +676,7 @@ private struct HomeGuardsCard: View {
 private enum HomeSettingsFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case general = "General"
+    case menuBar = "Menu Bar"
     case automation = "Automation"
     case placementAndGuards = "Placement & Guards"
     case permissionsAndData = "Permissions & Data"
@@ -745,6 +746,9 @@ private struct HomeSystemSettingsSection: View {
                 if showsCard(.general) {
                     generalAndUpdatesCard
                 }
+                if showsCard(.menuBar) {
+                    menuBarCard
+                }
                 if showsCard(.automation) {
                     AutomationSettingsCard(settingsDirectory: model.settingsDirectoryURL)
                 }
@@ -808,21 +812,6 @@ private struct HomeSystemSettingsSection: View {
                 disabled: !updates.isAvailable
             )
 
-            HStack(spacing: 8) {
-                Text("Menu Bar style")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 6)
-                BentoPillPicker(
-                    options: MenuBarDisplayMode.allCases,
-                    selection: Binding(
-                        get: { model.menuBarDisplayMode },
-                        set: { model.setMenuBarDisplayMode($0) }
-                    ),
-                    label: \.title
-                )
-            }
-
             Spacer(minLength: 0)
 
             HStack(spacing: 8) {
@@ -842,7 +831,179 @@ private struct HomeSystemSettingsSection: View {
         .bentoCardSurface()
     }
 
-    // MARK: 2. Desktop Placement & Guards
+    // MARK: 2. Menu Bar
+
+    private func menuBarModeTitle(_ mode: MenuBarDisplayMode) -> String {
+        switch mode {
+        case .adaptive: return WijetiL10n.localized(.menuBarModeAuto)
+        case .phasePulse: return WijetiL10n.localized(.menuBarModePhase)
+        case .weatherGlance: return WijetiL10n.localized(.menuBarModeWeather)
+        case .nowPlaying: return WijetiL10n.localized(.menuBarModeMusic)
+        case .minimal: return WijetiL10n.localized(.menuBarModeMinimal)
+        }
+    }
+
+    private func menuBarUnitTitle(_ unit: MenuBarTemperatureUnit) -> String {
+        switch unit {
+        case .matchWidgets: return WijetiL10n.localized(.menuBarUnitsMatch)
+        case .celsius: return WijetiL10n.localized(.menuBarUnitsCelsius)
+        case .fahrenheit: return WijetiL10n.localized(.menuBarUnitsFahrenheit)
+        }
+    }
+
+    private var menuBarPreviewInput: MenuBarStatusInput {
+        let usesFahrenheit = model.menuBarTemperatureUnit.usesFahrenheit(
+            widgetValue: sources.units == .imperial
+        )
+        switch model.menuBarDisplayMode {
+        case .adaptive:
+            return MenuBarStatusInput(
+                mode: .adaptive, phase: .sunset, engine: .depth,
+                temperatureCelsius: 24, usesFahrenheit: usesFahrenheit,
+                trackTitle: "Midnight City", isTrackPlaying: true
+            )
+        case .phasePulse:
+            return MenuBarStatusInput(
+                mode: .phasePulse, phase: .sunset, engine: .depth,
+                usesFahrenheit: usesFahrenheit
+            )
+        case .weatherGlance:
+            return MenuBarStatusInput(
+                mode: .weatherGlance, phase: .sunset, engine: .depth,
+                temperatureCelsius: 24, usesFahrenheit: usesFahrenheit
+            )
+        case .nowPlaying:
+            return MenuBarStatusInput(
+                mode: .nowPlaying, phase: .sunset, engine: .depth,
+                temperatureCelsius: 24, usesFahrenheit: usesFahrenheit,
+                trackTitle: "Midnight City", isTrackPlaying: true
+            )
+        case .minimal:
+            return MenuBarStatusInput(mode: .minimal, phase: .sunset, engine: .depth)
+        }
+    }
+
+    /// A small gradient cover so the artwork switch has something to show before a track plays.
+    private var menuBarSampleArtwork: NSImage {
+        let image = NSImage(size: NSSize(width: 32, height: 32))
+        image.lockFocus()
+        let gradient = NSGradient(colors: [
+            NSColor(srgbRed: 0.22, green: 0.45, blue: 0.86, alpha: 1),
+            NSColor(srgbRed: 0.87, green: 0.35, blue: 0.55, alpha: 1),
+        ])
+        gradient?.draw(in: NSRect(x: 0, y: 0, width: 32, height: 32), angle: 45)
+        image.unlockFocus()
+        return image
+    }
+
+    private var menuBarCard: some View {
+        let input = menuBarPreviewInput
+        let content = MenuBarStatusFormatter.adaptiveContent(for: input)
+        let showsArtwork = model.menuBarShowsArtwork && content.isMusic
+        let previewImage = MenuBarStatusIcon.image(
+            symbolName: MenuBarStatusFormatter.symbolName(for: input),
+            tone: MenuBarStatusFormatter.dotTone(input),
+            artwork: showsArtwork ? menuBarSampleArtwork : nil
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(WijetiL10n.localized(.homeMenuBarTitle), systemImage: "menubar.rectangle")
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                AppStatusBadge(
+                    text: menuBarModeTitle(model.menuBarDisplayMode),
+                    tone: .neutral
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(WijetiL10n.localized(.menuBarPreview).uppercased())
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(.tertiary)
+                HStack(spacing: 5) {
+                    Image(nsImage: previewImage)
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                    if let title = MenuBarStatusFormatter.title(for: input) {
+                        Text(title)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(AppColor.bentoElevated(isDark: isDark))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(AppColor.bentoHairline(isDark: isDark), lineWidth: 1)
+                )
+            }
+
+            HStack(spacing: 8) {
+                Text(WijetiL10n.localized(.menuBarStatusStyle))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                Picker("", selection: Binding(
+                    get: { model.menuBarDisplayMode },
+                    set: { model.setMenuBarDisplayMode($0) }
+                )) {
+                    ForEach(MenuBarDisplayMode.allCases) { mode in
+                        Text(menuBarModeTitle(mode)).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: 160)
+            }
+
+            BentoToggleRow(
+                title: WijetiL10n.localized(.menuBarShowArtwork),
+                subtitle: WijetiL10n.localized(.menuBarShowArtworkHint),
+                isOn: Binding(
+                    get: { model.menuBarShowsArtwork },
+                    set: { model.setMenuBarShowsArtwork($0) }
+                )
+            )
+
+            HStack(spacing: 8) {
+                Text(WijetiL10n.localized(.menuBarTemperatureUnit))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                Picker("", selection: Binding(
+                    get: { model.menuBarTemperatureUnit },
+                    set: { model.setMenuBarTemperatureUnit($0) }
+                )) {
+                    ForEach(MenuBarTemperatureUnit.allCases) { unit in
+                        Text(menuBarUnitTitle(unit)).tag(unit)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: 150)
+            }
+
+            Text(WijetiL10n.localized(.menuBarClickHint))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .bentoCardSurface()
+    }
+
+    // MARK: 3. Desktop Placement & Guards
 
     private var placementAndGuardsCard: some View {
         VStack(alignment: .leading, spacing: 10) {

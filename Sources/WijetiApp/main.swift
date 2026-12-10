@@ -318,12 +318,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onboarding.onFinish = { [weak self] in self?.scheduleTakeoverCheck() }
         host.onServerStopped = { [weak self] in
             self?.tray.refreshStatus()
+            self?.tray.refreshStatusItem()
             if self?.library.window?.isVisible == true {
                 self?.library.model.preferencesModel.reload()
             }
         }
         host.onServerStarted = { [weak self] _ in
             self?.tray.refreshStatus()
+            self?.tray.refreshStatusItem()
             if self?.library.window?.isVisible == true {
                 self?.library.model.preferencesModel.reload()
             }

@@ -105,6 +105,21 @@ enum WijetiLocalizedStrings {
         case studioKatiKatiBridgeSidebar = "KatiKati Bridge"
         case studioCommunitySidebar = "Community"
         case homeSystemSettingsTitle = "System & Settings"
+        case homeMenuBarTitle = "Menu Bar"
+        case menuBarStatusStyle = "Status style"
+        case menuBarModeAuto = "Adaptive"
+        case menuBarModePhase = "Phase"
+        case menuBarModeWeather = "Weather (menu bar)"
+        case menuBarModeMusic = "Music"
+        case menuBarModeMinimal = "Minimal"
+        case menuBarShowArtwork = "Show album artwork"
+        case menuBarShowArtworkHint = "Show the current track’s cover in the status item."
+        case menuBarTemperatureUnit = "Temperature unit"
+        case menuBarUnitsMatch = "Match widgets"
+        case menuBarUnitsCelsius = "Celsius"
+        case menuBarUnitsFahrenheit = "Fahrenheit"
+        case menuBarClickHint = "Left-click opens quick controls. Right-click opens the classic menu."
+        case menuBarPreview = "Preview (menu bar)"
         case homeFixStalePermissionButton = "Fix Stale Permission…"
         case homeResetLayoutButton = "Reset Layout"
         case katikatiOriginalsSubtitle = "Built-in KatiKati desktop widgets, bundled and ready to add."
@@ -372,6 +387,7 @@ extension WijetiLocalizedStrings.Key {
             " (button)",
             " (help)",
             " (plain)",
+            " (menu bar)",
             " (automation)"
         ]
         for suffix in suffixes where text.hasSuffix(suffix) {

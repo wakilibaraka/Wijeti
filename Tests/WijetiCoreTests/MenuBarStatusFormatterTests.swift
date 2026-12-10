@@ -13,11 +13,14 @@ final class MenuBarStatusFormatterTests: XCTestCase {
 
     func testDefaultsArePhasePulseWithNoCalmAndTheBuiltInScene() {
         let prefs = MenuBarPreferences.load(defaults: scratchDefaults())
-        XCTAssertEqual(prefs.mode, .phasePulse)
+        XCTAssertEqual(prefs.mode, .adaptive)
         XCTAssertFalse(prefs.calmDesktop)
         // Interaction is opt-in: an unset key must keep the desktop clickable through widgets.
         XCTAssertFalse(prefs.interactiveWidgets)
         XCTAssertEqual(prefs.activeScenePresetID, MenuBarPreferences.defaultScenePresetID)
+        // Artwork is opt-out: an unset key must keep the cover visible.
+        XCTAssertTrue(prefs.showsArtwork)
+        XCTAssertEqual(prefs.temperatureUnit, .matchWidgets)
     }
 
     func testPreferencesRoundTrip() {
@@ -26,7 +29,9 @@ final class MenuBarStatusFormatterTests: XCTestCase {
             mode: .weatherGlance,
             calmDesktop: true,
             activeScenePresetID: "midnight-focus",
-            interactiveWidgets: true
+            interactiveWidgets: true,
+            showsArtwork: false,
+            temperatureUnit: .fahrenheit
         )
         saved.save(defaults: defaults)
         XCTAssertEqual(MenuBarPreferences.load(defaults: defaults), saved)
@@ -35,14 +40,97 @@ final class MenuBarStatusFormatterTests: XCTestCase {
     func testAnUnknownPersistedModeFallsBackToTheDefault() {
         let defaults = scratchDefaults()
         defaults.set("someFutureMode", forKey: MenuBarPreferences.modeKey)
-        XCTAssertEqual(MenuBarPreferences.load(defaults: defaults).mode, .phasePulse)
+        XCTAssertEqual(MenuBarPreferences.load(defaults: defaults).mode, .adaptive)
     }
 
-    func testDisplayModesCycleAndWrap() {
-        XCTAssertEqual(MenuBarDisplayMode.phasePulse.next, .weatherGlance)
-        XCTAssertEqual(MenuBarDisplayMode.weatherGlance.next, .nowPlaying)
-        XCTAssertEqual(MenuBarDisplayMode.nowPlaying.next, .minimal)
-        XCTAssertEqual(MenuBarDisplayMode.minimal.next, .phasePulse)
+    func testTemperatureUnitResolution() {
+        XCTAssertTrue(MenuBarTemperatureUnit.matchWidgets.usesFahrenheit(widgetValue: true))
+        XCTAssertFalse(MenuBarTemperatureUnit.matchWidgets.usesFahrenheit(widgetValue: false))
+        XCTAssertFalse(MenuBarTemperatureUnit.celsius.usesFahrenheit(widgetValue: true))
+        XCTAssertTrue(MenuBarTemperatureUnit.fahrenheit.usesFahrenheit(widgetValue: false))
+    }
+
+    func testAdaptiveContentPriority() {
+        let music = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .depth,
+            pauseReason: .hidden,
+            coverage: 0.74,
+            temperatureCelsius: 24,
+            trackTitle: "Everything In Its Right Place",
+            isTrackPlaying: true
+        )
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: music),
+            .music(title: "Everything In Its")
+        )
+
+        let guarded = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            pauseReason: .hidden,
+            coverage: 0.74,
+            temperatureCelsius: 24
+        )
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: guarded),
+            .guarded(reason: "74% covered")
+        )
+
+        let weather = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .depth,
+            temperatureCelsius: 24
+        )
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: weather),
+            .weather(temperature: "24°")
+        )
+
+        let phase = MenuBarStatusInput(mode: .adaptive, engine: .depth)
+        XCTAssertEqual(MenuBarStatusFormatter.adaptiveContent(for: phase), .phase)
+
+        let mark = MenuBarStatusInput(mode: .adaptive, engine: .none)
+        XCTAssertEqual(MenuBarStatusFormatter.adaptiveContent(for: mark), .mark)
+    }
+
+    func testAdaptiveManualPauseDoesNotClaimAGuard() {
+        let manual = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            isPaused: true,
+            pauseReason: .hidden,
+            coverage: 0.74
+        )
+        XCTAssertEqual(MenuBarStatusFormatter.adaptiveContent(for: manual), .phase)
+    }
+
+    func testAdaptiveTitleAndSymbolFollowTheChosenContent() {
+        let music = MenuBarStatusInput(
+            mode: .adaptive,
+            phase: .night,
+            engine: .depth,
+            trackTitle: "Short Song",
+            isTrackPlaying: true
+        )
+        XCTAssertEqual(MenuBarStatusFormatter.title(for: music), "Short Song")
+        XCTAssertEqual(MenuBarStatusFormatter.symbolName(for: music), "waveform")
+
+        let mark = MenuBarStatusInput(mode: .adaptive, engine: .none)
+        XCTAssertNil(MenuBarStatusFormatter.title(for: mark))
+        XCTAssertNil(MenuBarStatusFormatter.symbolName(for: mark))
+    }
+
+    func testAdaptiveGuardUsesTheReasonTitleOutsideOcclusion() {
+        let input = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            pauseReason: .lowPowerMode
+        )
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: input),
+            .guarded(reason: "Low Power Mode")
+        )
     }
 
     // MARK: Dot tone

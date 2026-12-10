@@ -79,7 +79,7 @@ final class MenuBarPopoverModel: ObservableObject {
         let visible: Bool
     }
 
-    @Published private(set) var mode: MenuBarDisplayMode = .phasePulse
+    @Published private(set) var mode: MenuBarDisplayMode = .adaptive
     @Published private(set) var calm = false
     @Published private(set) var phase: DepthPhaseKind = .day
     @Published private(set) var phaseOverride: DepthPhaseKind?
@@ -113,9 +113,6 @@ final class MenuBarPopoverModel: ObservableObject {
     var onOpenAddWidget: (() -> Void)?
     var onOpenWidgetsLibrary: (() -> Void)?
     var onQuit: (() -> Void)?
-    /// Called after the display-mode cycle so the status item can redraw immediately.
-    var onModeChanged: (() -> Void)?
-
     private weak var host: HostApp?
     private let store: WholeMacScenePresetStore
     private var timer: Timer?
@@ -377,16 +374,7 @@ final class MenuBarPopoverModel: ObservableObject {
         lockPreviewTimer = timer
     }
 
-    // MARK: Modes and surfaces
-
-    func cycleMode() {
-        var preferences = MenuBarPreferences.load()
-        preferences.mode = preferences.mode.next
-        preferences.save()
-        mode = preferences.mode
-        NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
-        onModeChanged?()
-    }
+    // MARK: Media
 
     func sendMediaCommand(_ command: MediaRemoteCommand) {
         host?.sendMediaCommand(command)

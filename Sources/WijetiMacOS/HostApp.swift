@@ -70,6 +70,9 @@ public final class HostApp {
     public var onShowOnboarding: (() -> Void)?
 
     public var onStateChange: ((WidgetStateResponse) -> Void)?
+    /// Posted when the system now-playing reading changes, so the menu bar redraws immediately.
+    public nonisolated static let nowPlayingDidChangeNotification =
+        Notification.Name("com.wijeti.nowPlayingDidChange")
     public var onServerStarted: ((Int) -> Void)?
     public var onServerStopped: (() -> Void)?
     public var onStatus: ((String) -> Void)?
@@ -126,6 +129,12 @@ public final class HostApp {
             captureURL: settingsDirectory.appendingPathComponent("WallpaperCapture.json")
         )
         mediaProbe = NowPlayingProbe()
+        mediaProbe.onRichUpdate = { _ in
+            NotificationCenter.default.post(
+                name: HostApp.nowPlayingDidChangeNotification,
+                object: nil
+            )
+        }
         lockScreen = LockScreenController(
             bridge: bridge,
             settingsURL: settingsDirectory.appendingPathComponent("LockScreen.json"),

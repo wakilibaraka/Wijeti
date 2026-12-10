@@ -481,6 +481,32 @@ public final class WidgetLibraryModel: ObservableObject {
         objectWillChange.send()
     }
 
+    public var menuBarShowsArtwork: Bool {
+        MenuBarPreferences.load().showsArtwork
+    }
+
+    public func setMenuBarShowsArtwork(_ shows: Bool) {
+        var prefs = MenuBarPreferences.load()
+        guard prefs.showsArtwork != shows else { return }
+        prefs.showsArtwork = shows
+        prefs.save()
+        NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
+        objectWillChange.send()
+    }
+
+    public var menuBarTemperatureUnit: MenuBarTemperatureUnit {
+        MenuBarPreferences.load().temperatureUnit
+    }
+
+    public func setMenuBarTemperatureUnit(_ unit: MenuBarTemperatureUnit) {
+        var prefs = MenuBarPreferences.load()
+        guard prefs.temperatureUnit != unit else { return }
+        prefs.temperatureUnit = unit
+        prefs.save()
+        NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
+        objectWillChange.send()
+    }
+
     var widgetInstances: [WidgetInstance] { host.coordinator.editableInstances }
 
     func selectWidgetInstance(_ id: String) {

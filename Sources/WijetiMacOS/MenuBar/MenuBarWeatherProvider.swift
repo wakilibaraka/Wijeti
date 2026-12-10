@@ -22,6 +22,8 @@ final class MenuBarWeatherProvider {
 
     static let refreshInterval: TimeInterval = 30 * 60
     static let failureRetryInterval: TimeInterval = 5 * 60
+    static let didChangeNotification =
+        Notification.Name("com.wijeti.menuBarWeatherDidChange")
 
     private(set) var reading: Reading?
     private var inFlight = false
@@ -79,6 +81,7 @@ final class MenuBarWeatherProvider {
             if reading != nil {
                 reading = nil
                 onUpdate?()
+                NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
             }
             return
         }
@@ -104,6 +107,7 @@ final class MenuBarWeatherProvider {
                     self.reading = Reading(celsius: celsius, fetchedAt: completedAt)
                 }
                 self.onUpdate?()
+                NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
             }
         }
     }

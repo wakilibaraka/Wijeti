@@ -477,20 +477,6 @@ struct MenuBarPopoverView: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
-            Button {
-                model.cycleMode()
-            } label: {
-                Label(model.mode.title, systemImage: "circle.lefthalf.filled")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(AppColor.skyAccent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(AppColor.skyAccent.opacity(0.14)))
-            }
-            .buttonStyle(.plain)
-            .help("Menu bar style: \(model.mode.title)")
-            .accessibilityLabel("Menu bar style, \(model.mode.title)")
-
             Spacer(minLength: 2)
 
             footerButton("square.grid.2x2", label: "Open Wijeti Studio") { model.openStudio() }

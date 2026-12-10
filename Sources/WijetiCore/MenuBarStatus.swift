@@ -66,7 +66,7 @@ public struct MenuBarStatusInput: Equatable, Sendable {
     public var isCalm: Bool
 
     public init(
-        mode: MenuBarDisplayMode = .phasePulse,
+        mode: MenuBarDisplayMode = .adaptive,
         phase: DepthPhaseKind = .day,
         engine: MenuBarEngineKind = .none,
         isPaused: Bool = false,
@@ -94,6 +94,28 @@ public struct MenuBarStatusInput: Equatable, Sendable {
     }
 }
 
+/// The one thing an adaptive status item shows, chosen by priority.
+public enum MenuBarAdaptiveContent: Equatable, Sendable {
+    case music(title: String)
+    case guarded(reason: String)
+    case weather(temperature: String)
+    case phase
+    case mark
+
+    /// Text beside the icon, or nil when the icon stands alone.
+    public var title: String? {
+        switch self {
+        case .music(let title), .guarded(let title), .weather(let title): return title
+        case .phase, .mark: return nil
+        }
+    }
+
+    public var isMusic: Bool {
+        if case .music = self { return true }
+        return false
+    }
+}
+
 /// Pure formatting for the menu-bar surfaces: no AppKit, no timers, no I/O.
 public enum MenuBarStatusFormatter {
     /// Track titles are the one unbounded string a status item can show.
@@ -115,11 +137,55 @@ public enum MenuBarStatusFormatter {
         case .minimal:
             // The hand-drawn Wijeti mark, not an SF Symbol.
             return nil
+        case .adaptive:
+            switch adaptiveContent(for: input) {
+            case .music: return "waveform"
+            case .mark: return nil
+            case .guarded, .weather, .phase: return symbolName(for: input.phase)
+            }
         case .nowPlaying where input.isTrackPlaying:
             return "waveform"
         case .phasePulse, .weatherGlance, .nowPlaying:
             return symbolName(for: input.phase)
         }
+    }
+
+    // MARK: Adaptive content
+
+    /// Chooses what the adaptive item shows, in priority order.
+    ///
+    /// 1. Music playing: the track title (and artwork, when the controller has it).
+    /// 2. A guard paused playback: a short reason, so the amber dot has a cause beside it.
+    /// 3. Weather available: the phase symbol and the temperature.
+    /// 4. A wallpaper is active: the phase symbol.
+    /// 5. Nothing is active: the Wijeti mark.
+    public static func adaptiveContent(for input: MenuBarStatusInput) -> MenuBarAdaptiveContent {
+        if input.isTrackPlaying,
+           let title = input.trackTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !title.isEmpty {
+            return .music(title: truncatedTrack(title))
+        }
+        if !input.isPaused, let reason = input.pauseReason {
+            return .guarded(reason: adaptivePauseReason(reason, input: input))
+        }
+        if let temperature = temperatureText(
+            celsius: input.temperatureCelsius,
+            fahrenheit: input.usesFahrenheit
+        ) {
+            return .weather(temperature: temperature)
+        }
+        if input.engine != .none {
+            return .phase
+        }
+        return .mark
+    }
+
+    /// A short reason for the adaptive item: "74% covered", not the popover's full sentence.
+    public static func adaptivePauseReason(_ reason: PauseReason, input: MenuBarStatusInput) -> String {
+        if reason == .hidden {
+            return "\(coveragePercent(input.coverage))% covered"
+        }
+        return reason.title
     }
 
     // MARK: Dot
@@ -139,6 +205,8 @@ public enum MenuBarStatusFormatter {
         switch input.mode {
         case .phasePulse, .minimal:
             return nil
+        case .adaptive:
+            return adaptiveContent(for: input).title
         case .weatherGlance:
             // Falls back to the phase-only item when no reading exists yet; the icon is already
             // the phase symbol, so an empty title is exactly `phasePulse`.

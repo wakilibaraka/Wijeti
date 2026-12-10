@@ -23,12 +23,50 @@ enum MenuBarStatusIcon {
     }
 
     /// Composite glyph + dot. `symbolName == nil` means the monochrome Wijeti mark (minimal mode).
-    static func image(symbolName: String?, tone: MenuBarDotTone) -> NSImage {
+    ///
+    /// When `artwork` is present it replaces the glyph and the dot: the cover is the status.
+    static func image(symbolName: String?, tone: MenuBarDotTone, artwork: NSImage? = nil) -> NSImage {
+        if let artwork, artwork.size.width > 0, artwork.size.height > 0 {
+            return artworkImage(artwork)
+        }
         guard let symbolName else { return mark(template: true) }
         let image = NSImage(size: size)
         image.lockFocus()
         draw(symbol: symbolName)
         drawDot(tone: tone)
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
+    }
+
+    /// A square crop of the cover, rounded and outlined so it reads on a light menu bar.
+    private static func artworkImage(_ artwork: NSImage) -> NSImage {
+        let image = NSImage(size: size)
+        image.lockFocus()
+        let rect = NSRect(x: 1, y: 1, width: 16, height: 16)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        let source = artwork.size
+        let side = min(source.width, source.height)
+        let crop = NSRect(
+            x: (source.width - side) / 2,
+            y: (source.height - side) / 2,
+            width: side,
+            height: side
+        )
+        artwork.draw(in: rect, from: crop, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+
+        // Half-pixel inset keeps the 1 pt border crisp on Retina displays.
+        let border = NSBezierPath(
+            roundedRect: rect.insetBy(dx: 0.5, dy: 0.5),
+            xRadius: 3.5,
+            yRadius: 3.5
+        )
+        NSColor.labelColor.withAlphaComponent(0.45).setStroke()
+        border.lineWidth = 1
+        border.stroke()
         image.unlockFocus()
         image.isTemplate = false
         return image

@@ -18,6 +18,8 @@ public final class DynamicWallpaperController {
 
     /// Called whenever active state, frame or message changes, for the studio and tray.
     public var onStateChange: (() -> Void)?
+    nonisolated static let didChangeNotification =
+        Notification.Name("com.wijeti.dynamicWallpaperDidChange")
     public var onWillActivate: (() -> Void)?
 
     private let store: DynamicPackStore
@@ -357,5 +359,6 @@ public final class DynamicWallpaperController {
 
     private func notify() {
         onStateChange?()
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 }
