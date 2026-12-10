@@ -582,9 +582,6 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 default: .warning
                 }
                 AppStatusBadge(text: w.riskLabel, tone: riskTone)
-                if w.isKatiKati {
-                    AppStatusBadge(text: "KatiKati", tone: .positive)
-                }
             }
 
             Text(w.description.isEmpty ? "Community desktop widget." : w.description)

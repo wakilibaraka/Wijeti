@@ -1492,9 +1492,9 @@ public final class ScreenCoordinator {
     public var dockStatus: String {
         guard let screen = NSScreen.main else { return "No display" }
         let bands = bridge.katiKatiState?.dockBands ?? []
-        guard !bands.isEmpty else { return "KatiKati dock: not published" }
+        guard !bands.isEmpty else { return "Dock: not published" }
         let height = Int(dockHeight(for: screen).rounded())
-        return "KatiKati dock: \(height) pt — widgets are not moved, you are warned when one overlaps"
+        return "Dock: \(height) pt — widgets are not moved, you are warned when one overlaps"
     }
 
     /// Writes where the cards actually are into `wijeti-state.json`, in Cocoa screen points, so

@@ -27,15 +27,9 @@ struct HomeCommandCenterView: View {
     @State private var heroSurface: HeroSurface = .desktop
     @State private var editingCanvas = false
     @State private var selectedCanvasWidgetID: String?
-    @State private var peerStatus: BridgePeerStatus = .notInstalled
-    @State private var delegatedSurfaces: [BridgeSurface] = []
     @State private var showingLockReveal = false
 
     private var isDark: Bool { colorScheme == .dark }
-
-    private var takeoverAssessment: TakeoverAssessment {
-        TakeoverAssessment(peerStatus: peerStatus, delegatedSurfaces: delegatedSurfaces)
-    }
 
     private var activeEngineTitle: String {
         if desktop.vinyl.isEnabled { return "Vinyl Turntable" }
@@ -58,7 +52,6 @@ struct HomeCommandCenterView: View {
                         desktop: desktop,
                         probe: probe,
                         sources: model.dataSourceSettings,
-                        takeoverAssessment: takeoverAssessment,
                         onNavigate: onNavigate
                     )
                     .id("home-system-settings")
@@ -68,7 +61,6 @@ struct HomeCommandCenterView: View {
             }
             .onAppear {
                 probe.refresh()
-                refreshBridge()
                 topology.refresh()
                 model.preferencesModel.reload()
                 if model.selectedSection == .settings {
@@ -89,11 +81,6 @@ struct HomeCommandCenterView: View {
             }
         }
         .background(AppColor.bentoCanvas(isDark: isDark))
-    }
-
-    private func refreshBridge() {
-        peerStatus = bridge.katiKatiStatus()
-        delegatedSurfaces = bridge.katiKatiState?.delegatedSurfaces ?? []
     }
 
     // MARK: - Hero Stage
@@ -389,7 +376,6 @@ struct HomeCommandCenterView: View {
         HStack(alignment: .top, spacing: 12) {
             guardsCard
             solarCard
-            layersAndKatiKatiCard
         }
     }
 
@@ -483,88 +469,6 @@ struct HomeCommandCenterView: View {
         .padding(13)
         .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
         .bentoCardSurface()
-    }
-
-    private var layersAndKatiKatiCard: some View {
-        let sortedInstalled = model.installed.sorted { ($0.visible ? 0 : 1, $0.title) < ($1.visible ? 0 : 1, $1.title) }
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Label("Active Layers & KatiKati", systemImage: "square.3.layers.3d")
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                BentoActionButton(title: "Add", symbol: "plus") {
-                    model.showAddWidgetSheet = true
-                }
-                Button("Bridge") { onNavigate(.katikatiBridge) }
-                    .controlSize(.small)
-                    .buttonStyle(.borderless)
-            }
-
-            layerRow("L3", "Widgets (\(model.installed.count)) & Music Dock",
-                     visible: desktop.depth.companions.showMusicDock,
-                     tab: .dock) {
-                desktop.updateDepth { $0.companions.showMusicDock.toggle() }
-            }
-            layerRow("L2", "Foreground Subject Mask",
-                     visible: desktop.depth.clockStyle.depthOcclusionEnabled,
-                     tab: .clock) {
-                desktop.updateDepth { $0.clockStyle.depthOcclusionEnabled.toggle() }
-            }
-            layerRow("L1", "Oversized 9:19 Depth Clock",
-                     visible: desktop.depth.clockStyle.opacity > 0.25,
-                     tab: .clock) {
-                desktop.updateDepth { $0.clockStyle.opacity = $0.clockStyle.opacity > 0.25 ? 0.20 : 0.52 }
-            }
-
-            if !sortedInstalled.isEmpty {
-                Divider()
-                ForEach(sortedInstalled.prefix(2)) { widget in
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(widget.visible ? AppTone.positive.color : .secondary.opacity(0.4))
-                            .frame(width: 6, height: 6)
-                        Text(WidgetTitleFormatter.displayTitle(id: widget.id, filePath: widget.folder))
-                            .font(.caption)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Button {
-                            model.setVisible(!widget.visible, for: widget.id)
-                        } label: {
-                            Image(systemName: widget.visible ? "eye" : "eye.slash")
-                                .font(.caption)
-                                .foregroundStyle(widget.visible ? AppColor.skyText(isDark: isDark) : .secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        model.selectInstalledWidgetForInspection(widget.id)
-                    }
-                }
-            }
-
-            Divider()
-
-            HStack {
-                Text("KatiKati: \(peerStatusLabel) · \(delegatedSurfaces.count)/4 delegated")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Manage") { onNavigate(.katikatiBridge) }
-                    .controlSize(.small)
-            }
-        }
-        .padding(13)
-        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
-        .bentoCardSurface()
-    }
-
-    private var peerStatusLabel: String {
-        switch peerStatus {
-        case .running: return "Running"
-        case .stopped: return "Stopped"
-        case .notInstalled: return "Not installed"
-        }
     }
 
     private func layerRow(
@@ -674,13 +578,7 @@ private struct HomeGuardsCard: View {
 // MARK: - System & Settings Bento Section on Home
 
 private enum HomeSettingsFilter: String, CaseIterable, Identifiable {
-    case all = "All"
-    case general = "General"
-    case menuBar = "Menu Bar"
-    case automation = "Automation"
-    case placementAndGuards = "Placement & Guards"
-    case permissionsAndData = "Permissions & Data"
-    case engineAndDev = "Engine & Dev"
+    case permissions = "Permissions"
 
     var id: String { rawValue }
 }
@@ -692,11 +590,10 @@ private struct HomeSystemSettingsSection: View {
     @ObservedObject var probe: PermissionProbe
     @ObservedObject var sources: DataSourceSettings
     @ObservedObject private var updates = UpdateController.shared
-    let takeoverAssessment: TakeoverAssessment
     let onNavigate: (WidgetLibraryModel.StudioSection) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selectedFilter: HomeSettingsFilter = .all
+    @State private var selectedFilter: HomeSettingsFilter = .permissions
     @State private var showAllPermissions = false
     @State private var permissionQuery = ""
     @State private var staleStatusMessage = ""
@@ -706,10 +603,6 @@ private struct HomeSystemSettingsSection: View {
     private var locationStatus: PermissionStatus {
         guard let spec = PermissionCatalog.spec(id: "location") else { return .unknown }
         return probe.status(for: spec)
-    }
-
-    private func showsCard(_ category: HomeSettingsFilter) -> Bool {
-        selectedFilter == .all || selectedFilter == category
     }
 
     var body: some View {
@@ -743,26 +636,7 @@ private struct HomeSystemSettingsSection: View {
                 ],
                 spacing: 12
             ) {
-                if showsCard(.general) {
-                    generalAndUpdatesCard
-                }
-                if showsCard(.menuBar) {
-                    menuBarCard
-                }
-                if showsCard(.automation) {
-                    AutomationSettingsCard(settingsDirectory: model.settingsDirectoryURL)
-                }
-                if showsCard(.placementAndGuards) {
-                    placementAndGuardsCard
-                }
-                if showsCard(.permissionsAndData) {
-                    permissionsReadinessCard
-                    weatherAndDataSourcesCard
-                }
-                if showsCard(.engineAndDev) {
-                    storageAndEngineCard
-                    developerAndShellCard
-                }
+                permissionsReadinessCard
             }
         }
         .padding(.top, 2)
@@ -1136,25 +1010,6 @@ private struct HomeSystemSettingsSection: View {
                 ForEach(essentialSpecs) { spec in
                     compactPermissionRow(spec)
                 }
-            }
-
-            if takeoverAssessment.needsTakeover {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(AppTone.warning.color)
-                    Text("KatiKati overlap on \(takeoverAssessment.overlap.map(\.title).joined(separator: ", "))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    BentoActionButton(title: "Review KatiKati", prominent: true) {
-                        onNavigate(.katikatiBridge)
-                    }
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppTone.warning.fill))
             }
 
             DisclosureGroup(isExpanded: $showAllPermissions) {

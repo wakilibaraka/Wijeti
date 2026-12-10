@@ -3,7 +3,7 @@
     "id": "GettingStarted.jsx",
     "title": "Getting Started",
     "category": "Other",
-    "description": "The welcome card — a taste of what widgets look like, ready to edit or delete.",
+    "description": "The welcome card \u2014 a taste of what widgets look like, ready to edit or delete.",
     "entry": "GettingStarted.jsx",
     "source": "Wijeti",
     "role": "onboarding"
@@ -88,7 +88,7 @@
     "id": "QuoteOfTheDay.widget",
     "title": "Quote of the Day",
     "category": "Quotes",
-    "description": "A rotating quote — a new one every day, no network needed.",
+    "description": "A rotating quote \u2014 a new one every day, no network needed.",
     "entry": "index.jsx",
     "source": "Wijeti"
   },
@@ -99,38 +99,6 @@
     "description": "Click the ball for an answer. Fully offline, purely for fun.",
     "entry": "index.jsx",
     "source": "Wijeti"
-  },
-  {
-    "id": "KatiKatiTodo.widget",
-    "title": "Desktop To-Do",
-    "category": "Productivity",
-    "description": "KatiKati's To-Do box, rebuilt for Wijeti: tick items off, add and remove tasks, and keep the list between launches.",
-    "entry": "index.jsx",
-    "source": "KatiKati"
-  },
-  {
-    "id": "KatiKatiQuickCapture.widget",
-    "title": "Quick Capture",
-    "category": "Productivity",
-    "description": "KatiKati's scratch box, rebuilt for Wijeti: park a thought in a persistent autosaved note.",
-    "entry": "index.jsx",
-    "source": "KatiKati"
-  },
-  {
-    "id": "KatiKatiYearProgress.widget",
-    "title": "Year Progress",
-    "category": "Productivity",
-    "description": "KatiKati's year box, rebuilt for Wijeti: how much of the year is gone and how many days are left.",
-    "entry": "index.jsx",
-    "source": "KatiKati"
-  },
-  {
-    "id": "KatiKatiWordOfTheDay.widget",
-    "title": "Word of the Day",
-    "category": "Other",
-    "description": "KatiKati's word box, rebuilt for Wijeti: one word and its definition, offline, changing at midnight.",
-    "entry": "index.jsx",
-    "source": "KatiKati"
   },
   {
     "id": "FlipClock.widget",
@@ -163,26 +131,10 @@
     "id": "NetworkSpeed.widget",
     "title": "Network Speed",
     "category": "Network & IP",
-    "description": "Live download and upload throughput, measured from this Mac's interface counters — no speed test, no account, no traffic leaves the machine.",
+    "description": "Live download and upload throughput, measured from this Mac's interface counters \u2014 no speed test, no account, no traffic leaves the machine.",
     "entry": "index.jsx",
     "source": "Wijeti",
     "role": "system"
-  },
-  {
-    "id": "KatiKatiStorageGlance.widget",
-    "title": "Storage Glance",
-    "category": "System",
-    "description": "KatiKati's disk box, rebuilt for Wijeti: root volume used and free space with a warning bar above 85%.",
-    "entry": "index.jsx",
-    "source": "KatiKati"
-  },
-  {
-    "id": "KatiKatiKeepAwake.widget",
-    "title": "Keep Awake",
-    "category": "System",
-    "description": "KatiKati's sleep box, rebuilt for Wijeti: whether anything is holding a system or display sleep assertion.",
-    "entry": "index.jsx",
-    "source": "KatiKati"
   },
   {
     "id": "GPULoad.widget",

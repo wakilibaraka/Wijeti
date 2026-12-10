@@ -19,9 +19,6 @@ struct Options {
     var installPresets = false
     var showPreferences = false
     var showLibrary = false
-    /// `--show-takeover`: show the KatiKati hand-off prompt even without a live overlap, so the
-    /// copy can be reviewed on a machine that is not running KatiKati.
-    var showTakeover = false
     /// `--take-over`: run the prompt's Take Over action for every offered surface (wallpaper,
     /// desktop widgets, lock screen) and keep running, so the hand-off can be applied and checked
     /// without a mouse.
@@ -184,8 +181,6 @@ struct Options {
                 showPreferences = true
             case "--show-library":
                 showLibrary = true
-            case "--show-takeover":
-                showTakeover = true
             case "--take-over":
                 takeOver = true
             case "--lock-screen-preview":
@@ -225,7 +220,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingLibrary = false
     private var studioHiddenForLayoutEdit = false
     private var onboarding: OnboardingWindowController
-    private var takeover: TakeoverWindowController
     private var presetVerifier: PresetVerifier?
     private var verifyStarted = false
     private var uiCaptureStarted = false
@@ -279,7 +273,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             host: host,
             allowsCompletedOnboarding: options.captureUIDirectory != nil
         )
-        takeover = TakeoverWindowController(host: host)
         ScriptingBridge.shared.host = host
 
         super.init()
@@ -313,9 +306,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tray.onQuit = { NSApp.terminate(nil) }
         // The Welcome Tour button inside Home Settings & onboarding flow.
         host.onShowOnboarding = { [weak self] in self?.onboarding.show(force: true) }
-        // The wizard owns the first-run question; the KatiKati hand-off follows it rather than
-        // competing with it for the same launch.
-        onboarding.onFinish = { [weak self] in self?.scheduleTakeoverCheck() }
         host.onServerStopped = { [weak self] in
             self?.tray.refreshStatus()
             self?.tray.refreshStatusItem()
@@ -478,9 +468,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        if options.takeOver {
-            takeover.takeOverAll()
-        }
         if options.lockScreenPreview {
             // The surface only draws while the session reports itself locked. The preview skips
             // that one test and nothing else, so what it proves — rendering at lock level, pinned
@@ -575,12 +562,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        if options.showTakeover {
-            takeover.show(force: true)
-        } else if UserDefaults.standard.bool(forKey: OnboardingWindowController.didCompleteKey) {
-            scheduleTakeoverCheck()
-        }
-
         // First launch only. The onboarding guard is the completion flag, which is only written
         // on dismiss — so at this point "onboarding is on screen" and "the flag is unset" are
         // the same question.
@@ -777,14 +758,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         library.show()
     }
 
-    /// Waits for the server's first state so an enable-widgets action in the prompt acts on a
-    /// populated list, then asks once. The prompt itself decides whether there is an overlap.
-    private func scheduleTakeoverCheck() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            self?.takeover.showIfNeeded()
-        }
-    }
-
     // MARK: - Main menu
 
     /// A minimal main menu.
@@ -974,9 +947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     ("lock", .lockScreen),
                     ("dynamic", .dynamicCreator),
                     ("widgets", .allWidgets),
-                    ("originals", .katikatiOriginals),
                     ("installed", .installedWidgets),
-                    ("katikati", .katikatiBridge),
                     ("home", .home),
                 ]
                 for entry in sections {

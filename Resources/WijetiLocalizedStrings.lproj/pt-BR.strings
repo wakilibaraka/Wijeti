@@ -158,7 +158,6 @@
 "settingsTitle" = "Settings";
 "settingsWallpaper" = "Wallpaper";
 "takeoverBody" = "The desktop picture is currently owned by another process. Wijeti can take it over, or leave it alone.";
-"takeoverKatiKati" = "KatiKati hand-off";
 "takeoverLeaveAlone" = "Leave Alone";
 "takeoverNeverRemind" = "Don’t remind me again";
 "takeoverTakeOver" = "Take Over Desktop";
@@ -272,7 +271,6 @@
 "studioHomeSidebar" = "Início";
 "studioLockScreenSidebar" = "Tela Bloqueada";
 "studioSystemSection" = "Sistema";
-"studioKatiKatiBridgeSidebar" = "Ponte KatiKati";
 
 // Safe area, desktop warning and permission repair
 "desktopWarningAutoArrange" = "Organizar automaticamente";
@@ -296,10 +294,8 @@
 "homeSystemSettingsTitle" = "Sistema e Ajustes";
 "homeFixStalePermissionButton" = "Corrigir permissão antiga…";
 "homeResetLayoutButton" = "Redefinir layout";
-"katikatiOriginalsSubtitle" = "Widgets de mesa KatiKati integrados, prontos para adicionar.";
-"katikatiBuiltInWidgetsTitle" = "Widgets integrados do KatiKati";
 "installedEmptyTitle" = "Nenhum widget instalado";
-"installedEmptySubtitle" = "Explore mais de 555 widgets da comunidade e KatiKati Originals.";
+"installedEmptySubtitle" = "Explore mais de 555 widgets da comunidade e community widgets.";
 "installedBrowseCommunityButton" = "Explorar comunidade";
 "addWidgetSheetTitle" = "Adicionar widget";
 "widgetDropUnsupported" = "Drop a widget folder or a .zip, .jsx, .coffee, .js, .html, .md or .txt file";

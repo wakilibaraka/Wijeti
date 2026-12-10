@@ -4,12 +4,11 @@ import UniformTypeIdentifiers
 import WijetiCore
 
 /// Unified "Add Widget" Obsidian Bento modal sheet supporting Remote URL/GitHub import,
-/// Local File/Zip drag-and-drop, and 1-click Quick Picks.
+/// Local File/Zip drag-and-drop.
 struct AddWidgetSheet: View {
     enum SourceTab: String, CaseIterable, Identifiable {
         case url = "From URL / GitHub"
         case local = "Local File / Zip"
-        case quickPicks = "Quick Picks"
         var id: String { rawValue }
     }
 
@@ -51,8 +50,6 @@ struct AddWidgetSheet: View {
                 urlImportPane
             case .local:
                 localImportPane
-            case .quickPicks:
-                quickPicksPane
             }
 
             if !model.addWidgetMessage.isEmpty {
@@ -172,36 +169,6 @@ struct AddWidgetSheet: View {
         }
     }
 
-    private var quickPicksPane: some View {
-        let picks = model.communityCatalog.widgets.filter(\.isKatiKati)
-        return ScrollView {
-            VStack(spacing: 8) {
-                ForEach(picks) { widget in
-                    let onDesktop = model.isCommunityWidgetInstalled(widget)
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(widget.name)
-                                .font(.callout.weight(.semibold))
-                            Text(widget.description)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
-                        if onDesktop {
-                            AppStatusBadge(text: "On Desktop", tone: .positive)
-                        } else {
-                            BentoActionButton(title: "Add", symbol: "plus", prominent: true) {
-                                model.installCommunityWidget(widget)
-                            }
-                        }
-                    }
-                    .padding(10)
-                    .bentoCardSurface(radius: 10)
-                }
-            }
-        }
-    }
 }
 
 /// Command safety prompt shown before installing a non-bundled community widget with

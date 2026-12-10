@@ -184,25 +184,12 @@ struct WidgetLibraryView: View {
                     }
 
                     let totalWidgets = max(model.communityCatalog.widgets.count, model.catalog.presets.count)
-                    let kkCount = model.communityCatalog.widgets.filter(\.isKatiKati).count
                     railSectionHeader(WijetiL10n.localized(.widgetSectionLibrary)) {
                         railNavButton(.allWidgets, title: WijetiL10n.localized(.studioCommunitySidebar), symbol: "square.grid.2x2", badge: "\(totalWidgets)")
-                        railNavButton(.katikatiOriginals, title: "KatiKati Originals", symbol: "star.fill", badge: "\(max(kkCount, 6))", badgePositive: true)
                         railNavButton(.installedWidgets, title: WijetiL10n.localized(.widgetLibraryInstalledSidebar), symbol: "checkmark.circle", badge: "\(model.installed.count)")
                     }
 
                     railSectionHeader(WijetiL10n.localized(.studioSystemSection)) {
-                        let peer = model.bridgeHost.katiKatiStatus()
-                        let delegated = model.bridgeHost.katiKatiState?.delegatedSurfaces ?? []
-                        let overlap = TakeoverAssessment(peerStatus: peer, delegatedSurfaces: delegated).needsTakeover
-                        railNavButton(
-                            .katikatiBridge,
-                            title: WijetiL10n.localized(.studioKatiKatiBridgeSidebar),
-                            symbol: "arrow.left.arrow.right.square",
-                            badge: overlap ? "Overlap" : (peer == .running ? "Synced" : "Idle"),
-                            badgeWarn: overlap,
-                            badgePositive: !overlap && peer == .running
-                        )
                         railNavButton(
                             .settings,
                             title: WijetiL10n.localized(.settingsTitle),
@@ -449,10 +436,8 @@ struct WidgetLibraryView: View {
         case .lockScreen: return "Lock Screen"
         case .dynamicCreator: return "Dynamic Studio"
         case .allWidgets, .category: return "Widgets"
-        case .katikatiOriginals: return "KatiKati Originals"
         case .installedWidgets: return "Installed"
-        case .katikatiBridge: return "KatiKati Bridge"
-        case .settings: return "Settings"
+        case .settings: return "Permissions"
         }
     }
 
@@ -547,17 +532,10 @@ struct WidgetLibraryView: View {
         case .dynamicCreator:
             DynamicStudioView(model: model.dynamicStudio)
                 .frame(width: width, height: height)
-        case .katikatiBridge:
-            KatiKatiBridgePane(
-                model: model,
-                bridge: model.bridgeHost,
-                onNavigate: { applySection($0) }
-            )
-            .frame(width: width, height: height)
         case .installedWidgets, .category:
             browser
                 .frame(width: width, height: height)
-        case .allWidgets, .katikatiOriginals:
+        case .allWidgets:
             if model.communityCatalog.widgets.isEmpty {
                 browser
                     .frame(width: width, height: height)
@@ -584,12 +562,8 @@ struct WidgetLibraryView: View {
         case .home:
             model.selectedCategory = nil
             model.homeScrollToTopRequestID += 1
-        case .wallpapers, .lockScreen, .dynamicCreator, .katikatiBridge, .settings:
+        case .wallpapers, .lockScreen, .dynamicCreator, .settings:
             model.selectedCategory = nil
-        case .katikatiOriginals:
-            model.communitySourceFilter = .katikati
-            model.communityCategory = "All"
-            model.communityLimit = 60
         case .installedWidgets:
             model.selectedCategory = nil
             model.showRecentFirst = true
@@ -603,15 +577,13 @@ struct WidgetLibraryView: View {
         }
     }
 
-    // MARK: - 555+ Community & KatiKati Gallery (16:10 Dark-Gradient Cards)
+    // MARK: - Community Widget Gallery (16:10 Dark-Gradient Cards)
 
     private var filteredCommunityWidgets: [CommunityWidget] {
         let needle = model.search.trimmingCharacters(in: .whitespaces).lowercased()
         return model.communityCatalog.widgets.filter { w in
-            if model.selectedSection == .katikatiOriginals && !w.isKatiKati { return false }
             switch model.communitySourceFilter {
             case .all: break
-            case .katikati: if !w.isKatiKati { return false }
             case .official: if !w.inOfficialRepo { return false }
             case .hosted: if !w.hosted { return false }
             case .installed:
@@ -628,28 +600,19 @@ struct WidgetLibraryView: View {
     }
 
     private var communityGalleryPane: some View {
-        let isKatiKatiView = model.selectedSection == .katikatiOriginals
         let filtered = filteredCommunityWidgets
         let shown = Array(filtered.prefix(model.communityLimit))
         let total = model.communityCatalog.widgets.count
-        let kkCount = model.communityCatalog.widgets.filter(\.isKatiKati).count
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
-                            Text(isKatiKatiView ? "KatiKati Originals" : "Community Widget Library")
+                            Text("Community Widget Library")
                                 .font(.title2.weight(.semibold))
-                            if isKatiKatiView {
-                                AppStatusBadge(text: "\(filtered.count)", tone: .positive)
-                            }
                         }
-                        Text(
-                            isKatiKatiView
-                                ? WijetiL10n.localized(.katikatiOriginalsSubtitle)
-                                : "\(total) community widgets · \(kkCount) KatiKati Originals · \(model.catalog.presets.count) locally bundled presets"
-                        )
+                        Text("\(total) community widgets · \(model.catalog.presets.count) locally bundled presets")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
@@ -659,7 +622,6 @@ struct WidgetLibraryView: View {
                     }
                 }
 
-                if !isKatiKatiView {
                     // Source filter chips
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -681,7 +643,6 @@ struct WidgetLibraryView: View {
                             }
                         }
                         .padding(.trailing, 20)
-                    }
 
                     // Category chips (horizontally scrollable with smooth trailing edge fade)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -763,8 +724,8 @@ struct WidgetLibraryView: View {
         let isInstalling = model.installingWidgetIDs.contains(w.id)
         let thumbURL = model.resolveCommunityThumbnailURL(w.screenshot)
 
-        let badgeText = isOnDesktop ? "On desktop" : (w.isKatiKati ? "KatiKati" : (model.matchingBundledPreset(for: w) != nil ? "Bundled" : (w.inOfficialRepo ? "Official" : "Community")))
-        let badgeTone: AppTone = isOnDesktop ? .positive : (w.isKatiKati ? .positive : .accent)
+        let badgeText = isOnDesktop ? "On desktop" : (model.matchingBundledPreset(for: w) != nil ? "Bundled" : (w.inOfficialRepo ? "Official" : "Community"))
+        let badgeTone: AppTone = isOnDesktop ? .positive : .accent
 
         return VStack(alignment: .leading, spacing: 0) {
             Button {

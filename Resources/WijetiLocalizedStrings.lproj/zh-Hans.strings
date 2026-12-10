@@ -158,7 +158,6 @@
 "settingsTitle" = "偏好设置";
 "settingsWallpaper" = "壁纸";
 "takeoverBody" = "桌面图片当前由另一个进程控制。Wijeti可以接管，也可以不管。";
-"takeoverKatiKati" = "KatiKati 移交";
 "takeoverLeaveAlone" = "放任不管";
 "takeoverNeverRemind" = "不再提醒";
 "takeoverTakeOver" = "接管桌面";
@@ -272,7 +271,6 @@
 "studioHomeSidebar" = "主页";
 "studioLockScreenSidebar" = "锁定屏幕";
 "studioSystemSection" = "系统";
-"studioKatiKatiBridgeSidebar" = "KatiKati 桥接";
 
 // Safe area, desktop warning and permission repair
 "desktopWarningAutoArrange" = "自动排列";
@@ -296,10 +294,8 @@
 "homeSystemSettingsTitle" = "系统与设置";
 "homeFixStalePermissionButton" = "修复失效权限…";
 "homeResetLayoutButton" = "重置布局";
-"katikatiOriginalsSubtitle" = "内置 KatiKati 桌面小组件，即刻添加使用。";
-"katikatiBuiltInWidgetsTitle" = "内置 KatiKati 小组件";
 "installedEmptyTitle" = "尚未安装小组件";
-"installedEmptySubtitle" = "浏览 555+ 社区小组件和 KatiKati Originals 来添加第一个小组件。";
+"installedEmptySubtitle" = "浏览 555+ 社区小组件和 community widgets 来添加第一个小组件。";
 "installedBrowseCommunityButton" = "浏览社区";
 "addWidgetSheetTitle" = "添加小组件";
 "widgetDropUnsupported" = "Drop a widget folder or a .zip, .jsx, .coffee, .js, .html, .md or .txt file";

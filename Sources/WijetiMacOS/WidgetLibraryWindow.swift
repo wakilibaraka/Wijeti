@@ -278,9 +278,7 @@ public final class WidgetLibraryModel: ObservableObject {
         case lockScreen
         case dynamicCreator
         case allWidgets
-        case katikatiOriginals
         case installedWidgets
-        case katikatiBridge
         case settings
         case category(String)
     }
@@ -296,7 +294,6 @@ public final class WidgetLibraryModel: ObservableObject {
 
     public enum CommunitySourceFilter: String, CaseIterable, Identifiable, Sendable {
         case all = "All"
-        case katikati = "KatiKati"
         case official = "Official"
         case hosted = "Hosted"
         case installed = "On Desktop"
@@ -1234,7 +1231,7 @@ public final class WidgetLibraryModel: ObservableObject {
     public func select(_ preset: Preset, navigateToGallery: Bool = true, switchInspectorTab: Bool = true) {
         if navigateToGallery {
             switch selectedSection {
-            case .allWidgets, .katikatiOriginals, .installedWidgets, .category:
+            case .allWidgets, .installedWidgets, .category:
                 break
             default:
                 selectedSection = .allWidgets
@@ -1539,9 +1536,6 @@ public final class WidgetLibraryModel: ObservableObject {
     /// Installed presets matching search and filter.
     public var filteredPresets: [Preset] {
         var presets = catalog.presets
-        if selectedSection == .katikatiOriginals {
-            presets = presets.filter { $0.id.lowercased().contains("katikati") }
-        }
         if let selectedCategory {
             presets = presets.filter { $0.category == selectedCategory }
         }

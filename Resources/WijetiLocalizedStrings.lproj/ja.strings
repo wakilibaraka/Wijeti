@@ -158,7 +158,6 @@
 "settingsTitle" = "環境設定";
 "settingsWallpaper" = "壁紙";
 "takeoverBody" = "デスクトップ画像は現在別のプロセスによって制御されています。Wijetiが引き継ぐことも、そのままにすることもできます。";
-"takeoverKatiKati" = "KatiKatiハンドオフ";
 "takeoverLeaveAlone" = "そのままにする";
 "takeoverNeverRemind" = "今以降は表示しない";
 "takeoverTakeOver" = "デスクトップを引き継ぐ";
@@ -272,7 +271,6 @@
 "studioHomeSidebar" = "ホーム";
 "studioLockScreenSidebar" = "ロック画面";
 "studioSystemSection" = "システム";
-"studioKatiKatiBridgeSidebar" = "KatiKati ブリッジ";
 
 // Safe area, desktop warning and permission repair
 "desktopWarningAutoArrange" = "自動整列";
@@ -296,10 +294,8 @@
 "homeSystemSettingsTitle" = "システムと設定";
 "homeFixStalePermissionButton" = "古い権限を修復…";
 "homeResetLayoutButton" = "レイアウトをリセット";
-"katikatiOriginalsSubtitle" = "同梱の KatiKati デスクトップウィジェットをすぐに追加できます。";
-"katikatiBuiltInWidgetsTitle" = "内蔵 KatiKati ウィジェット";
 "installedEmptyTitle" = "ウィジェットが未インストール";
-"installedEmptySubtitle" = "555件以上のコミュニティウィジェットと KatiKati Originals を探しましょう。";
+"installedEmptySubtitle" = "555件以上のコミュニティウィジェットと community widgets を探しましょう。";
 "installedBrowseCommunityButton" = "コミュニティを見る";
 "addWidgetSheetTitle" = "ウィジェットを追加";
 "widgetDropUnsupported" = "Drop a widget folder or a .zip, .jsx, .coffee, .js, .html, .md or .txt file";

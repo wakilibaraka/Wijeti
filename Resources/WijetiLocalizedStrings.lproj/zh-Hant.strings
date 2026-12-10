@@ -158,7 +158,6 @@
 "settingsTitle" = "Settings";
 "settingsWallpaper" = "Wallpaper";
 "takeoverBody" = "The desktop picture is currently owned by another process. Wijeti can take it over, or leave it alone.";
-"takeoverKatiKati" = "KatiKati hand-off";
 "takeoverLeaveAlone" = "Leave Alone";
 "takeoverNeverRemind" = "Don’t remind me again";
 "takeoverTakeOver" = "Take Over Desktop";
@@ -272,7 +271,6 @@
 "studioHomeSidebar" = "首頁";
 "studioLockScreenSidebar" = "鎖定畫面";
 "studioSystemSection" = "系統";
-"studioKatiKatiBridgeSidebar" = "KatiKati 橋接";
 
 // Safe area, desktop warning and permission repair
 "desktopWarningAutoArrange" = "自動排列";
@@ -296,10 +294,8 @@
 "homeSystemSettingsTitle" = "系統與設定";
 "homeFixStalePermissionButton" = "修復失效權限…";
 "homeResetLayoutButton" = "重設佈局";
-"katikatiOriginalsSubtitle" = "內建 KatiKati 桌面小工具，立即可加入使用。";
-"katikatiBuiltInWidgetsTitle" = "內建 KatiKati 小工具";
 "installedEmptyTitle" = "尚未安裝小工具";
-"installedEmptySubtitle" = "探索 555+ 社群小工具與 KatiKati Originals 以新增第一個小工具。";
+"installedEmptySubtitle" = "探索 555+ 社群小工具與 community widgets 以新增第一個小工具。";
 "installedBrowseCommunityButton" = "瀏覽社群";
 "addWidgetSheetTitle" = "新增小工具";
 "widgetDropUnsupported" = "Drop a widget folder or a .zip, .jsx, .coffee, .js, .html, .md or .txt file";

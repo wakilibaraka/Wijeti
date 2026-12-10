@@ -137,7 +137,7 @@ struct DesktopStillSectionView: View {
             title: "How it follows",
             note: "A pack names its pictures after the five phases (dawn, day, golden, dusk, night) and may add sky files such as rain.jpg or snow.jpg. default.jpg is the fallback."
         ) {
-            Text("Time uses the sun where you are; Weather uses the sky KatiKati reports. Wijeti repaints at each phase boundary, when the display layout changes, and when the bridge reports a new hand-off. It never repaints on a timer.")
+            Text("Time uses the sun where you are; Weather uses the local sky. Wijeti repaints at each phase boundary and when the display layout changes. It never repaints on a timer.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -18,43 +18,13 @@ public final class PreferencesModel: ObservableObject {
     @Published public var status: String = ""
 
     public enum Tab: String, CaseIterable, Identifiable {
-        case general, widgets, permissions, advanced
+        case permissions
         public var id: String { rawValue }
-        public var title: String {
-            switch self {
-            case .general: return "General"
-            case .widgets: return "Widgets"
-            case .permissions: return "Permissions"
-            case .advanced: return "Advanced"
-            }
-        }
-        public var symbol: String {
-            switch self {
-            case .general: return "gearshape"
-            case .widgets: return "square.grid.2x2"
-            case .permissions: return "hand.raised"
-            case .advanced: return "slider.horizontal.3"
-            }
-        }
-        /// One line explaining what the pane is for. Also what the sidebar's search matches,
-        /// so searching "login" or "engine" finds the pane without knowing its name.
-        public var summary: String {
-            switch self {
-            case .general: return "Choose how Wijeti starts and keep widgets up to date."
-            case .widgets: return "See what is installed, then manage it in the Widget Library."
-            case .permissions: return "Manage access granted to widgets on this Mac."
-            case .advanced: return "Configure the widget engine and developer options."
-            }
-        }
-        /// Extra words a query can match, beyond the title and summary.
-        var searchTerms: [String] {
-            switch self {
-            case .general: return ["updates", "version", "check now", "launch at login", "startup", "welcome tour", "onboarding"]
-            case .widgets: return ["installed", "library", "install", "show", "hide", "remove", "desktop"]
-            case .permissions: return ["privacy", "access", "location", "weather", "data source", "units", "temperature"]
-            case .advanced: return ["server", "engine", "restart", "folder", "directory", "login shell", "developer", "inspect", "web inspector"]
-            }
-        }
+        public var title: String { "Permissions" }
+        public var symbol: String { "hand.raised" }
+        /// One line explaining what the pane is for.
+        public var summary: String { "Manage access granted to widgets on this Mac." }
+        var searchTerms: [String] { ["privacy", "access", "location", "weather", "data source", "units", "temperature"] }
 
         /// Whether the sidebar query matches this pane.
         func matches(_ query: String) -> Bool {
@@ -65,7 +35,7 @@ public final class PreferencesModel: ObservableObject {
         }
     }
 
-    @Published public var selectedTab: Tab = .general
+    @Published public var selectedTab: Tab = .permissions
     /// The Settings sidebar's search query. Filters the pane list only — it never touches the
     /// widget catalog, which is searched from the Library's toolbar.
     @Published public var searchText = ""
@@ -346,20 +316,7 @@ struct WidgetSettingsView: View {
                 } else {
                     Section("Wijeti") {
                         ForEach(model.filteredTabs) { tab in
-                            Label {
-                                HStack {
-                                    Text(tab.title)
-                                    Spacer(minLength: 6)
-                                    if tab == .widgets, model.installedCount > 0 {
-                                        Text("\(model.installedCount)")
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                            .accessibilityLabel("\(model.installedCount) installed")
-                                    }
-                                }
-                            } icon: {
-                                Image(systemName: tab.symbol)
-                            }
+                            Label(tab.title, systemImage: tab.symbol)
                             .tag(tab)
                         }
                     }
@@ -374,13 +331,7 @@ struct WidgetSettingsView: View {
 
     private var pageContent: some View {
         Group {
-            switch model.selectedTab {
-            case .general: generalTab
-            case .widgets: widgetsTab
-            case .permissions:
-                PermissionsView(probe: probe, sources: sources)
-            case .advanced: advancedTab
-            }
+            PermissionsView(probe: probe, sources: sources)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -427,8 +378,7 @@ struct WidgetSettingsView: View {
             badge: "dock.rectangle",
             tone: .accent,
             title: "Desktop placement",
-            subtitle: "Cards keep a 20 pt margin and stay clear of the Dock, KatiKati\u{2019}s dock "
-                + "and the menu bar.",
+            subtitle: "Cards keep a 20 pt margin and stay clear of the Dock and the menu bar.",
             footer: "The Dock band is reserved (up to 160 pt per edge). Cards keep their size — "
                 + "they are never scaled — and move to the nearest free slot on their own rail with "
                 + "16 pt gaps. Automatic arrangement is off unless you turn it on; Auto-Arrange "

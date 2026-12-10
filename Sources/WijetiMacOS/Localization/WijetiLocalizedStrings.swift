@@ -102,7 +102,6 @@ enum WijetiLocalizedStrings {
         case studioHomeSidebar = "Home"
         case studioLockScreenSidebar = "Lock Screen"
         case studioSystemSection = "System & Bridge"
-        case studioKatiKatiBridgeSidebar = "KatiKati Bridge"
         case studioCommunitySidebar = "Community"
         case homeSystemSettingsTitle = "System & Settings"
         case homeMenuBarTitle = "Menu Bar"
@@ -127,10 +126,8 @@ enum WijetiLocalizedStrings {
         case menuBarRefreshWidget = "Refresh this widget"
         case homeFixStalePermissionButton = "Fix Stale Permission…"
         case homeResetLayoutButton = "Reset Layout"
-        case katikatiOriginalsSubtitle = "Built-in KatiKati desktop widgets, bundled and ready to add."
-        case katikatiBuiltInWidgetsTitle = "Built-in KatiKati Widgets"
         case installedEmptyTitle = "No Widgets Installed"
-        case installedEmptySubtitle = "Browse 555+ community widgets and KatiKati Originals to add your first desktop widget."
+        case installedEmptySubtitle = "Browse 555+ community widgets to add your first desktop widget."
         case installedBrowseCommunityButton = "Browse Community"
         case addWidgetSheetTitle = "Add Widget (title)"
         case widgetWallpaperHelp = "Choose the picture pack behind your widgets"
@@ -199,7 +196,6 @@ enum WijetiLocalizedStrings {
         case takeoverTakeOver = "Take Over Desktop"
         case takeoverLeaveAlone = "Leave Alone"
         case takeoverNeverRemind = "Don’t remind me again"
-        case takeoverKatiKati = "KatiKati hand-off"
 
         // MARK: Desktop picture pane
         case desktopPictureTitle = "Desktop Picture"

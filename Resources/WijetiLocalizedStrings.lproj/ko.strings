@@ -158,7 +158,6 @@
 "settingsTitle" = "설정";
 "settingsWallpaper" = "배경화면";
 "takeoverBody" = "데스크탑 이미지는 현재 다른 프로세스가 제어 중입니다. Wijeti가 가져가거나 그대로 둘 수 있습니다.";
-"takeoverKatiKati" = "KatiKati 핸드오프";
 "takeoverLeaveAlone" = "그대로 두기";
 "takeoverNeverRemind" = "다시 알리지 않기";
 "takeoverTakeOver" = "데스크탑 가져가기";
@@ -272,7 +271,6 @@
 "studioHomeSidebar" = "홈";
 "studioLockScreenSidebar" = "잠금 화면";
 "studioSystemSection" = "시스템";
-"studioKatiKatiBridgeSidebar" = "KatiKati 브리지";
 
 // Safe area, desktop warning and permission repair
 "desktopWarningAutoArrange" = "자동 정렬";
@@ -296,10 +294,8 @@
 "homeSystemSettingsTitle" = "시스템 및 설정";
 "homeFixStalePermissionButton" = "오래된 권한 복구…";
 "homeResetLayoutButton" = "레이아웃 재설정";
-"katikatiOriginalsSubtitle" = "내장된 KatiKati 데스크톱 위젯을 바로 추가할 수 있습니다.";
-"katikatiBuiltInWidgetsTitle" = "내장 KatiKati 위젯";
 "installedEmptyTitle" = "설치된 위젯 없음";
-"installedEmptySubtitle" = "555개 이상의 커뮤니티 위젯과 KatiKati Originals를 둘러보세요.";
+"installedEmptySubtitle" = "555개 이상의 커뮤니티 위젯과 community widgets를 둘러보세요.";
 "installedBrowseCommunityButton" = "커뮤니티 둘러보기";
 "addWidgetSheetTitle" = "위젯 추가";
 "widgetDropUnsupported" = "Drop a widget folder or a .zip, .jsx, .coffee, .js, .html, .md or .txt file";
