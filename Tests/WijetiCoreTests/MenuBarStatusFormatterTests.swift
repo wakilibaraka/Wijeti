@@ -119,6 +119,14 @@ final class MenuBarStatusFormatterTests: XCTestCase {
         let mark = MenuBarStatusInput(mode: .adaptive, engine: .none)
         XCTAssertNil(MenuBarStatusFormatter.title(for: mark))
         XCTAssertNil(MenuBarStatusFormatter.symbolName(for: mark))
+
+        let guarded = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            pauseReason: .hidden,
+            coverage: 0.74
+        )
+        XCTAssertEqual(MenuBarStatusFormatter.symbolName(for: guarded), "pause.circle.fill")
     }
 
     func testAdaptiveGuardUsesTheReasonTitleOutsideOcclusion() {
@@ -254,7 +262,7 @@ final class MenuBarStatusFormatterTests: XCTestCase {
         XCTAssertEqual(MenuBarStatusFormatter.symbolName(for: .sunrise), "sunrise.fill")
         XCTAssertEqual(MenuBarStatusFormatter.symbolName(for: .day), "sun.max.fill")
         XCTAssertEqual(MenuBarStatusFormatter.symbolName(for: .sunset), "sunset.fill")
-        XCTAssertEqual(MenuBarStatusFormatter.symbolName(for: .night), "moon.stars.fill")
+        XCTAssertEqual(MenuBarStatusFormatter.symbolName(for: .night), "moon.fill")
     }
 
     func testMinimalModeHasNoSymbolAndMusicSwitchesToTheEqualiser() {
@@ -269,7 +277,7 @@ final class MenuBarStatusFormatterTests: XCTestCase {
             MenuBarStatusFormatter.symbolName(
                 for: MenuBarStatusInput(mode: .nowPlaying, phase: .night, isTrackPlaying: false)
             ),
-            "moon.stars.fill"
+            "moon.fill"
         )
     }
 

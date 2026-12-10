@@ -25,6 +25,13 @@ final class WidgetStateTests: XCTestCase {
         XCTAssertFalse(settings.hidden)
     }
 
+    func testDecodesAWidgetBuildError() throws {
+        let payload = #"{"widgets":{"Broken-jsx":{"id":"Broken-jsx","filePath":"/tmp/Broken.jsx","mtime":"now","error":"Unexpected token"}},"settings":{},"screens":[1]}"#
+        let state = try JSONDecoder().decode(WidgetStateResponse.self, from: Data(payload.utf8))
+        XCTAssertEqual(state.widgets["Broken-jsx"]?.error, "Unexpected token")
+        XCTAssertEqual(state.widgets["Broken-jsx"]?.filePath, "/tmp/Broken.jsx")
+    }
+
     func testPartialPayloadUsesDefaults() throws {
         let state = try JSONDecoder().decode(
             WidgetStateResponse.self,

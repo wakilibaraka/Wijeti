@@ -340,3 +340,8 @@
 "menuBarUnitsFahrenheit" = "華氏";
 "menuBarClickHint" = "左鍵點擊開啟快速控制，右鍵點擊開啟經典選單。";
 "menuBarPreview" = "預覽";
+"menuBarAllDisplays" = "所有顯示器";
+"menuBarDisplay" = "顯示器";
+"menuBarDisplayHelp" = "顯示器：{name}";
+"menuBarPeek" = "快速查看";
+"menuBarRefreshWidget" = "重新整理此小工具";

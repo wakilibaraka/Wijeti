@@ -5,11 +5,14 @@ public struct WidgetDescriptor: Codable, Equatable, Sendable {
     public var id: String
     public var filePath: String
     public var mtime: String
+    /// The server's build error, when the widget failed to bundle. `nil` is healthy.
+    public var error: String?
 
-    public init(id: String, filePath: String, mtime: String) {
+    public init(id: String, filePath: String, mtime: String, error: String? = nil) {
         self.id = id
         self.filePath = filePath
         self.mtime = mtime
+        self.error = error
     }
 }
 

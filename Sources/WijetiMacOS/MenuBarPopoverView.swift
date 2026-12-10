@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import WijetiCore
 
@@ -29,7 +30,7 @@ struct MenuBarPopoverView: View {
             footer
         }
         .padding(12)
-        .frame(width: Self.width, height: Self.height, alignment: .top)
+        .frame(width: Self.width)
         .background(AppColor.bentoCanvas(isDark: isDark))
     }
 
@@ -40,12 +41,15 @@ struct MenuBarPopoverView: View {
             thumbnail
             VStack(alignment: .leading, spacing: 5) {
                 Text(model.sceneTitle)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 5) {
-                    pill(model.phase.title, tint: AppColor.skyAccent)
+                    pill(model.scenePhaseTitle, tint: AppColor.skyAccent)
                     pill(model.engineDetail, tint: Color.secondary)
+                    Spacer(minLength: 2)
+                    displayMenu
                 }
             }
             Spacer(minLength: 2)
@@ -60,6 +64,38 @@ struct MenuBarPopoverView: View {
         }
         .padding(10)
         .bentoCardSurface(radius: 12)
+    }
+
+    /// A compact picker for the display the hero card talks about.
+    private var displayMenu: some View {
+        Menu {
+            ForEach(model.displays) { display in
+                Button {
+                    model.selectDisplay(display.id)
+                } label: {
+                    if display.id == model.selectedDisplayID {
+                        Label(display.title, systemImage: "checkmark")
+                    } else {
+                        Text(display.title)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Image(systemName: "display")
+                    .font(.system(size: 10, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 6, weight: .bold))
+            }
+            .foregroundStyle(AppColor.skyAccent)
+            .frame(width: 28, height: 18)
+            .background(Capsule().fill(AppColor.skyAccent.opacity(0.14)))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(WijetiL10n.localized(.menuBarDisplay))
+        .help(WijetiL10n.localized(.menuBarDisplayHelp, ["name": model.selectedDisplay.title]))
     }
 
     /// Compact 16:10 preview: the base layer with the foreground mask over it, exactly the stack
@@ -227,7 +263,7 @@ struct MenuBarPopoverView: View {
                     .overlay(
                         Capsule().strokeBorder(
                             selected ? AppColor.skyAccent : AppColor.bentoHairline(isDark: isDark),
-                            lineWidth: 1
+                            lineWidth: selected ? 1.5 : 1
                         )
                     )
                     .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
@@ -295,6 +331,12 @@ struct MenuBarPopoverView: View {
             }
             quickTile("Music Dock", symbol: "music.note", active: model.musicDockVisible) {
                 model.toggleMusicDock()
+            }
+            quickTile(WijetiL10n.localized(.desktopWarningAutoArrange), symbol: "square.grid.3x3.fill", active: false) {
+                model.autoArrangeWidgets()
+            }
+            quickTile(WijetiL10n.localized(.menuBarPeek), symbol: "eye.fill", active: model.isPeeking) {
+                model.togglePeek()
             }
         }
     }
@@ -402,13 +444,26 @@ struct MenuBarPopoverView: View {
                         ForEach(model.activeWidgets) { widget in
                             HStack(spacing: 7) {
                                 Circle()
-                                    .fill(widget.visible ? AppTone.positive.color : Color.secondary.opacity(0.35))
+                                    .fill(widget.error != nil
+                                          ? AppTone.negative.color
+                                          : (widget.visible ? AppTone.positive.color : Color.secondary.opacity(0.35)))
                                     .frame(width: 6, height: 6)
                                 Text(widget.title)
                                     .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(widget.visible ? Color.primary : Color.secondary)
+                                    .foregroundStyle(widget.error != nil ? AppTone.negative.color : (widget.visible ? Color.primary : Color.secondary))
                                     .lineLimit(1)
+                                    .help(widget.error ?? "")
                                 Spacer(minLength: 4)
+                                Button {
+                                    model.refreshWidget(widget.id)
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 18, height: 18)
+                                }
+                                .buttonStyle(.plain)
+                                .help(WijetiL10n.localized(.menuBarRefreshWidget))
                                 Button {
                                     model.toggleWidgetVisibility(widget.id)
                                 } label: {
@@ -426,7 +481,7 @@ struct MenuBarPopoverView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 92)
+                .frame(maxHeight: 160)
             }
         }
         .padding(10)
@@ -556,21 +611,46 @@ struct MenuBarPopoverView: View {
 @MainActor
 final class MenuBarPopoverController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
+    private let hosting: NSHostingController<MenuBarPopoverView>
     let model: MenuBarPopoverModel
+    private var sizeCancellable: AnyCancellable?
 
     var isShown: Bool { popover.isShown }
 
     init(host: HostApp) {
         model = MenuBarPopoverModel(host: host)
+        hosting = NSHostingController(rootView: MenuBarPopoverView(model: model))
         super.init()
         popover.behavior = .transient
         popover.animates = true
         let contentSize = NSSize(width: MenuBarPopoverView.width, height: MenuBarPopoverView.height)
         popover.contentSize = contentSize
-        let hosting = NSHostingController(rootView: MenuBarPopoverView(model: model))
         hosting.view.frame = NSRect(origin: .zero, size: contentSize)
         popover.contentViewController = hosting
         popover.delegate = self
+        // The popover follows the status item's menu-bar appearance. A dark menu bar over a dark
+        // wallpaper must not open a bright white panel.
+        popover.appearance = NSApp.effectiveAppearance
+        sizeCancellable = model.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.fitContentSize() }
+        }
+    }
+
+    func updateAppearance(_ appearance: NSAppearance?) {
+        guard let appearance else { return }
+        popover.appearance = appearance
+    }
+
+    /// Lets the panel end under the footer instead of keeping a fixed 700 pt canvas.
+    private func fitContentSize() {
+        hosting.view.layoutSubtreeIfNeeded()
+        let width = MenuBarPopoverView.width
+        let fitted = hosting.view.fittingSize.height
+        let height = min(max(fitted > 100 ? fitted : MenuBarPopoverView.height, 420), 780)
+        let size = NSSize(width: width, height: height)
+        guard popover.contentSize != size else { return }
+        popover.contentSize = size
+        hosting.view.frame = NSRect(origin: .zero, size: size)
     }
 
     func toggle(relativeTo button: NSButton) {
@@ -590,7 +670,9 @@ final class MenuBarPopoverController: NSObject, NSPopoverDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         model.start()
+        fitContentSize()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        DispatchQueue.main.async { [weak self] in self?.fitContentSize() }
     }
 
     func close() {

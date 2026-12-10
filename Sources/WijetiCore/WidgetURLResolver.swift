@@ -98,7 +98,11 @@ public enum WidgetURLResolver {
 
 /// Formats internal widget identifiers or relative file paths into readable user-facing titles.
 public enum WidgetTitleFormatter {
+    nonisolated(unsafe) private static var manifestTitleCache: [String: String] = [:]
+    private static let manifestTitleLock = NSLock()
+
     public static func displayTitle(id: String, filePath: String? = nil) -> String {
+        if let filePath, let title = manifestTitle(for: filePath) { return title }
         let source = (filePath?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? id
         var raw = source
 
@@ -150,5 +154,34 @@ public enum WidgetTitleFormatter {
 
         let joined = words.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return joined.isEmpty ? id : joined
+    }
+
+    /// Reads the widget's own `widget.json` title, which is the name its author chose and is
+    /// better than an internal id such as `Index` or `Clock-jsx`.
+    private static func manifestTitle(for filePath: String) -> String? {
+        let url = URL(fileURLWithPath: filePath)
+        var isDirectory: ObjCBool = false
+        let folder = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+            ? url
+            : url.deletingLastPathComponent()
+        let manifest = folder.appendingPathComponent("widget.json").path
+
+        manifestTitleLock.lock()
+        let cached = manifestTitleCache[manifest]
+        manifestTitleLock.unlock()
+        if let cached { return cached.isEmpty ? nil : cached }
+
+        var title: String?
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: manifest)),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let raw = object["title"] as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { title = trimmed }
+        }
+
+        manifestTitleLock.lock()
+        manifestTitleCache[manifest] = title ?? ""
+        manifestTitleLock.unlock()
+        return title
     }
 }

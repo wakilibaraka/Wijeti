@@ -20,8 +20,10 @@ enum MenuBarStatusBuilder {
 
     /// The phase on the main display, falling back to the manual override and then to day, so the
     /// icon has an answer even before a pack has resolved.
-    static func phase(_ host: HostApp) -> DepthPhaseKind {
-        let screen = NSScreen.main ?? NSScreen.screens.first
+    static func phase(_ host: HostApp, displayUUID: String? = nil) -> DepthPhaseKind {
+        let screen = displayUUID.flatMap { uuid in
+            NSScreen.screens.first { WallpaperEngine.displayUUID(for: $0) == uuid }
+        } ?? NSScreen.main ?? NSScreen.screens.first
         if let screen,
            let uuid = WallpaperEngine.displayUUID(for: screen),
            let active = host.depthWallpaper.activePhase(forDisplayUUID: uuid) {
@@ -77,12 +79,25 @@ final class MenuBarPopoverModel: ObservableObject {
         let id: String
         let title: String
         let visible: Bool
+        let error: String?
+    }
+
+    struct DisplayChoice: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let uuid: String?
+
+        static let all = DisplayChoice(id: "all", title: "All displays", uuid: nil)
     }
 
     @Published private(set) var mode: MenuBarDisplayMode = .adaptive
     @Published private(set) var calm = false
     @Published private(set) var phase: DepthPhaseKind = .day
+    @Published private(set) var scenePhaseTitle = "Day"
     @Published private(set) var phaseOverride: DepthPhaseKind?
+    @Published private(set) var displays: [DisplayChoice] = [.all]
+    @Published private(set) var selectedDisplayID = DisplayChoice.all.id
+    @Published private(set) var isPeeking = false
     @Published private(set) var engine: MenuBarEngineKind = .none
     @Published private(set) var sceneTitle = ""
     @Published private(set) var engineDetail = ""
@@ -117,6 +132,7 @@ final class MenuBarPopoverModel: ObservableObject {
     private let store: WholeMacScenePresetStore
     private var timer: Timer?
     private var lockPreviewTimer: Timer?
+    private var peekTimer: Timer?
     private var observers: [NSObjectProtocol] = []
 
     init(host: HostApp) {
@@ -180,7 +196,8 @@ final class MenuBarPopoverModel: ObservableObject {
         let depth = host.depthWallpaper
         let video = host.videoWallpaper
         engine = MenuBarStatusBuilder.engineKind(host)
-        phase = MenuBarStatusBuilder.phase(host)
+        refreshDisplays()
+        phase = MenuBarStatusBuilder.phase(host, displayUUID: selectedDisplay.uuid)
         phaseOverride = depth.settings.phaseOverride
         engineDetail = engine.title
 
@@ -195,6 +212,7 @@ final class MenuBarPopoverModel: ObservableObject {
             isPlaying = video.isEnabled ? !video.isPaused && !video.playbackPaused : depth.isEnabled
         }
         isEditingLayout = host.isEditingLayout
+        isPeeking = host.coordinator.isPeeking
         musicDockVisible = depth.settings.companions.showMusicDock
         activeWidgets = host.widgetIDs.map { id in
             let descriptor = host.state.widgets[id]
@@ -202,14 +220,38 @@ final class MenuBarPopoverModel: ObservableObject {
             return ActiveWidgetRow(
                 id: id,
                 title: WidgetTitleFormatter.displayTitle(id: id, filePath: descriptor?.filePath),
-                visible: visible
+                visible: visible,
+                error: descriptor?.error
             )
         }
         .sorted { ($0.visible ? 0 : 1, $0.title.lowercased()) < ($1.visible ? 0 : 1, $1.title.lowercased()) }
 
+        let selectedPhase = selectedDisplay.uuid.flatMap { uuid in
+            depth.activePhase(forDisplayUUID: uuid)
+        }
+        if let selectedPhase {
+            phase = selectedPhase.phase
+        }
+        scenePhaseTitle = phase.title
         switch engine {
         case .depth:
-            sceneTitle = depth.pack(forID: depth.settings.activePackID)?.name ?? "Wijeti Scene"
+            if let uuid = selectedDisplay.uuid,
+               let preset = depth.settings.preset(forDisplayUUID: uuid),
+               let kind = DepthPhaseKind(rawValue: preset.phaseMode) {
+                sceneTitle = preset.name
+                scenePhaseTitle = kind.title
+            } else {
+                let packID = selectedDisplay.uuid.map {
+                    depth.settings.packID(forDisplayUUID: $0)
+                } ?? depth.settings.activePackID
+                sceneTitle = depth.pack(forID: packID)?.name ?? "Wijeti Scene"
+                // Keep the badge on the scene the user picked, not on the clock: a Window
+                // Horizon (Sunset) preset must read Sunset even at midday.
+                if let preset = presets.first(where: { $0.id == activeSceneID }),
+                   let kind = DepthPhaseKind(rawValue: preset.phaseMode) {
+                    scenePhaseTitle = kind.title
+                }
+            }
         case .still:
             sceneTitle = "Desktop picture"
         case .aerial:
@@ -222,7 +264,9 @@ final class MenuBarPopoverModel: ObservableObject {
             sceneTitle = "No wallpaper"
         }
 
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = selectedDisplay.uuid.flatMap { uuid in
+            NSScreen.screens.first { WallpaperEngine.displayUUID(for: $0) == uuid }
+        } ?? NSScreen.main ?? NSScreen.screens.first
         let activePhase = screen.flatMap { screen in
             WallpaperEngine.displayUUID(for: screen).flatMap { depth.activePhase(forDisplayUUID: $0) }
         }
@@ -283,19 +327,52 @@ final class MenuBarPopoverModel: ObservableObject {
         refresh()
     }
 
-    /// `nil` returns the scene to following the sun.
+    /// `nil` returns the selected display to following the sun.
     func setPhase(_ phase: DepthPhaseKind?) {
-        host?.depthWallpaper.update({ settings in
-            settings.phaseOverride = phase
-            settings.scrubberMinutes = nil
-        }, animated: true)
+        host?.setDepthPhase(phase, forDisplayUUID: selectedDisplay.uuid)
         refresh()
+    }
+
+    // MARK: Displays
+
+    var selectedDisplay: DisplayChoice {
+        displays.first { $0.id == selectedDisplayID } ?? .all
+    }
+
+    func selectDisplay(_ id: String) {
+        guard displays.contains(where: { $0.id == id }) else { return }
+        selectedDisplayID = id
+        refresh()
+    }
+
+    private func refreshDisplays() {
+        var choices: [DisplayChoice] = [
+            DisplayChoice(id: "all", title: WijetiL10n.localized(.menuBarAllDisplays), uuid: nil)
+        ]
+        for (index, screen) in NSScreen.screens.enumerated() {
+            guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
+            let name = screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines)
+            choices.append(DisplayChoice(
+                id: uuid,
+                title: name.isEmpty ? "Display \(index + 1)" : name,
+                uuid: uuid
+            ))
+        }
+        displays = choices
+        if !choices.contains(where: { $0.id == selectedDisplayID }) {
+            selectedDisplayID = DisplayChoice.all.id
+        }
     }
 
     // MARK: Scenes
 
     func applyScene(_ preset: WholeMacScenePreset) {
-        host?.applyScenePreset(preset)
+        guard let host else { return }
+        if let uuid = selectedDisplay.uuid, host.applyScenePreset(preset, to: uuid) {
+            // The display-level call keeps the other monitors on their own scenes.
+        } else {
+            host.applyScenePreset(preset)
+        }
         refresh()
     }
 
@@ -333,6 +410,39 @@ final class MenuBarPopoverModel: ObservableObject {
     func refreshWidgets() {
         host?.refreshWidgets()
         refresh()
+    }
+
+    /// Re-runs one widget's command without touching the rest of the desktop.
+    func refreshWidget(_ id: String) {
+        host?.refreshWidgets(ids: [id])
+        refresh()
+    }
+
+    func autoArrangeWidgets() {
+        host?.coordinator.autoArrange()
+    }
+
+    /// Raises the desktop for a short look, then lowers it again even if the click is lost.
+    func togglePeek() {
+        guard let coordinator = host?.coordinator else { return }
+        peekTimer?.invalidate()
+        peekTimer = nil
+        if coordinator.isPeeking {
+            coordinator.endPeek()
+            isPeeking = false
+            return
+        }
+        coordinator.beginPeek()
+        isPeeking = true
+        let timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.host?.coordinator.endPeek()
+                self.isPeeking = false
+                self.peekTimer = nil
+            }
+        }
+        peekTimer = timer
     }
 
     func openAddWidget() {

@@ -101,6 +101,39 @@ final class DepthWallpaperController {
         notifyChange()
     }
 
+    /// Sets a phase on one display, or on every display when `uuid` is nil.
+    ///
+    /// A single display needs a scene preset because the shared `phaseOverride` has no display
+    /// dimension. The existing preset's other facets are kept; only the phase (and pack) change.
+    func setPhase(_ phase: DepthPhaseKind?, forDisplayUUID uuid: String?) {
+        guard let uuid, settings.arrangement == .independent else {
+            update({
+                $0.phaseOverride = phase
+                $0.scrubberMinutes = nil
+            }, animated: true)
+            return
+        }
+        let packID = settings.packID(forDisplayUUID: uuid)
+        let existing = settings.preset(forDisplayUUID: uuid)
+        let preset = WholeMacScenePreset(
+            id: existing?.id ?? "display-\(uuid)",
+            name: existing?.name ?? (pack(forID: packID)?.name ?? "Display Scene"),
+            swatchHex: existing?.swatchHex ?? "#38BDF8",
+            packId: packID,
+            phaseMode: phase?.rawValue ?? "",
+            minutes: existing?.minutes ?? settings.scrubberMinutes ?? 559,
+            clock: existing?.clock ?? settings.clockStyle,
+            dockTheme: existing?.dockTheme ?? settings.companions.musicDockTheme,
+            installedWidgetIDs: existing?.installedWidgetIDs ?? [],
+            lock: existing?.lock,
+            backgroundEngine: existing?.backgroundEngine ?? .depth,
+            video: existing?.video,
+            vinyl: existing?.vinyl,
+            schemaVersion: existing?.schemaVersion ?? 1
+        )
+        update({ $0.apply(preset, toDisplay: uuid) }, animated: true)
+    }
+
     func update(_ mutate: (inout DepthWallpaperSettings) -> Void, animated: Bool = false) {
         mutate(&settings)
         persist()
@@ -128,9 +161,13 @@ final class DepthWallpaperController {
     func activePhase(forDisplayUUID uuid: String, at date: Date = Date()) -> DepthScenePhase? {
         guard let pack = pack(forID: settings.packID(forDisplayUUID: uuid)) else { return nil }
         let preset = settings.preset(forDisplayUUID: uuid)
+        // A per-display preset with an empty phase follows the sun for that display.
+        let overridePhase = preset == nil
+            ? settings.phaseOverride
+            : preset.flatMap { DepthPhaseKind(rawValue: $0.phaseMode) }
         return pack.resolvedPhase(
             at: date,
-            overridePhase: preset.map { DepthPhaseKind(rawValue: $0.phaseMode) } ?? settings.phaseOverride,
+            overridePhase: overridePhase,
             overrideMinutes: preset?.minutes ?? settings.scrubberMinutes,
             latitude: settings.latitude,
             longitude: settings.longitude

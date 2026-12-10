@@ -270,8 +270,13 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func menuBarPreferencesChanged() {
-        refreshStatus()
-        refreshStatusItem()
+        MainActor.assumeIsolated {
+            if let appearance = statusItem?.button?.effectiveAppearance {
+                popoverController?.updateAppearance(appearance)
+            }
+            refreshStatus()
+            refreshStatusItem()
+        }
     }
 
     /// Public so the app's lifecycle hooks can redraw after the server starts or stops.
@@ -315,11 +320,17 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     }
 
     @MainActor
-    public func snapshotPopoverForCapture() -> NSImage? {
+    public func snapshotPopoverForCapture(appearance: NSAppearance? = nil) -> NSImage? {
         let controller = menuBarPopover()
+        controller.updateAppearance(appearance)
         controller.model.start()
-        let size = NSSize(width: MenuBarPopoverView.width, height: MenuBarPopoverView.height)
         let hostView = NSHostingView(rootView: MenuBarPopoverView(model: controller.model))
+        let initial = NSSize(width: MenuBarPopoverView.width, height: MenuBarPopoverView.height)
+        hostView.frame = NSRect(origin: .zero, size: initial)
+        hostView.layoutSubtreeIfNeeded()
+        let fitted = hostView.fittingSize.height
+        let height = min(max(fitted > 100 ? fitted : initial.height, 420), 780)
+        let size = NSSize(width: MenuBarPopoverView.width, height: height)
         hostView.frame = NSRect(origin: .zero, size: size)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
@@ -346,7 +357,9 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
             if isRightClick {
                 showStatusMenu()
             } else if let button = statusItem?.button {
-                menuBarPopover().toggle(relativeTo: button)
+                let controller = menuBarPopover()
+                controller.updateAppearance(button.effectiveAppearance)
+                controller.toggle(relativeTo: button)
             }
         }
     }
@@ -394,7 +407,6 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let title = MenuBarStatusFormatter.title(for: input)
         button.image = MenuBarStatusIcon.image(
             symbolName: MenuBarStatusFormatter.symbolName(for: input),
-            tone: MenuBarStatusFormatter.dotTone(input),
             artwork: artwork
         )
         button.attributedTitle = Self.statusTitle(title)

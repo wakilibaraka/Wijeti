@@ -340,3 +340,8 @@
 "menuBarUnitsFahrenheit" = "華氏";
 "menuBarClickHint" = "左クリックでクイック操作、右クリックでクラシックメニューを開きます。";
 "menuBarPreview" = "プレビュー";
+"menuBarAllDisplays" = "すべてのディスプレイ";
+"menuBarDisplay" = "ディスプレイ";
+"menuBarDisplayHelp" = "ディスプレイ: {name}";
+"menuBarPeek" = "のぞき見";
+"menuBarRefreshWidget" = "このウィジェットを更新";

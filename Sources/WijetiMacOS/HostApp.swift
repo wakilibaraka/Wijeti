@@ -551,6 +551,12 @@ public final class HostApp {
         return true
     }
 
+    /// Sets the Depth phase on one display, or on every display when `uuid` is nil.
+    @MainActor
+    public func setDepthPhase(_ phase: DepthPhaseKind?, forDisplayUUID uuid: String?) {
+        depthWallpaper.setPhase(phase, forDisplayUUID: uuid)
+    }
+
     /// Records which preset is active so the Studio tile and the popover agree on the ring.
     public func rememberActiveScenePreset(_ id: String) {
         var preferences = MenuBarPreferences.load()

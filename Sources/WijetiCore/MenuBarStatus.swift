@@ -128,7 +128,7 @@ public enum MenuBarStatusFormatter {
         case .sunrise: return "sunrise.fill"
         case .day: return "sun.max.fill"
         case .sunset: return "sunset.fill"
-        case .night: return "moon.stars.fill"
+        case .night: return "moon.fill"
         }
     }
 
@@ -141,8 +141,11 @@ public enum MenuBarStatusFormatter {
             switch adaptiveContent(for: input) {
             case .music: return "waveform"
             case .mark: return nil
-            case .guarded, .weather, .phase: return symbolName(for: input.phase)
+            case .guarded: return "pause.circle.fill"
+            case .weather, .phase: return symbolName(for: input.phase)
             }
+        case .phasePulse where !input.isPaused && input.pauseReason != nil:
+            return "pause.circle.fill"
         case .nowPlaying where input.isTrackPlaying:
             return "waveform"
         case .phasePulse, .weatherGlance, .nowPlaying:

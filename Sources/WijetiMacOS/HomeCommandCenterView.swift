@@ -902,7 +902,6 @@ private struct HomeSystemSettingsSection: View {
         let showsArtwork = model.menuBarShowsArtwork && content.isMusic
         let previewImage = MenuBarStatusIcon.image(
             symbolName: MenuBarStatusFormatter.symbolName(for: input),
-            tone: MenuBarStatusFormatter.dotTone(input),
             artwork: showsArtwork ? menuBarSampleArtwork : nil
         )
         return VStack(alignment: .leading, spacing: 10) {

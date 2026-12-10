@@ -340,3 +340,8 @@
 "menuBarUnitsFahrenheit" = "Fahrenheit";
 "menuBarClickHint" = "Il clic sinistro apre i comandi rapidi. Il clic destro apre il menu classico.";
 "menuBarPreview" = "Anteprima";
+"menuBarAllDisplays" = "Tutti i display";
+"menuBarDisplay" = "Display";
+"menuBarDisplayHelp" = "Display: {name}";
+"menuBarPeek" = "Sbirciata";
+"menuBarRefreshWidget" = "Aggiorna questo widget";

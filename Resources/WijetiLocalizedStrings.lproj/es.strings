@@ -340,3 +340,8 @@
 "menuBarUnitsFahrenheit" = "Fahrenheit";
 "menuBarClickHint" = "El clic izquierdo abre los controles rápidos. El clic derecho abre el menú clásico.";
 "menuBarPreview" = "Vista previa";
+"menuBarAllDisplays" = "Todas las pantallas";
+"menuBarDisplay" = "Pantalla";
+"menuBarDisplayHelp" = "Pantalla: {name}";
+"menuBarPeek" = "Vistazo";
+"menuBarRefreshWidget" = "Actualizar este widget";

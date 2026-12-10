@@ -966,7 +966,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.library.model.selectedSection = .home
                 settle(0.5)
                 captures.append(("library-\(appearance.suffix).png", self.library.snapshotWindowImage()))
-                captures.append(("menubar-popover-\(appearance.suffix).png", self.tray.snapshotPopoverForCapture()))
+                captures.append(("menubar-popover-\(appearance.suffix).png", self.tray.snapshotPopoverForCapture(appearance: appearance.appearance)))
                 captures.append(("onboarding-\(appearance.suffix).png", self.onboarding.snapshotWindowImage()))
 
                 let sections: [(name: String, section: WidgetLibraryModel.StudioSection)] = [

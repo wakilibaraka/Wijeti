@@ -340,3 +340,8 @@
 "menuBarUnitsFahrenheit" = "화씨";
 "menuBarClickHint" = "왼쪽 클릭은 빠른 제어, 오른쪽 클릭은 클래식 메뉴를 엽니다.";
 "menuBarPreview" = "미리보기";
+"menuBarAllDisplays" = "모든 디스플레이";
+"menuBarDisplay" = "디스플레이";
+"menuBarDisplayHelp" = "디스플레이: {name}";
+"menuBarPeek" = "살짝 보기";
+"menuBarRefreshWidget" = "이 위젯 새로 고침";

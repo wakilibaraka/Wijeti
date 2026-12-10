@@ -340,3 +340,8 @@
 "menuBarUnitsFahrenheit" = "Fahrenheit";
 "menuBarClickHint" = "Linksklick öffnet die Schnellsteuerung. Rechtsklick öffnet das klassische Menü.";
 "menuBarPreview" = "Vorschau";
+"menuBarAllDisplays" = "Alle Bildschirme";
+"menuBarDisplay" = "Bildschirm";
+"menuBarDisplayHelp" = "Bildschirm: {name}";
+"menuBarPeek" = "Blick";
+"menuBarRefreshWidget" = "Dieses Widget aktualisieren";
