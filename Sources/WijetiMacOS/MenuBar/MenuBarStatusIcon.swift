@@ -77,7 +77,7 @@ enum MenuBarStatusIcon {
     }
 
     private static func draw(symbol name: String) {
-        let configuration = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        let configuration = NSImage.SymbolConfiguration(pointSize: 20, weight: .bold)
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return }
         symbol.draw(

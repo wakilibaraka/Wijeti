@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import WijetiCore
 @testable import WijetiMacOS
 
 @MainActor
@@ -46,6 +47,25 @@ final class MenuBarRefreshCoordinatorTests: XCTestCase {
         workspaceCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
         await Task.yield()
         XCTAssertEqual(count, 0)
+    }
+
+    func testSafetyFallbackIsThirtySeconds() {
+        XCTAssertEqual(MenuBarRefreshCoordinator.safetyInterval, 30)
+    }
+
+    func testEveryStateTrackWeatherAndGuardSourceIsWatched() {
+        let names = Set(MenuBarRefreshCoordinator.notificationNames)
+        for name in [
+            DepthWallpaperController.didChangeNotification,
+            VideoWallpaperController.didChangeNotification,
+            VinylTurntableController.didChangeNotification,
+            DynamicWallpaperController.didChangeNotification,
+            MenuBarWeatherProvider.didChangeNotification,
+            HostApp.nowPlayingDidChangeNotification,
+            MenuBarPreferences.didChangeNotification,
+        ] {
+            XCTAssertTrue(names.contains(name), "missing trigger \(name.rawValue)")
+        }
     }
 
     func testSafetyTimerRefreshesWithoutAnEvent() async {
