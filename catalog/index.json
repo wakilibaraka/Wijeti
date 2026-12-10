@@ -53,11 +53,6 @@
   ],
   "collections": [
     {
-      "id": "katikati",
-      "name": "KatiKati Originals",
-      "count": 6
-    },
-    {
       "id": "curated",
       "name": "Curated",
       "count": 0

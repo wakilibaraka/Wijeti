@@ -30,7 +30,7 @@
     },
     {
       "id": "uebersicht-aerial",
-      "name": "Aerial - Apple TV Screensavers for Übersicht",
+      "name": "Aerial - Apple TV Screensavers for \u00dcbersicht",
       "entry": "aerial.jsx",
       "entryType": "jsx",
       "commandKind": "none",
@@ -304,7 +304,7 @@
       "verdict": "function-command",
       "filesScanned": 1,
       "evidence": [
-        "capsules-connexions.widget/openports.jsx:265: command = dispatch => { if (enCours) return; // la collecte précédente n'est pas finie (réseau lent) : on attend enCours = true; r"
+        "capsules-connexions.widget/openports.jsx:265: command = dispatch => { if (enCours) return; // la collecte pr\u00e9c\u00e9dente n'est pas finie (r\u00e9seau lent) : on attend enCours = true; r"
       ],
       "refresh": null,
       "anchor": "top-left",
@@ -378,7 +378,7 @@
     },
     {
       "id": "widget-styl",
-      "name": "Chiffre d'affaires — Stark",
+      "name": "Chiffre d'affaires \u2014 Stark",
       "entry": "index.jsx",
       "entryType": "jsx",
       "commandKind": "none",
@@ -537,21 +537,6 @@
       "downloadUrl": "https://raw.githubusercontent.com/jke48222/daily-tarot-widget/master/daily-tarot.widget.zip"
     },
     {
-      "id": "katikati-desktop-to-do",
-      "name": "Desktop To-Do",
-      "entry": "index.jsx",
-      "entryType": "jsx",
-      "commandKind": "none",
-      "verdict": "unreadable-source",
-      "filesScanned": 0,
-      "evidence": [],
-      "refresh": "60 s",
-      "anchor": "top-right",
-      "license": "GPL-3.0",
-      "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/desktop-to-do",
-      "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/desktop-to-do/index.jsx"
-    },
-    {
       "id": "diel",
       "name": "diel.",
       "entry": null,
@@ -681,7 +666,7 @@
     },
     {
       "id": "uebersicht-fetch",
-      "name": "Fetch for Übersicht",
+      "name": "Fetch for \u00dcbersicht",
       "entry": "fetch.widget/fetch.jsx",
       "entryType": "jsx",
       "commandKind": "function",
@@ -879,7 +864,7 @@
     },
     {
       "id": "ubersicht_google_calendar",
-      "name": "Google Calendar widget for Übersicht",
+      "name": "Google Calendar widget for \u00dcbersicht",
       "entry": null,
       "entryType": "unknown",
       "commandKind": "none",
@@ -1534,7 +1519,7 @@
       "verdict": "function-command",
       "filesScanned": 1,
       "evidence": [
-        "Weather.jsx:104: command = (dispatch) => { geolocation.getCurrentPosition( (geo) => { console.log('🚀 ~ command ~ geo', geo) const { country, state"
+        "Weather.jsx:104: command = (dispatch) => { geolocation.getCurrentPosition( (geo) => { console.log('\ud83d\ude80 ~ command ~ geo', geo) const { country, state"
       ],
       "refresh": "1800000 ms",
       "anchor": "bottom-right",
@@ -1763,21 +1748,6 @@
       "license": "No license specified",
       "repoUrl": "https://github.com/t4k3r0/qotd.widget",
       "downloadUrl": "https://raw.githubusercontent.com/T4K3R0/qotd.widget/master/qotd.widget.zip"
-    },
-    {
-      "id": "katikati-quick-capture",
-      "name": "Quick Capture",
-      "entry": "index.jsx",
-      "entryType": "jsx",
-      "commandKind": "none",
-      "verdict": "unreadable-source",
-      "filesScanned": 0,
-      "evidence": [],
-      "refresh": "60 s",
-      "anchor": "bottom-left",
-      "license": "GPL-3.0",
-      "repoUrl": "https://github.com/wakilibaraka/Wijeti/tree/main/widgets/katikati/quick-capture",
-      "downloadUrl": "https://raw.githubusercontent.com/wakilibaraka/Wijeti/main/widgets/katikati/quick-capture/index.jsx"
     },
     {
       "id": "ubersicht-quote-of-the-day",
@@ -2323,7 +2293,7 @@
     },
     {
       "id": "ubersicht-time-remaining",
-      "name": "Time Remaining 💀",
+      "name": "Time Remaining \ud83d\udc80",
       "entry": "TimeRemaining.jsx",
       "entryType": "jsx",
       "commandKind": "function",
@@ -2435,7 +2405,7 @@
     },
     {
       "id": "video-widget",
-      "name": "Übersicht Video Widget",
+      "name": "\u00dcbersicht Video Widget",
       "entry": "ubersicht-video-widget.widget/ubersicht-video-widget.coffee",
       "entryType": "coffee",
       "commandKind": "none",
@@ -2450,7 +2420,7 @@
     },
     {
       "id": "youtube-video",
-      "name": "Übersicht YouTube Video Widget",
+      "name": "\u00dcbersicht YouTube Video Widget",
       "entry": "ubersicht-youtube-video.widget/ubersicht-youtube-video.coffee",
       "entryType": "coffee",
       "commandKind": "none",
