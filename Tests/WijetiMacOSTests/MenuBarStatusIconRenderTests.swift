@@ -36,29 +36,37 @@ final class MenuBarStatusIconRenderTests: XCTestCase {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         }
 
+        let canvas = MenuBarStatusIcon.size.width
         for state in states {
             let image = MenuBarStatusIcon.image(symbolName: state.symbolName, artwork: state.artwork)
-            XCTAssertEqual(image.size, NSSize(width: 20, height: 20), "\(state.name) canvas")
+            XCTAssertEqual(image.size, MenuBarStatusIcon.size, "\(state.name) canvas")
             XCTAssertEqual(image.isTemplate, state.isTemplate, "\(state.name) template flag")
 
             if state.isTemplate {
-                let box = try alphaBounds(image, scale: 2)
-                let heightFraction = box.height / 40
-                let widthFraction = box.width / 40
-                print(
-                    "icon-check \(state.name): bbox \(Int(box.width))x\(Int(box.height)) px at 2x, "
-                        + "height \(String(format: "%.2f", heightFraction)), width \(String(format: "%.2f", widthFraction))"
-                )
-                // No 3 pt live dot, and no big inset: the mark must use the drawn box. At 20 pt
-                // this is 16.4 pt of ink or more; the previous 18 pt semibold symbol was smaller.
-                XCTAssertGreaterThanOrEqual(
-                    max(heightFraction, widthFraction), 0.80,
-                    "\(state.name) is too small: \(box)"
-                )
-                XCTAssertGreaterThanOrEqual(
-                    heightFraction, 0.80,
-                    "\(state.name) is too short for a 22 pt menu bar: \(box)"
-                )
+                // Both backing scales matter: a 1x menu bar must not round the ink below 18 pt.
+                for scale: CGFloat in [1, 2] {
+                    let box = try alphaBounds(image, scale: scale)
+                    let inkHeight = box.height / scale
+                    let inkWidth = box.width / scale
+                    print(
+                        "icon-check \(state.name) @\(Int(scale))x: ink \(String(format: "%.1f", inkWidth))x"
+                            + "\(String(format: "%.1f", inkHeight)) pt of \(Int(canvas)) pt canvas"
+                    )
+                    // No corner dot and no big inset: the user's band is 18–20 pt of ink on a
+                    // 22 pt bar. Keep both dimensions inside it.
+                    XCTAssertGreaterThanOrEqual(
+                        inkHeight, 18.0,
+                        "\(state.name) is too short at \(Int(scale))x: \(box)"
+                    )
+                    XCTAssertLessThanOrEqual(
+                        inkHeight, 20.4,
+                        "\(state.name) is too tall at \(Int(scale))x: \(box)"
+                    )
+                    XCTAssertLessThanOrEqual(
+                        max(inkWidth, inkHeight), 20.4,
+                        "\(state.name) overflows the 22 pt canvas at \(Int(scale))x: \(box)"
+                    )
+                }
             }
 
             if let output {
@@ -67,8 +75,8 @@ final class MenuBarStatusIconRenderTests: XCTestCase {
         }
     }
 
-    /// A 20 pt status item is drawn at 40 px on Retina. Scan the alpha channel, not the image
-    /// size, because a template image always claims 20x20 even when its ink is tiny.
+    /// A 22 pt status item is drawn at 22 px at 1x and 44 px at 2x. Scan the alpha channel, not
+    /// the image size, because a template image always claims the canvas even when its ink is tiny.
     private func alphaBounds(_ image: NSImage, scale: CGFloat) throws -> (width: CGFloat, height: CGFloat) {
         let rep = try makeRep(scale: scale)
         draw(image, into: rep, scale: scale, tint: nil)
@@ -111,7 +119,7 @@ final class MenuBarStatusIconRenderTests: XCTestCase {
     }
 
     private func makeRep(scale: CGFloat) throws -> NSBitmapImageRep {
-        let pixels = Int(20 * scale)
+        let pixels = Int(MenuBarStatusIcon.size.width * scale)
         let rep = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: pixels,
@@ -124,7 +132,7 @@ final class MenuBarStatusIconRenderTests: XCTestCase {
             bytesPerRow: 0,
             bitsPerPixel: 0
         ))
-        rep.size = NSSize(width: 20, height: 20)
+        rep.size = MenuBarStatusIcon.size
         return rep
     }
 
@@ -138,7 +146,7 @@ final class MenuBarStatusIconRenderTests: XCTestCase {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         NSGraphicsContext.current?.imageInterpolation = .high
-        let rect = NSRect(x: 0, y: 0, width: 20, height: 20)
+        let rect = NSRect(origin: .zero, size: MenuBarStatusIcon.size)
         NSColor.clear.setFill()
         rect.fill()
         if let background {
@@ -148,7 +156,7 @@ final class MenuBarStatusIconRenderTests: XCTestCase {
         if let tint, image.isTemplate {
             // Tint in a separate transparent image. `sourceIn` on the preview context would
             // also replace the opaque menu-bar background.
-            let tinted = NSImage(size: NSSize(width: 20, height: 20))
+            let tinted = NSImage(size: MenuBarStatusIcon.size)
             tinted.lockFocus()
             image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
             tint.setFill()
