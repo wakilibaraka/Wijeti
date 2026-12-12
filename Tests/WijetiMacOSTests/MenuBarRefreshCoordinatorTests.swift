@@ -68,6 +68,26 @@ final class MenuBarRefreshCoordinatorTests: XCTestCase {
         }
     }
 
+    /// The safety timer is the only periodic path: with a long interval and no event, nothing
+    /// redraws, so a quiet desktop pays for nothing.
+    func testNoRefreshWithoutAnEventOrTheSafetyTick() async {
+        final class Counter { var value = 0 }
+        let counter = Counter()
+        let center = NotificationCenter()
+        let workspaceCenter = NotificationCenter()
+        let coordinator = MenuBarRefreshCoordinator(
+            center: center,
+            workspaceCenter: workspaceCenter,
+            safetyInterval: 60,
+            onRefresh: { counter.value += 1 }
+        )
+        coordinator.start()
+        center.post(name: Notification.Name("com.wijeti.someUnrelatedEvent"), object: nil)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(counter.value, 0)
+        coordinator.stop()
+    }
+
     func testSafetyTimerRefreshesWithoutAnEvent() async {
         let center = NotificationCenter()
         let workspaceCenter = NotificationCenter()

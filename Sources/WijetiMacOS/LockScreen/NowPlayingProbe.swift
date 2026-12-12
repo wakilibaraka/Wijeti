@@ -128,6 +128,24 @@ public final class NowPlayingProbe {
         return value
     }
 
+    /// Accepts a track pushed by `NowPlayingEventStream`, so a track change is reported as soon as
+    /// MediaRemote announces it instead of waiting for the next cached read.
+    func ingest(_ track: NowPlayingRichTrack?) {
+        lock.lock()
+        let changed = cached != track
+        let snapshotChanged = cached?.snapshot != track?.snapshot
+        cached = track
+        refreshedAt = Date()
+        lock.unlock()
+        guard changed else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.onRichUpdate?(track)
+            if snapshotChanged {
+                self?.onUpdate?(track?.snapshot)
+            }
+        }
+    }
+
     /// Sends a play/pause/next/previous command asynchronously via `mediaremote-adapter.pl`.
     public func sendCommand(_ command: MediaRemoteCommand, completion: (() -> Void)? = nil) {
         guard let adapter = adapterURL, let framework = frameworkURL,

@@ -40,6 +40,8 @@ public final class HostApp {
     /// One reader for the system's now-playing track, shared by the Depth Music Dock and the
     /// menu bar. Each extra probe would spawn its own adapter process.
     private let mediaProbe: NowPlayingProbe
+    /// MediaRemote's own change stream, so a track change is heard, not polled for.
+    private var nowPlayingEvents: NowPlayingEventStream?
     /// 4-layer depth wallpapers, customizable Depth Clock, Companion HUD, and Music Dock.
     let depthWallpaper: DepthWallpaperController
     /// The Vinyl turntable surface: three rooms, a live record, and a tonearm bound to the same
@@ -375,6 +377,29 @@ public final class HostApp {
         mediaProbe.track(maxAge: maxAge)
     }
 
+    /// Listens to MediaRemote's now-playing change notification through the bundled adapter.
+    ///
+    /// The app entry point calls this once, after the menu bar is installed. Tests must not call
+    /// it: they would spawn the media adapter. Until it runs, the cached read plus the menu bar's
+    /// 30 s safety tick still report the track, just later.
+    public func startNowPlayingEventStream() {
+        guard nowPlayingEvents == nil else { return }
+        let stream = NowPlayingEventStream()
+        stream.start { [weak self] track in
+            // One line per change, so a live track change is visible in the log instead of
+            // guessed at. MediaRemote sends a few per song, never one a second.
+            NSLog("now-playing: change event — %@", track?.snapshot.title ?? "nothing playing")
+            self?.mediaProbe.ingest(track)
+        }
+        nowPlayingEvents = stream
+    }
+
+    /// Stops the change stream, so its adapter process does not outlive the app.
+    public func stopNowPlayingEventStream() {
+        nowPlayingEvents?.stop()
+        nowPlayingEvents = nil
+    }
+
     /// Forwards a transport command to whichever player owns the system now-playing session.
     public func sendMediaCommand(_ command: MediaRemoteCommand) {
         mediaProbe.sendCommand(command)
@@ -575,6 +600,7 @@ public final class HostApp {
         MainActor.assumeIsolated { dynamicWallpaper.stop() }
         MainActor.assumeIsolated { videoWallpaper.stop() }
         wallpaper.stop()
+        stopNowPlayingEventStream()
         pollTimer?.invalidate()
         pollTimer = nil
         socket.close()

@@ -30,8 +30,6 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     private var interactiveMenuItem: NSMenuItem?
     private var popoverController: MenuBarPopoverController?
     private let weather = MenuBarWeatherProvider()
-    private var weatherTimer: Timer?
-    private var trackTimer: Timer?
     private var refreshCoordinator: MenuBarRefreshCoordinator?
 
     public var onShowPreferences: (() -> Void)?
@@ -379,11 +377,12 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     private func refreshStatusItemOnMain() {
         guard let button = statusItem?.button else { return }
         let preferences = MenuBarPreferences.load()
-        // An adaptive item may show music, so read the track for it as well. The 15 s cache
-        // keeps the MediaRemote helper cheap; the track timer below asks again sooner while a
-        // music-aware mode is on screen.
+        // There is no periodic redraw: this runs on a state notification or on the 30 s safety
+        // tick. Both reads below are cached, so a tick costs one cheap cache check, and the
+        // weather and media providers post their own change notification after a real change.
+        weather.refreshIfNeeded()
         let wantsTrack = preferences.mode == .adaptive || preferences.mode == .nowPlaying
-        let track = wantsTrack ? host.nowPlayingTrack(maxAge: 15) : nil
+        let track = wantsTrack ? host.nowPlayingTrack(maxAge: 25) : nil
         let usesFahrenheit = preferences.temperatureUnit.usesFahrenheit(
             widgetValue: weather.usesFahrenheit
         )
@@ -394,9 +393,6 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
             fahrenheit: usesFahrenheit,
             track: track
         )
-        updateWeatherTimer(mode: preferences.mode)
-        updateTrackTimer(mode: preferences.mode)
-
         let content = MenuBarStatusFormatter.adaptiveContent(for: input)
         let artwork: NSImage? = {
             guard content.isMusic || (preferences.mode == .nowPlaying && input.isTrackPlaying),
@@ -423,49 +419,6 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
             string: " " + text,
             attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)]
         )
-    }
-
-    /// Only modes that can show a temperature need the weather timer.
-    @MainActor
-    private func updateWeatherTimer(mode: MenuBarDisplayMode) {
-        guard mode == .weatherGlance || mode == .adaptive else {
-            weatherTimer?.invalidate()
-            weatherTimer = nil
-            return
-        }
-        weather.refreshIfNeeded()
-        guard weatherTimer == nil else { return }
-        let timer = Timer.scheduledTimer(
-            timeInterval: MenuBarWeatherProvider.refreshInterval,
-            target: self,
-            selector: #selector(refreshWeatherNow),
-            userInfo: nil,
-            repeats: true
-        )
-        timer.tolerance = 60
-        weatherTimer = timer
-    }
-
-    /// macOS has no public now-playing change notification. While the item can show music, ask
-    /// the cached probe again every 8 s; it posts `nowPlayingDidChangeNotification` only when the
-    /// answer really changed, so this timer is a read, not an unconditional redraw.
-    @MainActor
-    private func updateTrackTimer(mode: MenuBarDisplayMode) {
-        guard mode == .adaptive || mode == .nowPlaying else {
-            trackTimer?.invalidate()
-            trackTimer = nil
-            return
-        }
-        guard trackTimer == nil else { return }
-        let timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshStatusItemOnMain() }
-        }
-        timer.tolerance = 2
-        trackTimer = timer
-    }
-
-    @objc private func refreshWeatherNow() {
-        MainActor.assumeIsolated { weather.refreshIfNeeded(force: true) }
     }
 
     // MARK: Live wallpaper
@@ -602,7 +555,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     }
 
     /// Shows a short-lived message under the health line, then clears it. Kept apart from the
-    /// health line so the 1 Hz refresh cannot wipe it within a second.
+    /// health line so a state refresh cannot wipe it before the user reads it.
     private func showTransient(_ message: String) {
         messageMenuItem?.title = message
         messageMenuItem?.isHidden = false

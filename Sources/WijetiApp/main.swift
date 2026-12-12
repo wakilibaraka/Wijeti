@@ -274,6 +274,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             allowsCompletedOnboarding: options.captureUIDirectory != nil
         )
         ScriptingBridge.shared.host = host
+        // A track change in Music, Spotify or any other player arrives as a MediaRemote event, so
+        // the menu bar redraws in about a second without polling.
+        host.startNowPlayingEventStream()
 
         super.init()
 
@@ -630,6 +633,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Quitting must never depend on what the UI happens to be doing. Answering `terminateNow`
     /// skips the sheets and modal loops that can otherwise hold a quit open forever.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Stop the media change stream first: a quit watchdog can end the process before
+        // `applicationWillTerminate` runs, and an orphaned adapter would keep listening.
+        host.stopNowPlayingEventStream()
         ProcessTermination.begin()
         return .terminateNow
     }

@@ -577,12 +577,6 @@ private struct HomeGuardsCard: View {
 
 // MARK: - System & Settings Bento Section on Home
 
-private enum HomeSettingsFilter: String, CaseIterable, Identifiable {
-    case permissions = "Permissions"
-
-    var id: String { rawValue }
-}
-
 private struct HomeSystemSettingsSection: View {
     @ObservedObject var model: WidgetLibraryModel
     @ObservedObject var prefs: PreferencesModel
@@ -593,7 +587,6 @@ private struct HomeSystemSettingsSection: View {
     let onNavigate: (WidgetLibraryModel.StudioSection) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selectedFilter: HomeSettingsFilter = .permissions
     @State private var showAllPermissions = false
     @State private var permissionQuery = ""
     @State private var staleStatusMessage = ""
@@ -612,13 +605,6 @@ private struct HomeSystemSettingsSection: View {
                     text: WijetiL10n.localized(.homeSystemSettingsTitle),
                     accent: AppColor.skyAccent
                 )
-                ScrollView(.horizontal, showsIndicators: false) {
-                    BentoPillPicker(
-                        options: HomeSettingsFilter.allCases,
-                        selection: $selectedFilter,
-                        label: \.rawValue
-                    )
-                }
                 Spacer(minLength: 4)
                 Text("⌘,")
                     .font(.caption2.monospaced().weight(.semibold))
@@ -636,6 +622,7 @@ private struct HomeSystemSettingsSection: View {
                 ],
                 spacing: 12
             ) {
+                menuBarCard
                 permissionsReadinessCard
             }
         }

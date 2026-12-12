@@ -94,6 +94,76 @@ final class MenuBarStatusFormatterTests: XCTestCase {
         XCTAssertEqual(MenuBarStatusFormatter.adaptiveContent(for: mark), .mark)
     }
 
+    /// Walks the whole priority order and proves each lower rung wins only when every rung above
+    /// it is unavailable. This is the contract the adaptive item promises.
+    func testAdaptivePriorityFallsThroughEachRungInOrder() {
+        // Music outranks a guard reason, weather and the phase, all at once.
+        let everything = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            pauseReason: .hidden,
+            coverage: 0.74,
+            temperatureCelsius: 24,
+            trackTitle: "Song",
+            isTrackPlaying: true
+        )
+        XCTAssertEqual(MenuBarStatusFormatter.adaptiveContent(for: everything), .music(title: "Song"))
+
+        // A blank title is not music, so the guard takes over.
+        let blankTitle = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            pauseReason: .lowPowerMode,
+            temperatureCelsius: 24,
+            trackTitle: "   ",
+            isTrackPlaying: true
+        )
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: blankTitle),
+            .guarded(reason: "Low Power Mode")
+        )
+
+        // A guard outranks a weather reading.
+        let guardOverWeather = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            pauseReason: .thermalPressure,
+            temperatureCelsius: 24
+        )
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: guardOverWeather),
+            .guarded(reason: "Thermal pressure")
+        )
+
+        // Weather outranks the phase.
+        let weatherOverPhase = MenuBarStatusInput(
+            mode: .adaptive,
+            phase: .night,
+            engine: .aerial,
+            temperatureCelsius: 24
+        )
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: weatherOverPhase),
+            .weather(temperature: "24°")
+        )
+
+        // A paused player, no guard and no reading, leaves only the phase.
+        let pausedOnly = MenuBarStatusInput(
+            mode: .adaptive,
+            engine: .aerial,
+            isPaused: true,
+            trackTitle: "Song",
+            isTrackPlaying: false
+        )
+        XCTAssertEqual(MenuBarStatusFormatter.adaptiveContent(for: pausedOnly), .phase)
+
+        // Nothing active is the last rung: no engine and no reading.
+        XCTAssertEqual(
+            MenuBarStatusFormatter.adaptiveContent(for: MenuBarStatusInput(mode: .adaptive)),
+            .mark
+        )
+    }
+
     func testAdaptiveManualPauseDoesNotClaimAGuard() {
         let manual = MenuBarStatusInput(
             mode: .adaptive,
