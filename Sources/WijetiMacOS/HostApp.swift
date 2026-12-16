@@ -125,11 +125,13 @@ public final class HostApp {
             reply(dropDelivery.deliver(payload))
         }
         let bridge = BridgeHost()
+        NativeFeeds.shared.start(bridge: bridge)
         wallpaper = WallpaperEngine(
             bridge: bridge,
             settingsURL: settingsDirectory.appendingPathComponent("Wallpaper.json"),
             captureURL: settingsDirectory.appendingPathComponent("WallpaperCapture.json")
         )
+        MusicWallpaperController.shared.start(wallpaper: wallpaper)
         mediaProbe = NowPlayingProbe()
         mediaProbe.onRichUpdate = { _ in
             NotificationCenter.default.post(
@@ -263,12 +265,42 @@ public final class HostApp {
 
     // MARK: - Lifecycle
 
+    /// Applies KatiKati's wallpaper, music-wallpaper and lock-screen preferences once.
+    @MainActor
+    private func applyImportedKatiKatiDefaultsIfNeeded() {
+        guard let imported = KatiKatiDefaultsImporter.runIfNeeded() else { return }
+        if !imported.originalURLsByDisplayUUID.isEmpty {
+            wallpaper.adoptImportedOriginals(imported.originalURLsByDisplayUUID)
+        }
+        if imported.wallpaperEnabled || imported.wallpaperMode != nil || imported.wallpaperFolder != nil {
+            wallpaper.update { settings in
+                if let raw = imported.wallpaperMode, let mode = WallpaperMode(rawValue: raw) {
+                    settings.mode = mode
+                }
+                if let folder = imported.wallpaperFolder { settings.folderPath = folder }
+                if let terrain = imported.wallpaperTerrain { settings.terrain = terrain }
+                if let mood = imported.wallpaperMood { settings.mood = mood }
+                settings.animate = imported.wallpaperAnimate
+            }
+        }
+        UserDefaults.standard.set(imported.musicWallpaperEnabled, forKey: MusicWallpaperController.enabledKey)
+        if imported.lockScreenEnabled {
+            lockScreen.update { settings in
+                settings.enabled = true
+                if let raw = imported.lockScreenDetail, let detail = LockScreenDetail(rawValue: raw) {
+                    settings.detail = detail
+                }
+            }
+        }
+    }
+
     @MainActor
     public func start() {
         _ = try? platform.migrateLegacyWidgetsIfNeeded()
         _ = try? FileManager.default.createDirectory(at: widgetDirectory, withIntermediateDirectories: true)
         // Before the server launches, so its first directory scan already sees the widget.
         installStarterWidgetIfNeeded()
+        applyImportedKatiKatiDefaultsIfNeeded()
         wallpaper.start()
         videoWallpaper.start()
         depthWallpaper.start()

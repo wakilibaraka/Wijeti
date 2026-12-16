@@ -73,6 +73,32 @@ final class DesktopSafeAreaTests: XCTestCase {
         )
     }
 
+    func testSideDeckAndEdgeBarBandsTrimTheirEdges() {
+        let sideDeck = ClearanceBand(displayUUID: "display", surface: .sideDeck,
+                                     rect: BridgeRect(x: 0, y: 74, width: 420, height: 801), edge: "left")
+        let trimmed = DesktopSafeArea.area(visible: visible, dockBands: [], clearanceBands: [sideDeck])
+        XCTAssertEqual(trimmed.minX, visible.minX + 160 + 20, "inset is capped at maximumDockInset")
+        let edgeBar = ClearanceBand(displayUUID: "display", surface: .edgeBar,
+                                    rect: BridgeRect(x: 1390, y: 300, width: 50, height: 400), edge: "right")
+        let right = DesktopSafeArea.area(visible: visible, dockBands: [], clearanceBands: [edgeBar])
+        XCTAssertEqual(right.maxX, visible.maxX - 50 - 20)
+        let hidden = ClearanceBand(displayUUID: "display", surface: .sideDeck,
+                                   rect: BridgeRect(x: 0, y: 74, width: 420, height: 801), edge: "left", autoHide: true)
+        XCTAssertEqual(DesktopSafeArea.area(visible: visible, dockBands: [], clearanceBands: [hidden]),
+                       DesktopSafeArea.area(visible: visible, dockBands: []))
+    }
+
+    func testDesktopBoxBandsBecomeProtectedZones() {
+        let box = ClearanceBand(displayUUID: "display", surface: .desktopBox,
+                                rect: BridgeRect(x: 100, y: 200, width: 300, height: 280),
+                                identifier: "box-1")
+        let degraded = DesktopSafeArea.area(visible: visible, dockBands: [], clearanceBands: [box])
+        XCTAssertEqual(degraded, DesktopSafeArea.area(visible: visible, dockBands: []),
+                       "a free-floating box never trims an edge")
+        let zones = DesktopSafeArea.protectedZones(in: visible, depthActive: false, clearanceBands: [box])
+        XCTAssertEqual(zones, [CGRect(x: 100, y: 200, width: 300, height: 280)])
+    }
+
     func testProtectedZonesOnlyExistWhileDepthIsActive() {
         let area = CGRect(x: 0, y: 0, width: 1200, height: 800)
         XCTAssertTrue(DesktopSafeArea.protectedZones(in: area, depthActive: false).isEmpty)
