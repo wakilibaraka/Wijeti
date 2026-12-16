@@ -505,7 +505,7 @@ final class DepthWallpaperController {
         if let probed = latestTrack ?? nowPlayingProbe.track(maxAge: 2) {
             return probed
         }
-        if let bridged = bridge.katiKatiState?.sharedData.nowPlaying,
+        if let bridged = bridge.sharedData.nowPlaying,
            let title = bridged.title, !title.isEmpty {
             return NowPlayingRichTrack(snapshot: bridged, artworkData: nil)
         }
@@ -513,7 +513,7 @@ final class DepthWallpaperController {
     }
 
     private func buildCompanionSnapshot() -> DepthCompanionSnapshot {
-        let weather = bridge.katiKatiState?.sharedData.weather
+        let weather = bridge.sharedData.weather
         let battery = BatteryReader.reading()
         return DepthCompanionSnapshot(
             temperatureCelsius: weather?.temperatureCelsius,

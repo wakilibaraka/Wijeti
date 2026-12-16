@@ -19,6 +19,18 @@ public final class BridgeHost {
         return BridgeFile(url: paths.katiKatiState).read(KatiKatiBridgeState.self)
     }
 
+    /// Live shared data: Wijeti's own weather, calendar and now-playing feeds first, with a
+    /// running KatiKati filling any gap (so a closed KatiKati never freezes the lock surface).
+    public var sharedData: SharedData {
+        let local = NativeFeeds.shared.snapshot()
+        let bridged = katiKatiStatus() == .running ? (katiKatiState?.sharedData ?? SharedData()) : SharedData()
+        return SharedData(
+            weather: local.weather ?? bridged.weather,
+            nowPlaying: local.nowPlaying ?? bridged.nowPlaying,
+            calendarEvents: local.calendarEvents.isEmpty ? bridged.calendarEvents : local.calendarEvents
+        )
+    }
+
     public func publish(_ state: WijetiBridgeState) {
         Self.ioLock.lock()
         do {
@@ -80,6 +92,18 @@ public final class BridgeHost {
     /// Publishes the takeover prompt's ownership of the shared surfaces without discarding what
     /// Wijeti already published. The wallpaper engine writes its own claims on every paint, so a
     /// plain overwrite here would lose the widget hand-off within seconds.
+    /// Publishes the screen-lock flag without discarding the rest of the file, so KatiKati can
+    /// pause live Notch and SideDeck updates while the session is locked.
+    public func publishScreenLocked(_ locked: Bool) {
+        Self.ioLock.lock(); defer { Self.ioLock.unlock() }
+        var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)
+            ?? WijetiBridgeState(peer: Self.ownPeer)
+        guard state.isScreenLocked != locked else { return }
+        state.peer = Self.ownPeer
+        state.isScreenLocked = locked
+        publish(state)
+    }
+
     public func claim(_ surfaces: [BridgeSurface]) {
         Self.ioLock.lock(); defer { Self.ioLock.unlock() }
         var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)

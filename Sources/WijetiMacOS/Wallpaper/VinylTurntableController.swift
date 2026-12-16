@@ -133,7 +133,7 @@ final class VinylTurntableController {
     private func readTrack() -> Bool {
         let probed = nowPlayingProbe.track(maxAge: 1.8)
         let bridged: NowPlayingRichTrack? = {
-            guard let snapshot = bridge.katiKatiState?.sharedData.nowPlaying,
+            guard let snapshot = bridge.sharedData.nowPlaying,
                   let title = snapshot.title, !title.isEmpty else { return nil }
             return NowPlayingRichTrack(snapshot: snapshot, artworkData: nil)
         }()

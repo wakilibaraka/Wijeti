@@ -132,7 +132,7 @@ final class OverlayController: ObservableObject {
     }
 
     func refreshData() {
-        let shared = bridge.katiKatiState?.sharedData
+        let shared: SharedData? = bridge.sharedData
         let weather = shared?.weather
         let nowPlaying = shared?.nowPlaying
         let state = NowPlayingState.resolve(

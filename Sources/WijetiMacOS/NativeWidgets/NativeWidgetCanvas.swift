@@ -628,7 +628,7 @@ public final class NativeWidgetCanvasController {
     public init(bridge: BridgeHost = BridgeHost(), date: Date = Date()) {
         self.bridge = bridge
         self.date = date
-        let initial = NativeWidgetData.from(shared: bridge.katiKatiState?.sharedData)
+        let initial = NativeWidgetData.from(shared: bridge.sharedData)
         self.data = initial
         model.data = initial
         model.date = date
@@ -730,7 +730,7 @@ public final class NativeWidgetCanvasController {
         includeGPU: Bool = false,
         mediaAdapterAvailable: Bool = true
     ) -> NativeWidgetData {
-        let shared = bridge.katiKatiState?.sharedData
+        let shared: SharedData? = bridge.sharedData
         return NativeWidgetData.from(
             shared: shared,
             nextEvent: shared?.calendarEvents.first,

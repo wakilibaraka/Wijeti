@@ -256,10 +256,15 @@ public final class LockScreenController {
     }
 
     private func syncToSession() {
-        guard settings.enabled else { hide(); return }
         switch SessionState.current() {
-        case .lockedOnConsole: show()
-        case .unlockedOrElsewhere: hide()
+        case .lockedOnConsole:
+            bridge.publishScreenLocked(true)
+            guard settings.enabled else { hide(); return }
+            show()
+        case .unlockedOrElsewhere:
+            bridge.publishScreenLocked(false)
+            guard settings.enabled else { hide(); return }
+            hide()
         }
     }
 
@@ -355,8 +360,7 @@ public final class LockScreenController {
     /// rather than a mock.
     public func currentSnapshot() -> LockScreenSnapshot {
         let now = Date()
-        let katiKati = bridge.katiKatiState
-        let shared = katiKati?.sharedData ?? SharedData()
+        let shared = bridge.sharedData
         // The bridge carries data already redacted by its writer; applying the user's own detail
         // setting again is harmless and covers the case where KatiKati is not installed.
         let redacted = shared.redacted(for: settings.detail)
