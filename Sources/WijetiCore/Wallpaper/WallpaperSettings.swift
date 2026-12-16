@@ -171,5 +171,63 @@ public final class WallpaperCaptureStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(capture).write(to: url, options: .atomic)
+        for (uuid, raw) in capture.originalURLsByDisplayUUID {
+            backupOriginalIfNeeded(displayUUID: uuid, urlString: raw)
+        }
+    }
+
+    // MARK: - Verified originals
+
+    /// Copies still-readable originals beside the capture file, so a later cleanup by another app
+    /// cannot leave the user with no picture to return to. First backup wins.
+    public var backupDirectoryURL: URL {
+        url.deletingLastPathComponent().appendingPathComponent("OriginalWallpapers", isDirectory: true)
+    }
+
+    public func backupURL(forDisplayUUID uuid: String, originalURL: URL) -> URL {
+        let safeUUID = uuid.replacingOccurrences(of: "/", with: "-")
+        let ext = originalURL.pathExtension.isEmpty ? "img" : originalURL.pathExtension
+        let stem = url.deletingPathExtension().lastPathComponent
+        return backupDirectoryURL.appendingPathComponent("\(stem)-\(safeUUID).\(ext)")
+    }
+
+    private func backupOriginalIfNeeded(displayUUID: String, urlString: String) {
+        guard let original = URL(string: urlString), original.isFileURL,
+              FileManager.default.fileExists(atPath: original.path) else { return }
+        let backup = backupURL(forDisplayUUID: displayUUID, originalURL: original)
+        guard !FileManager.default.fileExists(atPath: backup.path) else { return }
+        do {
+            try FileManager.default.createDirectory(at: backupDirectoryURL, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: original, to: backup)
+        } catch {
+            // A read-only source or full disk must not prevent the capture JSON from saving. The
+            // original URL remains the first choice on restore; this copy is only a fallback.
+        }
+    }
+
+    /// A readable original for this display: the captured URL when it still exists, else the
+    /// verified backup copy. Returns nil when neither can be read.
+    public func resolvedURL(forDisplayUUID uuid: String, in capture: WallpaperCapture) -> URL? {
+        guard let original = capture.urls(forDisplayUUID: uuid) else { return nil }
+        if original.isFileURL, FileManager.default.fileExists(atPath: original.path) {
+            return original
+        }
+        let backup = backupURL(forDisplayUUID: uuid, originalURL: original)
+        if FileManager.default.fileExists(atPath: backup.path) { return backup }
+        return nil
+    }
+
+    /// macOS's own default desktop picture, used only when no original or verified backup exists.
+    public static var systemFallbackCandidates: [String] {
+        [
+            "/System/Library/CoreServices/DefaultDesktop.heic",
+            "/System/Library/Desktop Pictures/.default/DefaultAerial.heic",
+        ]
+    }
+
+    public static func existingSystemFallbackURL(
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> URL? {
+        systemFallbackCandidates.first(where: fileExists).map { URL(fileURLWithPath: $0) }
     }
 }

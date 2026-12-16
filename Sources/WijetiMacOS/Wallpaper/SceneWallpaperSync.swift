@@ -96,9 +96,8 @@ final class SceneWallpaperSync {
 
         let currentScenes = depth.sceneBaseURLs()
         for uuid in Array(painted.keys) where currentScenes[uuid] == nil {
-            if let screen = Self.screen(forDisplayUUID: uuid),
-               let url = capture.urls(forDisplayUUID: uuid) {
-                setDesktopPicture(url, on: screen)
+            if let screen = Self.screen(forDisplayUUID: uuid) {
+                restorePicture(forDisplayUUID: uuid, on: screen, reason: "scene removed")
             }
             painted.removeValue(forKey: uuid)
         }
@@ -129,10 +128,8 @@ final class SceneWallpaperSync {
         guard !painted.isEmpty else { return }
         var restored = 0
         for uuid in painted.keys {
-            guard let screen = Self.screen(forDisplayUUID: uuid),
-                  let url = capture.urls(forDisplayUUID: uuid) else { continue }
-            setDesktopPicture(url, on: screen)
-            restored += 1
+            guard let screen = Self.screen(forDisplayUUID: uuid) else { continue }
+            if restorePicture(forDisplayUUID: uuid, on: screen, reason: reason) { restored += 1 }
         }
         painted.removeAll()
         if restored > 0 {
@@ -142,14 +139,31 @@ final class SceneWallpaperSync {
 
     // MARK: - Helpers
 
-    private func setDesktopPicture(_ url: URL, on screen: NSScreen) {
+    @discardableResult
+    private func restorePicture(forDisplayUUID uuid: String, on screen: NSScreen, reason: String) -> Bool {
+        let resolved = store.resolvedURL(forDisplayUUID: uuid, in: capture)
+        let fallback = resolved == nil ? WallpaperCaptureStore.existingSystemFallbackURL() : nil
+        guard let url = resolved ?? fallback else {
+            NSLog("scene wallpaper: %@ found no readable original on %@", reason, screen.localizedName)
+            return false
+        }
+        if fallback != nil {
+            NSLog("scene wallpaper: original for %@ is missing; using the system fallback", screen.localizedName)
+        }
+        return setDesktopPicture(url, on: screen)
+    }
+
+    @discardableResult
+    private func setDesktopPicture(_ url: URL, on screen: NSScreen) -> Bool {
         do {
             if try DesktopPictureSetter.applyIfNeeded(url, to: screen) {
                 SystemWallpaperCacheMaintenance.schedulePruneIfDue()
             }
+            return true
         } catch {
-            NSLog("scene wallpaper: could not set %@: %@",
-                  url.lastPathComponent, String(describing: error))
+            NSLog("scene wallpaper: could not set %@ on %@: %@",
+                  url.lastPathComponent, screen.localizedName, String(describing: error))
+            return false
         }
     }
 

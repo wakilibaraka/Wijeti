@@ -9,26 +9,77 @@ import WijetiCore
 public final class BridgeHost {
     private static let ioLock = NSRecursiveLock()
     public let paths: BridgePaths
+    private var heartbeatTimer: Timer?
 
     public init(paths: BridgePaths = .standard()) {
         self.paths = paths
     }
 
-    public var katiKatiState: KatiKatiBridgeState? {
+    /// The state on disk without freshness/liveness filtering. Use only for diagnostics and
+    /// connection-state reporting; painting and placement read `katiKatiState`.
+    public var rawKatiKatiState: KatiKatiBridgeState? {
         Self.ioLock.lock(); defer { Self.ioLock.unlock() }
         return BridgeFile(url: paths.katiKatiState).read(KatiKatiBridgeState.self)
+    }
+
+    /// A fresh snapshot from a running KatiKati. A dead pid or stale timestamp reads as nil, so
+    /// old dock bands, clearance rects and weather preferences never keep driving Wijeti.
+    public var katiKatiState: KatiKatiBridgeState? {
+        let raw = rawKatiKatiState
+        guard let raw,
+              BridgePeer.status(of: raw.peer,
+                                expectedBundleID: BridgeContract.katiKatiBundleID,
+                                isAlive: Self.isRunning) == .running,
+              BridgeFreshness.isFresh(raw.peer) else { return nil }
+        return raw
+    }
+
+    /// Companion-card style connection state for the peer.
+    public func katiKatiConnectionState(now: TimeInterval = Date().timeIntervalSince1970) -> BridgeConnectionState {
+        BridgePeer.connectionState(
+            of: rawKatiKatiState?.peer,
+            expectedBundleID: BridgeContract.katiKatiBundleID,
+            isAlive: Self.isRunning,
+            now: now
+        )
     }
 
     /// Live shared data: Wijeti's own weather, calendar and now-playing feeds first, with a
     /// running KatiKati filling any gap (so a closed KatiKati never freezes the lock surface).
     public var sharedData: SharedData {
         let local = NativeFeeds.shared.snapshot()
-        let bridged = katiKatiStatus() == .running ? (katiKatiState?.sharedData ?? SharedData()) : SharedData()
+        let bridged = katiKatiState?.sharedData ?? SharedData()
         return SharedData(
             weather: local.weather ?? bridged.weather,
             nowPlaying: local.nowPlaying ?? bridged.nowPlaying,
             calendarEvents: local.calendarEvents.isEmpty ? bridged.calendarEvents : local.calendarEvents
         )
+    }
+
+    // MARK: - Heartbeat and freshness
+
+    /// Rewrites only the peer timestamp every few seconds so a healthy idle app is distinguishable
+    /// from one that crashed or hung. Does not post a change notification, so no observer loops.
+    public func startHeartbeat() {
+        guard heartbeatTimer == nil else { return }
+        let timer = Timer(timeInterval: BridgeContract.heartbeatInterval, repeats: true) { [weak self] _ in
+            self?.writeHeartbeat()
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        heartbeatTimer = timer
+    }
+
+    public func stopHeartbeat() {
+        heartbeatTimer?.invalidate()
+        heartbeatTimer = nil
+    }
+
+    private func writeHeartbeat() {
+        Self.ioLock.lock(); defer { Self.ioLock.unlock() }
+        guard var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self) else { return }
+        state.peer = Self.ownPeer
+        try? BridgeFile(url: paths.wijetiState).write(state)
     }
 
     public func publish(_ state: WijetiBridgeState) {
@@ -64,7 +115,7 @@ public final class BridgeHost {
 
     public func katiKatiStatus() -> BridgePeerStatus {
         BridgePeer.status(
-            of: katiKatiState?.peer,
+            of: rawKatiKatiState?.peer,
             expectedBundleID: BridgeContract.katiKatiBundleID,
             isAlive: Self.isRunning
         )
@@ -101,6 +152,18 @@ public final class BridgeHost {
         guard state.isScreenLocked != locked else { return }
         state.peer = Self.ownPeer
         state.isScreenLocked = locked
+        publish(state)
+    }
+
+    /// Publishes a user-edited weather preference from Wijeti. KatiKati applies snapshots that
+    /// carry `editedAt` once, then republishes its own prefs to the other file.
+    public func publishWeatherPreferences(_ preferences: WeatherPreferenceSync?) {
+        Self.ioLock.lock(); defer { Self.ioLock.unlock() }
+        var state = BridgeFile(url: paths.wijetiState).read(WijetiBridgeState.self)
+            ?? WijetiBridgeState(peer: Self.ownPeer)
+        state.peer = Self.ownPeer
+        guard state.weatherPreferences != preferences else { return }
+        state.weatherPreferences = preferences
         publish(state)
     }
 

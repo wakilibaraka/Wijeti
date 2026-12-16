@@ -108,6 +108,56 @@ final class DesktopSafeAreaTests: XCTestCase {
         XCTAssertTrue(zones[1].contains(CGPoint(x: area.midX, y: area.maxY - 40)))
     }
 
+    func testTwoDisplaysKeepTheirOwnFolderBoxObstacles() {
+        let builtInFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let externalFrame = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let builtInVisible = CGRect(x: 0, y: 74, width: 1440, height: 801)
+        let externalVisible = CGRect(x: -1920, y: 0, width: 1920, height: 1055)
+        let boxes = [
+            ClearanceBand(displayUUID: "built-in", surface: .desktopBox,
+                          rect: BridgeRect(x: 100, y: 200, width: 300, height: 280), identifier: "built-in-box"),
+            ClearanceBand(displayUUID: "external", surface: .desktopBox,
+                          rect: BridgeRect(x: -1500, y: 300, width: 320, height: 240), identifier: "external-box"),
+            ClearanceBand(displayUUID: "external", surface: .desktopBox,
+                          rect: BridgeRect(x: -1500, y: 300, width: 320, height: 240), autoHide: true, identifier: "hidden"),
+        ]
+        let builtInArea = DesktopSafeArea.area(visible: builtInVisible, dockBands: [], clearanceBands: boxes)
+        let externalArea = DesktopSafeArea.area(visible: externalVisible, dockBands: [], clearanceBands: boxes)
+        let builtInLocal = DesktopSafeArea.desktopBoxObstaclesLocal(boxes, screenFrame: builtInFrame, safeArea: builtInArea)
+        let externalLocal = DesktopSafeArea.desktopBoxObstaclesLocal(boxes, screenFrame: externalFrame, safeArea: externalArea)
+        XCTAssertEqual(builtInLocal.count, 1)
+        XCTAssertEqual(externalLocal.count, 1, "an auto-hiding box and the other display's box must not leak in")
+        XCTAssertEqual(builtInLocal[0].origin.x, 100 - builtInArea.minX, accuracy: 0.01)
+        XCTAssertEqual(externalLocal[0].origin.x, -1500 - externalArea.minX, accuracy: 0.01)
+        XCTAssertFalse(builtInLocal[0].intersects(externalLocal[0]))
+
+        let builtInZones = DesktopSafeArea.clearanceObstacles(
+            safeArea: builtInArea, screenFrame: builtInFrame, clearanceBands: boxes, depthActive: false
+        )
+        XCTAssertEqual(builtInZones, builtInLocal)
+        let externalZones = DesktopSafeArea.clearanceObstacles(
+            safeArea: externalArea, screenFrame: externalFrame, clearanceBands: boxes, depthActive: false
+        )
+        XCTAssertEqual(externalZones, externalLocal)
+    }
+
+    func testSolverMovesAWebCardClearOfAFolderBoxAndKeepsALockedCard() {
+        let area = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let box = CGRect(x: 420, y: 260, width: 300, height: 280)
+        let proposed = CGRect(x: 440, y: 280, width: 260, height: 160)
+        let moved = WidgetLayoutSolver.resolvePreferred(
+            id: "community-card", proposed: proposed, in: area, avoiding: [box]
+        )
+        XCTAssertFalse(moved.intersects(box))
+        XCTAssertEqual(moved.size, proposed.size)
+        XCTAssertTrue(area.contains(moved))
+
+        let locked = WidgetLayoutSolver.resolvePreferred(
+            id: "locked-card", proposed: proposed, in: area, avoiding: [box], isLocked: true
+        )
+        XCTAssertEqual(locked, proposed, "a user-pinned card keeps its chosen frame")
+    }
+
     func testClampKeepsAWidgetInside() {
         let area = CGRect(x: 20, y: 20, width: 400, height: 300)
         let outside = CGRect(x: 380, y: 280, width: 200, height: 100)

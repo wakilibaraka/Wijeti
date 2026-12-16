@@ -50,6 +50,13 @@ struct DesktopStillSectionView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if !model.restoreMessage.isEmpty {
+                Text(model.restoreMessage)
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if !model.folder.isEmpty {
                 Text((model.folder as NSString).abbreviatingWithTildeInPath)
                     .font(.caption.monospaced())

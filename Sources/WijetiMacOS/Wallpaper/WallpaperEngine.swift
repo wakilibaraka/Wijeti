@@ -14,7 +14,10 @@ import WijetiCore
 /// * A hand-off from KatiKati is *adopted* verbatim, never re-captured: KatiKati restores first,
 ///   so a capture at that moment would save its rendered frame as the user's original.
 public final class WallpaperEngine {
+    public static let didChangeNotification = Notification.Name("com.wijeti.wallpaperEngineDidChange")
     public private(set) var settings: WallpaperSettings
+    /// User-facing restore failure message; cleared by a successful restore or a new paint.
+    public private(set) var lastRestoreMessage: String?
     private let settingsStore: WallpaperSettingsStore
     private let captureStore: WallpaperCaptureStore
     private let bridge: BridgeHost
@@ -67,6 +70,7 @@ public final class WallpaperEngine {
         settings = next
         try? settingsStore.save(next)
         apply(reason: "settings")
+        notifyChange()
     }
 
     public func setMode(_ mode: WallpaperMode) {
@@ -96,12 +100,31 @@ public final class WallpaperEngine {
         return pack().fileName(for: settings.mode, phase: currentPhase, condition: condition)
     }
 
+    /// Returns every display to its own picture. Uses the captured original when it still exists,
+    /// else the verified backup copy, and finally the system picture. Never leaves a silent
+    /// partial restore: failures are logged and exposed through `lastRestoreMessage`.
     public func restoreNow() {
+        var messages: [String] = []
         for target in targets() {
-            guard let url = capture.urls(forDisplayUUID: target.uuid) else { continue }
-            setDesktopPicture(url, on: target.screen)
+            let display = target.screen.localizedName
+            if let url = captureStore.resolvedURL(forDisplayUUID: target.uuid, in: capture) {
+                if !setDesktopPicture(url, on: target.screen) {
+                    messages.append("Could not restore the original picture on \(display).")
+                }
+            } else if let fallback = WallpaperCaptureStore.existingSystemFallbackURL() {
+                if setDesktopPicture(fallback, on: target.screen) {
+                    messages.append("Original picture for \(display) is missing; restored the system fallback.")
+                } else {
+                    messages.append("Original picture for \(display) is missing and the fallback could not be applied.")
+                }
+            } else {
+                messages.append("Original picture for \(display) is missing and no fallback picture is available.")
+            }
         }
+        lastRestoreMessage = messages.isEmpty ? nil : messages.joined(separator: " ")
+        if let lastRestoreMessage { NSLog("wallpaper: %@", lastRestoreMessage) }
         lastPaintedFile = nil
+        notifyChange()
     }
 
     // MARK: - Painting
@@ -109,6 +132,7 @@ public final class WallpaperEngine {
     public func apply(reason: String) {
         guard isRunning else { return }
         guard settings.mode.isActive else {
+            if lastPaintedFile != nil { restoreNow() }
             publishClaim(claimed: false)
             return
         }
@@ -144,6 +168,7 @@ public final class WallpaperEngine {
         }
         guard let primary else { return }
         externalPainted = false
+        lastRestoreMessage = nil
 
         for (index, target) in targets.enumerated() {
             let picture = procedural.map { $0[index % $0.count] } ?? primary
@@ -216,6 +241,7 @@ public final class WallpaperEngine {
             setDesktopPicture(url, on: target.screen)
         }
         try? captureStore.save(capture)
+        lastRestoreMessage = nil
         publishClaim(claimed: true, paintedFile: url.path, mode: mode)
         return true
     }
@@ -228,14 +254,22 @@ public final class WallpaperEngine {
         if settings.mode.isActive, isRunning { apply(reason: "music") } else { restoreNow() }
     }
 
-    private func setDesktopPicture(_ url: URL, on screen: NSScreen) {
+    @discardableResult
+    private func setDesktopPicture(_ url: URL, on screen: NSScreen) -> Bool {
         do {
             if try DesktopPictureSetter.applyIfNeeded(url, to: screen) {
                 SystemWallpaperCacheMaintenance.schedulePruneIfDue()
             }
+            return true
         } catch {
-            NSLog("wallpaper: could not set %@: %@", url.lastPathComponent, String(describing: error))
+            NSLog("wallpaper: could not set %@ on %@: %@", url.lastPathComponent,
+                  screen.localizedName, String(describing: error))
+            return false
         }
+    }
+
+    private func notifyChange() {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
     private func pack() -> WallpaperPack {

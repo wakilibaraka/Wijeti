@@ -26,9 +26,15 @@ public enum BridgeContract {
     public static let katiKatiChanged = Notification.Name("com.katikati.bridge.changed")
     public static let wijetiChanged = Notification.Name("com.wijeti.bridge.changed")
 
-    /// Informational only: how long ago a peer rewrote its file. A healthy idle app does not
-    /// rewrite state, so this never decides liveness.
-    public static let freshnessWindow: TimeInterval = 120
+    /// A running app rewrites its peer timestamp on this cadence even when nothing else changes.
+    public static let heartbeatInterval: TimeInterval = 5
+
+    /// A snapshot older than this is stale even when the peer pid still exists (for example a
+    /// hung process). Stale snapshots are ignored instead of driving layout, lock or accent state.
+    public static let staleAfter: TimeInterval = 20
+
+    /// Kept for source compatibility with the earlier informational check.
+    public static let freshnessWindow: TimeInterval = staleAfter
 }
 
 /// The four surfaces Wijeti can take over. `delegatedSurfaces` and `claimedSurfaces`
@@ -90,6 +96,40 @@ public struct BridgePeer: Codable, Equatable, Sendable {
         guard peer.pid > 0, peer.bundleIdentifier == expectedBundleID else { return .stopped }
         return isAlive(peer.pid, peer.bundleIdentifier) ? .running : .stopped
     }
+
+    /// What the companion UI shows: live and fresh, running but stale, or absent/stopped.
+    /// The process check comes first so a crashed app is `.off` immediately; freshness then
+    /// catches a process that is still alive but has stopped publishing.
+    public static func connectionState(
+        of peer: BridgePeer?,
+        expectedBundleID: String,
+        isAlive: (Int32, String) -> Bool,
+        now: TimeInterval = Date().timeIntervalSince1970
+    ) -> BridgeConnectionState {
+        guard let peer, status(of: peer, expectedBundleID: expectedBundleID, isAlive: isAlive) == .running
+        else { return .off }
+        return BridgeFreshness.isFresh(peer, now: now) ? .connected : .degraded
+    }
+}
+
+public enum BridgeConnectionState: String, Codable, Equatable, Sendable {
+    case connected
+    case degraded
+    case off
+}
+
+/// Freshness is about snapshot age, independent of pid liveness. A healthy app rewrites its peer
+/// timestamp on the heartbeat interval even when no other field changes.
+public enum BridgeFreshness {
+    public static func isFresh(
+        _ peer: BridgePeer?,
+        now: TimeInterval = Date().timeIntervalSince1970,
+        window: TimeInterval = BridgeContract.staleAfter
+    ) -> Bool {
+        guard let peer, peer.updatedAt > 0 else { return false }
+        let age = now - peer.updatedAt
+        return age >= -window && age <= window
+    }
 }
 
 // MARK: - Shared data (one block, redacted once by the writer)
@@ -125,14 +165,19 @@ public struct WeatherPreferenceSync: Codable, Equatable, Sendable {
     public var longitude: Double?
     public var temperatureUnit: String?
     public var windUnit: String?
+    /// Set only when a user edit in Wijeti should flow back to KatiKati. KatiKati ignores
+    /// snapshots without it and remembers the last applied edit to avoid echo loops.
+    public var editedAt: TimeInterval?
 
     public init(cityName: String? = nil, latitude: Double? = nil, longitude: Double? = nil,
-                temperatureUnit: String? = nil, windUnit: String? = nil) {
+                temperatureUnit: String? = nil, windUnit: String? = nil,
+                editedAt: TimeInterval? = nil) {
         self.cityName = cityName
         self.latitude = latitude
         self.longitude = longitude
         self.temperatureUnit = temperatureUnit
         self.windUnit = windUnit
+        self.editedAt = editedAt
     }
 }
 
@@ -630,13 +675,15 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
     public var safeAreas: [SafeAreaPublication]
     /// True while the screen is locked, so KatiKati can pause live Notch and SideDeck updates.
     public var isScreenLocked: Bool
+    /// User edits made in Wijeti that KatiKati should adopt (units or location).
+    public var weatherPreferences: WeatherPreferenceSync?
 
     public init(schemaVersion: Int = BridgeContract.schemaVersion, peer: BridgePeer,
                 claimedSurfaces: [BridgeSurface] = [], wallpaper: WallpaperPublication = WallpaperPublication(),
                 widgets: [WidgetPublication] = [], lockScreenTokens: [String: String] = [:],
                 widgetLayout: WidgetLayoutPublication = WidgetLayoutPublication(),
                 widgetRoles: [String: String] = [:], safeAreas: [SafeAreaPublication] = [],
-                isScreenLocked: Bool = false) {
+                isScreenLocked: Bool = false, weatherPreferences: WeatherPreferenceSync? = nil) {
         self.schemaVersion = schemaVersion
         self.peer = peer
         self.claimedSurfaces = claimedSurfaces
@@ -647,6 +694,7 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
         self.widgetRoles = widgetRoles
         self.safeAreas = safeAreas
         self.isScreenLocked = isScreenLocked
+        self.weatherPreferences = weatherPreferences
     }
 
     public func claims(_ surface: BridgeSurface) -> Bool { claimedSurfaces.contains(surface) }
@@ -661,7 +709,7 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, peer, claimedSurfaces, wallpaper, widgets, lockScreenTokens, widgetLayout
-        case widgetRoles, safeAreas, isScreenLocked
+        case widgetRoles, safeAreas, isScreenLocked, weatherPreferences
     }
 
     public init(from decoder: Decoder) throws {
@@ -680,6 +728,29 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
         widgetRoles = try container.decodeIfPresent([String: String].self, forKey: .widgetRoles) ?? [:]
         safeAreas = try container.decodeIfPresent([SafeAreaPublication].self, forKey: .safeAreas) ?? []
         isScreenLocked = try container.decodeIfPresent(Bool.self, forKey: .isScreenLocked) ?? false
+        weatherPreferences = try container.decodeIfPresent(WeatherPreferenceSync.self,
+                                                           forKey: .weatherPreferences)
+    }
+
+    /// Encode nil preferences as explicit JSON `null` so merge-on-write cannot resurrect a stale
+    /// edit after Wijeti clears or resets them.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(peer, forKey: .peer)
+        try container.encode(claimedSurfaces, forKey: .claimedSurfaces)
+        try container.encode(wallpaper, forKey: .wallpaper)
+        try container.encode(widgets, forKey: .widgets)
+        try container.encode(lockScreenTokens, forKey: .lockScreenTokens)
+        try container.encode(widgetLayout, forKey: .widgetLayout)
+        try container.encode(widgetRoles, forKey: .widgetRoles)
+        try container.encode(safeAreas, forKey: .safeAreas)
+        try container.encode(isScreenLocked, forKey: .isScreenLocked)
+        if let weatherPreferences {
+            try container.encode(weatherPreferences, forKey: .weatherPreferences)
+        } else {
+            try container.encodeNil(forKey: .weatherPreferences)
+        }
     }
 }
 

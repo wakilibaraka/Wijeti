@@ -84,8 +84,9 @@ public final class DynamicWallpaperController {
         guard isActive else { return }
         isActive = false
         activeFrameIndex = nil
+        let restoreMessage: String?
         if restore {
-            restoreOriginals()
+            restoreMessage = restoreOriginals()
             // The next Apply must capture whatever the desktop looks like then, not this session's
             // originals (the user may have changed picture in between).
             capture = WallpaperCapture()
@@ -93,8 +94,10 @@ public final class DynamicWallpaperController {
             activePack = nil
             UserDefaults.standard.removeObject(forKey: Self.activePackKey)
             releaseWallpaperClaim()
+        } else {
+            restoreMessage = nil
         }
-        lastPaintMessage = restore ? "Desktop pictures restored." : ""
+        lastPaintMessage = restore ? (restoreMessage ?? "Desktop pictures restored.") : ""
         notify()
     }
 
@@ -307,14 +310,31 @@ public final class DynamicWallpaperController {
         try? captureStore.save(capture)
     }
 
-    private func restoreOriginals() {
+    /// Restores each display and returns a clear message when anything could not be returned to
+    /// its original. Missing captured files go through the verified backup, then the system picture.
+    private func restoreOriginals() -> String? {
+        var messages: [String] = []
         for screen in NSScreen.screens {
-            guard let uuid = Self.displayUUID(for: screen),
-                  let url = capture.urls(forDisplayUUID: uuid) else { continue }
-            _ = try? DesktopPictureSetter.applyIfNeeded(url, to: screen)
+            guard let uuid = Self.displayUUID(for: screen) else { continue }
+            let resolved = captureStore.resolvedURL(forDisplayUUID: uuid, in: capture)
+            let fallback = resolved == nil ? WallpaperCaptureStore.existingSystemFallbackURL() : nil
+            guard let url = resolved ?? fallback else {
+                messages.append("Original picture for \(screen.localizedName) is missing and no fallback is available.")
+                continue
+            }
+            if fallback != nil {
+                messages.append("Original picture for \(screen.localizedName) is missing; restored the system fallback.")
+            }
+            do {
+                _ = try DesktopPictureSetter.applyIfNeeded(url, to: screen)
+            } catch {
+                messages.append("Could not restore the original picture on \(screen.localizedName).")
+            }
         }
         cleanFadeFiles()
         lastPaintedPath = nil
+        if !messages.isEmpty { NSLog("dynamic wallpaper: %@", messages.joined(separator: " ")) }
+        return messages.isEmpty ? nil : messages.joined(separator: " ")
     }
 
     static func displayUUID(for screen: NSScreen) -> String? {

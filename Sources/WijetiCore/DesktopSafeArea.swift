@@ -79,6 +79,42 @@ public enum DesktopSafeArea {
         }
     }
 
+
+    /// Converts KatiKati desktop folder box bands into the local top-left canvas coordinates of
+    /// `area` (a Cocoa screen-space safe area). Every Wijeti placement surface uses this one
+    /// conversion, so a folder box can never overlap a native widget, a web widget or a manual
+    /// layout target differently.
+    public static func desktopBoxObstaclesLocal(
+        _ bands: [ClearanceBand],
+        screenFrame: CGRect,
+        safeArea: CGRect
+    ) -> [CGRect] {
+        let local = CGRect(origin: .zero, size: safeArea.size)
+        return bands.compactMap { band in
+            guard band.surface == .desktopBox, !band.autoHide else { return nil }
+            let global = CGRect(band.rect)
+            guard global.intersects(screenFrame) else { return nil }
+            let localRect = CGRect(x: global.minX - safeArea.minX,
+                                   y: safeArea.maxY - global.maxY,
+                                   width: global.width, height: global.height)
+            return localRect.intersects(local) ? localRect : nil
+        }
+    }
+
+    /// All auto-placement obstacles for one display, in the same local top-left coordinates as
+    /// the widget canvas: active folder boxes plus the depth clock/music zones when a scene owns
+    /// the desktop.
+    public static func clearanceObstacles(
+        safeArea: CGRect,
+        screenFrame: CGRect,
+        clearanceBands: [ClearanceBand],
+        depthActive: Bool
+    ) -> [CGRect] {
+        let local = CGRect(origin: .zero, size: safeArea.size)
+        return protectedZones(in: local, depthActive: depthActive)
+            + desktopBoxObstaclesLocal(clearanceBands, screenFrame: screenFrame, safeArea: safeArea)
+    }
+
     /// The upper-center band the Depth Clock owns while a scene is active, in a canvas with a
     /// top-left origin.
     public static func depthClockZone(in area: CGRect) -> CGRect {

@@ -101,7 +101,8 @@ final class VinylTurntableSurface {
     private static func bottomInset(on screen: NSScreen, bridge: BridgeHost) -> CGFloat {
         let area = DesktopSafeArea.area(
             visible: screen.visibleFrame,
-            dockBands: bridge.katiKatiState?.dockBands ?? []
+            dockBands: bridge.katiKatiState?.dockBands ?? [],
+            clearanceBands: bridge.katiKatiState?.clearanceBands ?? []
         )
         return max(0, screen.frame.maxY - area.maxY)
     }

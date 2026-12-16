@@ -173,6 +173,28 @@ public enum WidgetLayoutSolver {
         return LayoutSolution(frames: frames, unresolved: unresolved.sorted())
     }
 
+    /// Moves one unlocked widget out of `zones` using the same rail solver as auto-arrange.
+    /// Used before pushing stored geometry into a web/JSX widget whose saved frame overlaps a
+    /// KatiKati folder box or a depth zone. Locked widgets keep their user-pinned frame.
+    public static func resolvePreferred(
+        id: String = "widget",
+        proposed: CGRect,
+        in area: CGRect,
+        avoiding zones: [CGRect] = [],
+        isLocked: Bool = false
+    ) -> CGRect {
+        let clamped = DesktopSafeArea.clamp(proposed, to: area)
+        guard !isLocked,
+              area.width > 0, area.height > 0,
+              zones.contains(where: { $0.intersects(clamped) }) else { return clamped }
+        let solution = solve(
+            candidates: [LayoutCandidate(id: id, size: proposed.size, preferred: proposed, isLocked: false)],
+            in: area,
+            avoiding: zones
+        )
+        return solution.frames[id] ?? clamped
+    }
+
     /// Rounds a coordinate to the grid relative to the area's own origin, so a display whose
     /// safe area starts at 20 pt still lands on whole grid steps.
     private static func snapped(_ value: CGFloat, origin: CGFloat) -> CGFloat {

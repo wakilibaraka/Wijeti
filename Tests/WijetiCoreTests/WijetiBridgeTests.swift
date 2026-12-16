@@ -176,6 +176,47 @@ final class WijetiBridgeTests: XCTestCase {
         XCTAssertEqual(BridgePeer.status(of: peer(0, expected), expectedBundleID: expected, isAlive: alive), .stopped)
     }
 
+    // MARK: Freshness and recovery
+
+    func testFreshnessAndConnectionState() {
+        let expected = BridgeContract.wijetiBundleID
+        let alive: (Int32, String) -> Bool = { _, _ in true }
+        let dead: (Int32, String) -> Bool = { _, _ in false }
+        let now: TimeInterval = 1_000
+
+        let fresh = peer(42, expected, at: now - 5)
+        let stale = peer(42, expected, at: now - BridgeContract.staleAfter - 1)
+        XCTAssertTrue(BridgeFreshness.isFresh(fresh, now: now))
+        XCTAssertFalse(BridgeFreshness.isFresh(stale, now: now))
+        XCTAssertFalse(BridgeFreshness.isFresh(nil, now: now))
+        XCTAssertEqual(BridgePeer.connectionState(of: fresh, expectedBundleID: expected, isAlive: alive, now: now), .connected)
+        XCTAssertEqual(BridgePeer.connectionState(of: stale, expectedBundleID: expected, isAlive: alive, now: now), .degraded)
+        XCTAssertEqual(BridgePeer.connectionState(of: fresh, expectedBundleID: expected, isAlive: dead, now: now), .off)
+        XCTAssertEqual(BridgePeer.connectionState(of: nil, expectedBundleID: expected, isAlive: alive, now: now), .off)
+        // A snapshot far in the future is also treated as untrustworthy.
+        XCTAssertFalse(BridgeFreshness.isFresh(peer(42, expected, at: now + BridgeContract.staleAfter + 1), now: now))
+    }
+
+    func testWijetiWeatherPreferencesRoundTripAndNilClearing() throws {
+        let file = BridgeFile(url: paths.wijetiState)
+        var state = WijetiBridgeState(peer: peer(42, BridgeContract.wijetiBundleID))
+        state.weatherPreferences = WeatherPreferenceSync(
+            cityName: "Nairobi", latitude: -1.29, longitude: 36.82,
+            temperatureUnit: "fahrenheit", windUnit: "mph", editedAt: 1234
+        )
+        try file.write(state)
+        let read = try XCTUnwrap(file.read(WijetiBridgeState.self))
+        XCTAssertEqual(read.weatherPreferences, state.weatherPreferences)
+        XCTAssertEqual(read.weatherPreferences?.editedAt, 1234)
+
+        state.weatherPreferences = nil
+        try file.write(state)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? [String: Any])
+        XCTAssertTrue(raw.keys.contains("weatherPreferences"))
+        XCTAssertTrue(raw["weatherPreferences"] is NSNull)
+        XCTAssertNil(try XCTUnwrap(file.read(WijetiBridgeState.self)).weatherPreferences)
+    }
+
     // MARK: Wallpaper handoff
 
     func testUnknownHandoffPhaseReadsAsIdle() throws {

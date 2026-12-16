@@ -28,6 +28,8 @@ final class DesktopPictureModel: ObservableObject {
     /// The folder name, the picture the mode resolves to, and the phase driving it — read from
     /// the engine, so the pane never claims a picture the engine would not paint.
     @Published private(set) var summary: String
+    /// Non-empty when a wallpaper restore could not complete or used the system fallback.
+    @Published private(set) var restoreMessage = ""
     @Published private(set) var lockScreenEnabled: Bool
     @Published private(set) var lockScreenDetail: LockScreenDetail
     /// The cards the lock surface draws, in `LockScreenWidget.allCases` order.
@@ -75,6 +77,7 @@ final class DesktopPictureModel: ObservableObject {
     @Published private(set) var isClearingSystemCache = false
 
     private let host: HostApp
+    private var wallpaperObserver: NSObjectProtocol?
     private var videoObserver: NSObjectProtocol?
     private var overlayObserver: NSObjectProtocol?
     private var depthObserver: NSObjectProtocol?
@@ -99,6 +102,13 @@ final class DesktopPictureModel: ObservableObject {
         refresh()
         refreshVideo()
         refreshCache()
+        wallpaperObserver = NotificationCenter.default.addObserver(
+            forName: WallpaperEngine.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
         videoObserver = NotificationCenter.default.addObserver(
             forName: VideoWallpaperController.didChangeNotification,
             object: nil,
@@ -130,6 +140,7 @@ final class DesktopPictureModel: ObservableObject {
     }
 
     deinit {
+        if let wallpaperObserver { NotificationCenter.default.removeObserver(wallpaperObserver) }
         if let videoObserver { NotificationCenter.default.removeObserver(videoObserver) }
         if let overlayObserver { NotificationCenter.default.removeObserver(overlayObserver) }
         if let depthObserver { NotificationCenter.default.removeObserver(depthObserver) }
@@ -207,6 +218,7 @@ final class DesktopPictureModel: ObservableObject {
         let settings = host.wallpaper.settings
         mode = settings.mode
         folder = settings.folderPath ?? ""
+        restoreMessage = host.wallpaper.lastRestoreMessage ?? ""
         lockScreenEnabled = host.lockScreen.settings.enabled
         lockScreenDetail = host.lockScreen.settings.detail
         lockScreenWidgets = host.lockScreen.settings.widgets

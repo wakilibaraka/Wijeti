@@ -193,16 +193,20 @@ public final class ScreenCoordinator {
     /// KatiKati desktop folder boxes converted from Cocoa screen points into this display's
     /// canvas-local top-left coordinates, ready for `NativeWidgetLayout` and `WidgetLayoutSolver`.
     private func desktopBoxZonesLocal(for screen: NSScreen, area: CGRect) -> [CGRect] {
-        let local = CGRect(origin: .zero, size: area.size)
-        return clearanceBands.compactMap { band in
-            guard band.surface == .desktopBox, !band.autoHide else { return nil }
-            let global = CGRect(band.rect)
-            guard global.intersects(screen.frame) else { return nil }
-            let localRect = CGRect(x: global.minX - area.minX,
-                                   y: area.maxY - global.maxY,
-                                   width: global.width, height: global.height)
-            return localRect.intersects(local) ? localRect : nil
-        }
+        DesktopSafeArea.desktopBoxObstaclesLocal(clearanceBands, screenFrame: screen.frame, safeArea: area)
+    }
+
+    /// Every obstacle a widget must avoid on this display (folder boxes plus depth zones), in
+    /// canvas-local top-left coordinates. Native cards, web/JSX cards and auto-arrange all use it.
+    @MainActor
+    private func clearanceZones(for screen: NSScreen, area: CGRect) -> [CGRect] {
+        let uuid = ScreenIdentity.uuid(for: screen)
+        return DesktopSafeArea.clearanceObstacles(
+            safeArea: area,
+            screenFrame: screen.frame,
+            clearanceBands: clearanceBands,
+            depthActive: isDepthSceneActiveOnDisplay(uuid)
+        )
     }
 
 
@@ -383,40 +387,72 @@ public final class ScreenCoordinator {
         refreshEditors()
     }
 
+    /// Persisted geometry for one web layer, moved clear of folder boxes/depth zones before it
+    /// reaches JavaScript. Unlocked cards are adjusted with the same rail solver as auto-arrange;
+    /// locked cards keep their pinned frame. Changed frames are persisted so the next poll is a
+    /// no-op.
+    @MainActor
+    private func clearedWebGeometries(
+        state: WidgetStateResponse,
+        screenIndex: Int,
+        screen: NSScreen,
+        layer: WidgetLayer,
+        area: CGRect
+    ) -> [String: WidgetGeometry] {
+        let uuid = ScreenIdentity.uuid(for: screen)
+        let local = CGRect(origin: .zero, size: area.size)
+        let zones = clearanceZones(for: screen, area: area)
+        var result: [String: WidgetGeometry] = [:]
+        for id in webWidgetIDs(state: state, screen: screenIndex, layer: layer) {
+            guard var geometry = layoutStore.geometry(for: id, display: uuid) else { continue }
+            if !zones.isEmpty {
+                let adjusted = WidgetLayoutSolver.resolvePreferred(
+                    id: id,
+                    proposed: geometry.frame,
+                    in: local,
+                    avoiding: zones,
+                    isLocked: geometry.isLocked
+                )
+                if adjusted != geometry.frame {
+                    geometry.x = adjusted.minX
+                    geometry.y = adjusted.minY
+                    geometry.width = adjusted.width
+                    geometry.height = adjusted.height
+                    layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
+                }
+            }
+            result[id] = geometry
+        }
+        return result
+    }
+
     /// Pushes persisted geometry into imported web widgets. Runs when the signature changes,
     /// not on every poll, because each call crosses into JavaScript.
     @MainActor
     private func applyStoredWebGeometries() {
         guard let state = lastState else { return }
         var signature = ""
+        var pending: [(WidgetWindow, [String: WidgetGeometry])] = []
         for (index, screen) in NSScreen.screens.enumerated() {
-            let uuid = ScreenIdentity.uuid(for: screen)
+            let area = workArea(for: screen)
             for layer in WidgetLayer.allCases {
                 let key = "\(index + 1)-\(layer.rawValue)"
-                guard windows[key] != nil else { continue }
-                for id in webWidgetIDs(state: state, screen: index + 1, layer: layer) {
-                    if let geometry = layoutStore.geometry(for: id, display: uuid) {
-                        signature += "\(key):\(id):\(geometry.x),\(geometry.y),"
-                            + "\(geometry.width),\(geometry.height),\(geometry.contentScale);"
-                    }
+                guard let web = windows[key] else { continue }
+                let geometries = clearedWebGeometries(
+                    state: state, screenIndex: index + 1, screen: screen, layer: layer, area: area
+                )
+                guard !geometries.isEmpty else { continue }
+                pending.append((web, geometries))
+                for (id, geometry) in geometries.sorted(by: { $0.key < $1.key }) {
+                    signature += "\(key):\(id):\(geometry.x),\(geometry.y),"
+                        + "\(geometry.width),\(geometry.height),\(geometry.contentScale);"
                 }
             }
         }
         guard signature != lastWebGeometrySignature else { return }
         lastWebGeometrySignature = signature
-        for (index, screen) in NSScreen.screens.enumerated() {
-            let uuid = ScreenIdentity.uuid(for: screen)
-            for layer in WidgetLayer.allCases {
-                let key = "\(index + 1)-\(layer.rawValue)"
-                guard let web = windows[key] else { continue }
-                var geometries: [String: WidgetGeometry] = [:]
-                for id in webWidgetIDs(state: state, screen: index + 1, layer: layer) {
-                    if let geometry = layoutStore.geometry(for: id, display: uuid) {
-                        geometries[id] = geometry
-                    }
-                }
-                if !geometries.isEmpty { web.controller.apply(geometries: geometries) }
-            }
+        for (web, geometries) in pending {
+            web.controller.apply(geometries: geometries)
         }
     }
 
@@ -425,15 +461,12 @@ public final class ScreenCoordinator {
         guard let state = lastState, screenIndex >= 1,
               screenIndex <= NSScreen.screens.count else { return }
         let screen = NSScreen.screens[screenIndex - 1]
-        let uuid = ScreenIdentity.uuid(for: screen)
         let key = "\(screenIndex)-\(layer.rawValue)"
         guard let web = windows[key] else { return }
-        var geometries: [String: WidgetGeometry] = [:]
-        for id in webWidgetIDs(state: state, screen: screenIndex, layer: layer) {
-            if let geometry = layoutStore.geometry(for: id, display: uuid) {
-                geometries[id] = geometry
-            }
-        }
+        let geometries = clearedWebGeometries(
+            state: state, screenIndex: screenIndex, screen: screen, layer: layer,
+            area: workArea(for: screen)
+        )
         if !geometries.isEmpty { web.controller.apply(geometries: geometries) }
     }
 
@@ -617,8 +650,7 @@ public final class ScreenCoordinator {
                 }
             }
             guard !candidates.isEmpty else { continue }
-            let zones = DesktopSafeArea.protectedZones(in: local, depthActive: depthActive)
-                + desktopBoxZonesLocal(for: screen, area: area)
+            let zones = clearanceZones(for: screen, area: area)
             let solution = WidgetLayoutSolver.solve(
                 candidates: candidates, in: local, avoiding: zones
             )

@@ -141,6 +141,39 @@ final class WallpaperPlanTests: XCTestCase {
         XCTAssertTrue(capture.isEmpty)
     }
 
+    func testCaptureBackupRestoresWhenTheOriginalFileDisappears() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("wallpaper-capture-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let original = directory.appendingPathComponent("user-photo.png")
+        try Data("original-image".utf8).write(to: original)
+        let store = WallpaperCaptureStore(url: directory.appendingPathComponent("Capture.json"))
+        var capture = WallpaperCapture()
+        capture.capture(displayUUID: "A1", url: original.absoluteString)
+        try store.save(capture)
+
+        XCTAssertEqual(store.resolvedURL(forDisplayUUID: "A1", in: capture), original)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.backupURL(forDisplayUUID: "A1", originalURL: original).path))
+
+        try FileManager.default.removeItem(at: original)
+        let restored = try XCTUnwrap(store.resolvedURL(forDisplayUUID: "A1", in: capture))
+        XCTAssertEqual(restored, store.backupURL(forDisplayUUID: "A1", originalURL: original))
+        XCTAssertEqual(try Data(contentsOf: restored), Data("original-image".utf8))
+
+        var missing = WallpaperCapture()
+        missing.capture(displayUUID: "B2", url: "file:///tmp/does-not-exist-\(UUID().uuidString).jpg")
+        XCTAssertNil(store.resolvedURL(forDisplayUUID: "B2", in: missing),
+                     "no original and no verified backup must report failure instead of guessing")
+    }
+
+    func testSystemFallbackUsesAnExistingCandidate() {
+        let candidates = WallpaperCaptureStore.systemFallbackCandidates
+        let fallback = WallpaperCaptureStore.existingSystemFallbackURL { $0 == candidates.last }
+        XCTAssertEqual(fallback?.path, candidates.last)
+        XCTAssertNil(WallpaperCaptureStore.existingSystemFallbackURL { _ in false })
+    }
+
     func testCaptureStoreRoundTrips() throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("wallpaper-capture-\(UUID().uuidString)", isDirectory: true)

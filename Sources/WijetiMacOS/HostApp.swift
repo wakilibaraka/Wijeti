@@ -24,6 +24,7 @@ final class ServerFlags {
 /// replays settings at startup — one writer, and every open widget re-renders.
 public final class HostApp {
     public let platform: AppKitPlatform
+    public let bridge: BridgeHost
     public let coordinator: ScreenCoordinator
     public let supervisor: ServerSupervisor
     /// The desktop picture. Off unless `Wallpaper.json` says otherwise, so an existing install
@@ -125,6 +126,8 @@ public final class HostApp {
             reply(dropDelivery.deliver(payload))
         }
         let bridge = BridgeHost()
+        self.bridge = bridge
+        bridge.startHeartbeat()
         NativeFeeds.shared.start(bridge: bridge)
         wallpaper = WallpaperEngine(
             bridge: bridge,
@@ -623,6 +626,7 @@ public final class HostApp {
     }
 
     public func stop() {
+        bridge.stopHeartbeat()
         MainActor.assumeIsolated { lockToDesktop.stop() }
         MainActor.assumeIsolated { sceneWallpaper.stop() }
         lockScreen.stop()

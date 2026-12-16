@@ -22,6 +22,10 @@ final class NativeFeeds {
     private var calendarTimer: Timer?
     private var nowPlayingTimer: Timer?
     private var started = false
+    private var preferenceObservers: [NSObjectProtocol] = []
+    private var lastLocalLocationSignature: String?
+    private var lastPublishedLocationSignature: String?
+    private var lastKatiKatiWeatherPrefs: WeatherPreferenceSync?
 
     private(set) var weather: WeatherSnapshot?
     private(set) var calendarEvents: [CalendarEventSnapshot] = []
@@ -39,6 +43,106 @@ final class NativeFeeds {
         nowPlayingTimer = Self.timer(interval: nowPlayingInterval) { [weak self] in self?.refreshNowPlaying() }
         weatherTimer = Self.timer(interval: weatherInterval) { [weak self] in self?.refreshWeather() }
         calendarTimer = Self.timer(interval: calendarInterval) { [weak self] in self?.refreshCalendar() }
+        lastLocalLocationSignature = localLocationSignature()
+        installWeatherPreferenceObservers()
+    }
+
+    // MARK: - Weather preference sync (two-way)
+
+    private func installWeatherPreferenceObservers() {
+        let center = NotificationCenter.default
+        let mainQueue = OperationQueue.main
+        preferenceObservers.append(center.addObserver(
+            forName: MenuBarPreferences.didChangeNotification, object: nil, queue: mainQueue
+        ) { [weak self] _ in
+            self?.publishMenuBarTemperatureUnitChange()
+        })
+        preferenceObservers.append(center.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: mainQueue
+        ) { [weak self] _ in
+            self?.publishLocalLocationChangeIfNeeded()
+        })
+        preferenceObservers.append(DistributedNotificationCenter.default().addObserver(
+            forName: BridgeContract.katiKatiChanged, object: nil, queue: mainQueue
+        ) { [weak self] _ in
+            self?.refreshWeatherWhenKatiKatiPreferencesChange()
+        })
+    }
+
+    private func localLocationSignature() -> String {
+        let defaults = UserDefaults.standard
+        let city = defaults.string(forKey: "dataSource.openMeteo.city") ?? ""
+        let lat = defaults.string(forKey: "dataSource.openMeteo.latitude") ?? ""
+        let lon = defaults.string(forKey: "dataSource.openMeteo.longitude") ?? ""
+        return "\(city)|\(lat)|\(lon)"
+    }
+
+    private func localWeatherLocation() -> WeatherPreferenceSync? {
+        let defaults = UserDefaults.standard
+        guard let latRaw = defaults.string(forKey: "dataSource.openMeteo.latitude"),
+              let lonRaw = defaults.string(forKey: "dataSource.openMeteo.longitude"),
+              let latitude = Double(latRaw), let longitude = Double(lonRaw),
+              (-90...90).contains(latitude), (-180...180).contains(longitude)
+        else { return nil }
+        let city = defaults.string(forKey: "dataSource.openMeteo.city")
+        return WeatherPreferenceSync(cityName: city?.isEmpty == false ? city : nil,
+                                     latitude: latitude, longitude: longitude)
+    }
+
+    private func baseWeatherPreferences() -> WeatherPreferenceSync {
+        if let prefs = bridge?.katiKatiState?.weatherPreferences { return prefs }
+        return localWeatherLocation() ?? WeatherPreferenceSync()
+    }
+
+    /// A menu-bar unit choice is an explicit user edit in Wijeti. Publish it with `editedAt` so
+    /// KatiKati adopts the same unit once; the current place is carried along unchanged.
+    private func publishMenuBarTemperatureUnitChange() {
+        let unit: String
+        switch MenuBarPreferences.load().temperatureUnit {
+        case .celsius: unit = "celsius"
+        case .fahrenheit: unit = "fahrenheit"
+        case .matchWidgets: return
+        }
+        var prefs = baseWeatherPreferences()
+        guard prefs.temperatureUnit != unit else { return }
+        prefs.temperatureUnit = unit
+        prefs.windUnit = prefs.windUnit ?? "kmh"
+        prefs.editedAt = Date().timeIntervalSince1970
+        bridge?.publishWeatherPreferences(prefs)
+        refreshWeather()
+    }
+
+    /// External weather widgets and the old data-source settings write `dataSource.openMeteo.*`
+    /// directly. Treat a location change there as an explicit edit too.
+    private func publishLocalLocationChangeIfNeeded() {
+        let signature = localLocationSignature()
+        guard signature != lastLocalLocationSignature else { return }
+        lastLocalLocationSignature = signature
+        guard let location = localWeatherLocation(),
+              signature != lastPublishedLocationSignature else { return }
+        lastPublishedLocationSignature = signature
+        var prefs = baseWeatherPreferences()
+        prefs.cityName = location.cityName
+        prefs.latitude = location.latitude
+        prefs.longitude = location.longitude
+        switch MenuBarPreferences.load().temperatureUnit {
+        case .celsius: prefs.temperatureUnit = "celsius"
+        case .fahrenheit: prefs.temperatureUnit = "fahrenheit"
+        case .matchWidgets: prefs.temperatureUnit = prefs.temperatureUnit ?? "celsius"
+        }
+        prefs.windUnit = prefs.windUnit ?? "kmh"
+        prefs.editedAt = Date().timeIntervalSince1970
+        bridge?.publishWeatherPreferences(prefs)
+        refreshWeather()
+    }
+
+    /// KatiKati republishes after adopting the city or units, so refresh the native fetch instead
+    /// of waiting for the 15-minute timer.
+    private func refreshWeatherWhenKatiKatiPreferencesChange() {
+        let next = bridge?.katiKatiState?.weatherPreferences
+        guard next != lastKatiKatiWeatherPrefs else { return }
+        lastKatiKatiWeatherPrefs = next
+        refreshWeather()
     }
 
     private static func timer(interval: TimeInterval, fire: @escaping () -> Void) -> Timer {
