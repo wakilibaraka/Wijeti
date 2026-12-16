@@ -12,6 +12,12 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
     public var phaseOverride: WallpaperPhase?
     /// Sky chosen by hand. `nil` takes the bridge's weather when KatiKati supplies one.
     public var conditionOverride: WeatherCondition?
+    /// Locked weather mood (`WallpaperMood` raw value). Nil keeps pack behaviour.
+    public var mood: String?
+    /// Procedural scene terrain (`WallpaperTerrain` raw value). Nil keeps pack behaviour.
+    public var terrain: String?
+    /// Small Animation cloud drift over a procedural scene.
+    public var animate: Bool
 
     public init(
         mode: WallpaperMode = .off,
@@ -19,7 +25,10 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
         latitude: Double? = nil,
         longitude: Double? = nil,
         phaseOverride: WallpaperPhase? = nil,
-        conditionOverride: WeatherCondition? = nil
+        conditionOverride: WeatherCondition? = nil,
+        mood: String? = nil,
+        terrain: String? = nil,
+        animate: Bool = false
     ) {
         self.mode = mode
         self.folderPath = folderPath
@@ -27,10 +36,14 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
         self.longitude = longitude
         self.phaseOverride = phaseOverride
         self.conditionOverride = conditionOverride
+        self.mood = mood
+        self.terrain = terrain
+        self.animate = animate
     }
 
     private enum CodingKeys: String, CodingKey {
         case mode, folderPath, latitude, longitude, phaseOverride, conditionOverride
+        case mood, terrain, animate
     }
 
     /// Every field defaults, so a file written by an older or newer build still loads and an
@@ -46,6 +59,9 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
         phaseOverride = rawPhase.flatMap(WallpaperPhase.init(rawValue:))
         let rawCondition = try container.decodeIfPresent(String.self, forKey: .conditionOverride)
         conditionOverride = rawCondition.flatMap(WeatherCondition.init(rawValue:))
+        mood = try container.decodeIfPresent(String.self, forKey: .mood)
+        terrain = try container.decodeIfPresent(String.self, forKey: .terrain)
+        animate = try container.decodeIfPresent(Bool.self, forKey: .animate) ?? false
     }
 
     public var folderURL: URL? {

@@ -26,6 +26,8 @@ public final class WallpaperEngine {
     private var publishGeneration = 0
     private var isRunning = false
     private var lastPaintedFile: String?
+    private var externalPainted = false
+    private var lastAtmosphere: SkyAtmosphere?
 
     public var onPublish: (() -> Void)?
 
@@ -90,7 +92,7 @@ public final class WallpaperEngine {
     /// The picture the current mode would paint right now, or `nil` when the pack has no match.
     public var resolvedPictureName: String? {
         let condition = settings.conditionOverride
-            ?? WeatherCondition(published: bridge.katiKatiState?.sharedData.weather?.condition)
+            ?? WeatherCondition(published: bridge.sharedData.weather?.condition) ?? .cloudy
         return pack().fileName(for: settings.mode, phase: currentPhase, condition: condition)
     }
 
@@ -106,7 +108,7 @@ public final class WallpaperEngine {
 
     public func apply(reason: String) {
         guard isRunning else { return }
-        guard settings.mode.isActive, let folder = settings.folderURL else {
+        guard settings.mode.isActive else {
             publishClaim(claimed: false)
             return
         }
@@ -120,17 +122,31 @@ public final class WallpaperEngine {
         }
 
         let condition = settings.conditionOverride
-            ?? WeatherCondition(published: state?.sharedData.weather?.condition)
+            ?? WeatherCondition(published: bridge.sharedData.weather?.condition) ?? .cloudy
         let phase = settings.phaseOverride ?? currentPhase(at: now)
-        let pack = self.pack()
-        guard let fileName = pack.fileName(for: settings.mode, phase: phase, condition: condition) else {
-            NSLog("wallpaper: pack has no picture for %@/%@", settings.mode.rawValue, phase.rawValue)
-            return
+        let targets = targets()
+        let procedural = proceduralPictures(condition: condition, phase: phase, now: now, targets: targets)
+        var fileName = ""
+        var primary: URL?
+        if let procedural {
+            primary = procedural.first
+            fileName = primary?.lastPathComponent ?? "procedural"
+        } else {
+            guard let folder = settings.folderURL,
+                  let name = pack().fileName(for: settings.mode, phase: phase, condition: condition) else {
+                NSLog("wallpaper: pack has no picture for %@/%@", settings.mode.rawValue, phase.rawValue)
+                return
+            }
+            let picture = folder.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: picture.path) else { return }
+            primary = picture
+            fileName = name
         }
-        let picture = folder.appendingPathComponent(fileName)
-        guard FileManager.default.fileExists(atPath: picture.path) else { return }
+        guard let primary else { return }
+        externalPainted = false
 
-        for target in targets() {
+        for (index, target) in targets.enumerated() {
+            let picture = procedural.map { $0[index % $0.count] } ?? primary
             // The first capture wins; `capture` refuses to overwrite a recorded original.
             if let current = NSWorkspace.shared.desktopImageURL(for: target.screen) {
                 capture.capture(displayUUID: target.uuid, url: current.absoluteString)
@@ -143,8 +159,73 @@ public final class WallpaperEngine {
             lastPaintedFile = fileName
             NSLog("wallpaper: %@ → %@ (%@)", reason, fileName, phase.rawValue)
         }
-        publishClaim(claimed: true, paintedFile: picture.path)
+        publishClaim(claimed: true, paintedFile: primary.path)
+        MainActor.assumeIsolated {
+            if let atmosphere = lastAtmosphere {
+                WallpaperOverlay.shared.update(atmosphere: atmosphere, active: settings.animate)
+            } else {
+                WallpaperOverlay.shared.hide()
+            }
+        }
         armTimer(from: now)
+    }
+
+    private func proceduralPictures(condition: WeatherCondition, phase: WallpaperPhase, now: Date,
+                                    targets: [DisplayTarget]) -> [URL]? {
+        guard settings.mood != nil || settings.terrain != nil else { return nil }
+        let mood = WallpaperMood(rawValue: settings.mood ?? "auto") ?? .auto
+        let solarPhase = SolarPhase(rawValue: phase.rawValue) ?? .day
+        let resolved = mood.resolve(weather: WallpaperSky(condition), phase: solarPhase)
+        let terrain = WallpaperTerrain(rawValue: settings.terrain ?? "auto") ?? .auto
+        let scenes = TerrainMimicCatalog.scenes(for: terrain,
+                                               latitude: settings.latitude,
+                                               cityName: bridge.sharedData.weather?.place ?? "",
+                                               displayCount: max(targets.count, 1))
+        let atmosphere = SkyAtmosphere.plan(phase: resolved.phase, sky: resolved.sky, date: now, seed: 0,
+                                            latitude: settings.latitude, longitude: settings.longitude)
+        lastAtmosphere = atmosphere
+        let urls = targets.enumerated().compactMap { index, target -> URL? in
+            let scene = scenes[index % scenes.count]
+            let environment = TerrainMimicCatalog.environment(scene: scene, phase: resolved.phase, sky: resolved.sky)
+            return TerrainWallpaperRenderer.materialize(
+                environment: environment, atmosphere: atmosphere, key: scene.rawValue,
+                size: target.screen.frame.size, generation: 0,
+                latitude: settings.latitude, longitude: settings.longitude, date: now
+            )
+        }
+        return urls.count == targets.count ? urls : nil
+    }
+
+    /// Adopts the user's original pictures from KatiKati's one-time defaults import, so the first
+    /// Wijeti paint cannot capture a KatiKati-rendered frame as the user's own wallpaper.
+    public func adoptImportedOriginals(_ urls: [String: String]) {
+        for (uuid, url) in urls { capture.capture(displayUUID: uuid, url: url) }
+        try? captureStore.save(capture)
+    }
+
+    /// Paints an external picture (music wallpaper) over the desktop and publishes the claim.
+    @discardableResult
+    public func applyExternalPicture(_ url: URL, mode: String) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        externalPainted = true
+        lastPaintedFile = url.path
+        for target in targets() {
+            if let current = NSWorkspace.shared.desktopImageURL(for: target.screen) {
+                capture.capture(displayUUID: target.uuid, url: current.absoluteString)
+            }
+            setDesktopPicture(url, on: target.screen)
+        }
+        try? captureStore.save(capture)
+        publishClaim(claimed: true, paintedFile: url.path, mode: mode)
+        return true
+    }
+
+    /// Stops music painting: re-applies the wallpaper plan, or restores the user's own pictures.
+    public func clearExternalPicture() {
+        guard externalPainted else { return }
+        externalPainted = false
+        lastPaintedFile = nil
+        if settings.mode.isActive, isRunning { apply(reason: "music") } else { restoreNow() }
     }
 
     private func setDesktopPicture(_ url: URL, on screen: NSScreen) {
@@ -224,17 +305,18 @@ public final class WallpaperEngine {
 
     // MARK: - Bridge
 
-    private func publishClaim(claimed: Bool, paintedFile: String? = nil) {
+    private func publishClaim(claimed: Bool, paintedFile: String? = nil, mode: String? = nil) {
         publishGeneration += 1
         let generation = publishGeneration
 
-        func writeState(accents: [String]) {
+        func writeState(accents: [String], luminance: Double?) {
             let publication = WallpaperPublication(
-                mode: settings.mode.rawValue,
+                mode: mode ?? settings.mode.rawValue,
                 owner: claimed ? "wijeti" : nil,
                 accentHexes: accents,
                 paintedAt: paintedFile == nil ? nil : Date().timeIntervalSince1970,
-                paintedFile: paintedFile
+                paintedFile: paintedFile,
+                luminance: luminance
             )
             var state = BridgeFile(url: bridge.paths.wijetiState).read(WijetiBridgeState.self)
                 ?? WijetiBridgeState(peer: BridgeHost.ownPeer)
@@ -244,20 +326,34 @@ public final class WallpaperEngine {
         }
 
         guard let paintedFile else {
-            writeState(accents: [])
-            return
-        }
-        if let cached = Self.cachedAccentHexes(forFile: paintedFile) {
-            writeState(accents: cached)
+            writeState(accents: [], luminance: nil)
             return
         }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let accents = Self.accentHexes(forFile: paintedFile)
+            let luminance = Self.luminance(forFile: paintedFile)
             DispatchQueue.main.async {
                 guard let self, self.publishGeneration == generation else { return }
-                writeState(accents: accents)
+                writeState(accents: accents, luminance: luminance)
             }
         }
+    }
+
+    /// Average perceived brightness of the whole picture (`0` dark, `1` light).
+    static func luminance(forFile path: String) -> Double? {
+        guard let image = CIImage(contentsOf: URL(fileURLWithPath: path)),
+              let filter = CIFilter(name: "CIAreaAverage") else { return nil }
+        filter.setValue(image, forKey: kCIInputImageKey)
+        filter.setValue(CIVector(cgRect: image.extent), forKey: kCIInputExtentKey)
+        guard let output = filter.outputImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        accentCIContext.render(
+            output, toBitmap: &pixel, rowBytes: 4,
+            bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+            format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()
+        )
+        let r = Double(pixel[0]) / 255, g = Double(pixel[1]) / 255, b = Double(pixel[2]) / 255
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
     // MARK: - Accents
