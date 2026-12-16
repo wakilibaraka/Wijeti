@@ -59,6 +59,15 @@ final class NativeWidgetTests: XCTestCase {
         )
     }
 
+    func testInlineWidgetKindsMatchKatiKatiNotchSupport() {
+        XCTAssertEqual(NativeWidgetKind.digitalClock.inlineKind, .clock)
+        XCTAssertEqual(NativeWidgetKind.flipClock.inlineKind, .clock)
+        XCTAssertEqual(NativeWidgetKind.dayProgress.inlineKind, .dayProgress)
+        for kind in NativeWidgetKind.allCases where ![.digitalClock, .flipClock, .dayProgress].contains(kind) {
+            XCTAssertNil(kind.inlineKind, "\(kind) has no inline renderer")
+        }
+    }
+
     // MARK: - Tokens
 
     func testEveryKindHasItsOwnAestheticTokens() {

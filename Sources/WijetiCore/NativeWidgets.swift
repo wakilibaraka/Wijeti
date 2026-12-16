@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The widget kinds Wijeti ships as presets, rendered natively instead of through a web view.
@@ -30,6 +31,15 @@ public enum NativeWidgetKind: String, CaseIterable, Codable, Sendable {
 }
 
 extension NativeWidgetKind {
+    /// The inline card KatiKati's Notch can offer for this desktop widget, if any.
+    public var inlineKind: InlineWidgetKind? {
+        switch self {
+        case .digitalClock, .flipClock: return .clock
+        case .dayProgress: return .dayProgress
+        default: return nil
+        }
+    }
+
     /// True for the one card that reads the graphics driver.
     ///
     /// This is the idle-cost switch the canvases consult: when no visible card returns true, no
@@ -674,7 +684,8 @@ public enum NativeWidgetLayout {
         for kinds: [NativeWidgetKind],
         canvas: NativeWidgetSize,
         overlap: WidgetOverlap = .spread,
-        avoiding exclusion: NativeWidgetExclusion? = nil
+        avoiding exclusion: NativeWidgetExclusion? = nil,
+        avoidingZones zones: [CGRect] = []
     ) -> [NativeWidgetPlacement] {
         guard !kinds.isEmpty else { return [] }
         let availableWidth = max(1, canvas.width - margin * 2)
@@ -696,7 +707,7 @@ public enum NativeWidgetLayout {
                 ))
                 offset += stackCascade
             }
-            return stacked
+            return avoidingZones(stacked, zones: zones, canvas: canvas, exclusion: exclusion)
         }
 
         let band = band(for: exclusion, canvas: canvas)
@@ -721,7 +732,7 @@ public enum NativeWidgetLayout {
         let neededHeight = virtual.map { $0.y + $0.height }.max() ?? 0
         let scale = min(1, availableWidth / max(1, neededWidth), availableHeight / max(1, neededHeight))
 
-        return virtual.map { item in
+        let spread = virtual.map { item in
             // Right-align the block, then mirror each column's left edge into the work area.
             NativeWidgetPlacement(
                 kind: item.kind,
@@ -731,8 +742,43 @@ public enum NativeWidgetLayout {
                 height: item.height * scale
             )
         }
+        return avoidingZones(spread, zones: zones, canvas: canvas, exclusion: exclusion)
     }
 
+    /// Moves cards off KatiKati desktop folder boxes (and the clock band) when zones are present.
+    /// With no zones the established packing above is returned untouched, so existing layouts stay put.
+    private static func avoidingZones(
+        _ placements: [NativeWidgetPlacement],
+        zones: [CGRect],
+        canvas: NativeWidgetSize,
+        exclusion: NativeWidgetExclusion?
+    ) -> [NativeWidgetPlacement] {
+        guard !zones.isEmpty else { return placements }
+        var blocked = zones
+        if let exclusion {
+            blocked.append(CGRect(x: exclusion.x, y: exclusion.y, width: exclusion.width, height: exclusion.height))
+        }
+        let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
+        let candidates = placements.enumerated().map { index, placement in
+            LayoutCandidate(
+                id: "\(placement.kind.rawValue)-\(index)",
+                size: CGSize(width: placement.width, height: placement.height),
+                preferred: CGRect(x: placement.x, y: placement.y,
+                                  width: placement.width, height: placement.height)
+            )
+        }
+        let solution = WidgetLayoutSolver.solve(candidates: candidates, in: area, avoiding: blocked)
+        return placements.enumerated().map { index, placement in
+            guard let frame = solution.frames["\(placement.kind.rawValue)-\(index)"] else {
+                return placement
+            }
+            return NativeWidgetPlacement(
+                kind: placement.kind,
+                x: Double(frame.minX), y: Double(frame.minY),
+                width: Double(frame.width), height: Double(frame.height)
+            )
+        }
+    }
     /// The vertical strip cards may occupy once the clock is accounted for.
     ///
     /// The clock sits in the top band, so the usual answer is "below it". When that leaves too

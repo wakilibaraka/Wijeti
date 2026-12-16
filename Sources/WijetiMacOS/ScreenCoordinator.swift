@@ -190,6 +190,22 @@ public final class ScreenCoordinator {
                              clearanceBands: clearanceBands)
     }
 
+    /// KatiKati desktop folder boxes converted from Cocoa screen points into this display's
+    /// canvas-local top-left coordinates, ready for `NativeWidgetLayout` and `WidgetLayoutSolver`.
+    private func desktopBoxZonesLocal(for screen: NSScreen, area: CGRect) -> [CGRect] {
+        let local = CGRect(origin: .zero, size: area.size)
+        return clearanceBands.compactMap { band in
+            guard band.surface == .desktopBox, !band.autoHide else { return nil }
+            let global = CGRect(band.rect)
+            guard global.intersects(screen.frame) else { return nil }
+            let localRect = CGRect(x: global.minX - area.minX,
+                                   y: area.maxY - global.maxY,
+                                   width: global.width, height: global.height)
+            return localRect.intersects(local) ? localRect : nil
+        }
+    }
+
+
     /// The height of the tallest visible dock band on this display, for the log line.
     private func dockHeight(for screen: NSScreen) -> Double {
         dockBands
@@ -291,6 +307,7 @@ public final class ScreenCoordinator {
                     let area = workArea(for: screen)
                     let canvas = NativeWidgetSize(width: Double(area.width), height: Double(area.height))
                     let clock = clockExclusion?(uuid, canvas)
+                    let boxZones = desktopBoxZonesLocal(for: screen, area: area)
                     if let existing = nativeCanvases[key] {
                         let moved = existing.window.frame != area
                         if moved {
@@ -299,11 +316,12 @@ public final class ScreenCoordinator {
                         }
                         if moved || existing.controller.instances != instances
                             || existing.controller.sourceWidgetIDs != Set(nativeSources.map(\.sourceWidgetID)) || policyChanged
-                            || existing.controller.avoidance != clock {
+                            || existing.controller.avoidance != clock
+                            || existing.controller.avoidanceZones != boxZones {
                             existing.controller.present(
                                 instances, sourceWidgetIDs: Set(nativeSources.map(\.sourceWidgetID)),
                                 canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid),
-                                avoiding: clock
+                                avoiding: clock, avoidingZones: boxZones
                             )
                             NSLog("native: relaid layer %@ work=%dx%d window=%dx%d %@", key,
                                   Int(area.width), Int(area.height),
@@ -321,7 +339,7 @@ public final class ScreenCoordinator {
                     controller.view.frame = CGRect(origin: .zero, size: area.size)
                     controller.present(instances, sourceWidgetIDs: Set(nativeSources.map(\.sourceWidgetID)),
                                        canvas: canvas, overlap: placement.overlap, geometries: geometries(for: instances.map(\.id), display: uuid),
-                                       avoiding: clock)
+                                       avoiding: clock, avoidingZones: boxZones)
                     controller.onFloatingFrame = { [weak window] in window?.frame }
                     controller.updateFloatingWindow()
                     window.contentView = controller.view
@@ -599,8 +617,8 @@ public final class ScreenCoordinator {
                 }
             }
             guard !candidates.isEmpty else { continue }
-            let zones = DesktopSafeArea.protectedZones(in: local, depthActive: depthActive,
-                                                       clearanceBands: clearanceBands)
+            let zones = DesktopSafeArea.protectedZones(in: local, depthActive: depthActive)
+                + desktopBoxZonesLocal(for: screen, area: area)
             let solution = WidgetLayoutSolver.solve(
                 candidates: candidates, in: local, avoiding: zones
             )
@@ -1516,6 +1534,7 @@ public final class ScreenCoordinator {
             overlap: placement.overlap.rawValue
         )
         let screens = NSScreen.screens
+        let sharesInline = (defaults.object(forKey: InlineWidgetKind.sharingKey) as? Bool) ?? true
         var publications: [WidgetPublication] = []
         for (key, entry) in nativeCanvases.sorted(by: { $0.key < $1.key }) {
             guard let screenID = Int(key.split(separator: "-").first ?? ""),
@@ -1535,7 +1554,8 @@ public final class ScreenCoordinator {
                         y: area.maxY - frame.maxY,
                         width: frame.width,
                         height: frame.height
-                    )
+                    ),
+                    inlineKind: sharesInline ? card.kind.inlineKind : nil
                 ))
             }
         }
@@ -1559,7 +1579,7 @@ public final class ScreenCoordinator {
             )
         }
         let signature = layout.dockClearance + "|" + layout.overlap + "|"
-            + publications.map { "\($0.id)@\($0.frame?.x ?? 0),\($0.frame?.y ?? 0),\($0.frame?.width ?? 0)x\($0.frame?.height ?? 0)" }
+            + publications.map { "\($0.id)@\($0.frame?.x ?? 0),\($0.frame?.y ?? 0),\($0.frame?.width ?? 0)x\($0.frame?.height ?? 0)/\($0.inlineRenderer ?? "")" }
                 .joined(separator: ";")
             + "|roles=" + roles.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }
                 .joined(separator: ",")

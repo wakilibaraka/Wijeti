@@ -594,6 +594,8 @@ public final class NativeWidgetCanvasController {
     public private(set) var canvas: NativeWidgetSize = NativeWidgetSize(width: 1440, height: 900)
     /// The Depth clock band this layer keeps cards out of, if the host had one at present time.
     public private(set) var avoidance: NativeWidgetExclusion?
+    /// Free-floating desktop box rects (canvas-local, top-left) the cards stay clear of.
+    public private(set) var avoidanceZones: [CGRect] = []
     private let model = NativeWidgetCanvasModel()
     private let hosting: NSHostingView<NativeWidgetCanvasView>
     private var data: NativeWidgetData
@@ -643,19 +645,22 @@ public final class NativeWidgetCanvasController {
         canvas explicitCanvas: NativeWidgetSize? = nil,
         overlap: WidgetOverlap = .spread,
         geometries: [String: WidgetGeometry] = [:],
-        avoiding avoidance: NativeWidgetExclusion? = nil
+        avoiding avoidance: NativeWidgetExclusion? = nil,
+        avoidingZones zones: [CGRect] = []
     ) {
         self.instances = instances
         self.sourceWidgetIDs = sourceWidgetIDs
         self.geometries = geometries
         self.avoidance = avoidance
+        self.avoidanceZones = zones
         let bounds = view.bounds.size
         let size = explicitCanvas ?? NativeWidgetSize(
             width: bounds.width > 0 ? Double(bounds.width) : 1440,
             height: bounds.height > 0 ? Double(bounds.height) : 900
         )
         canvas = size
-        placements = zip(NativeWidgetLayout.placements(for: kinds, canvas: size, overlap: overlap, avoiding: avoidance), instances)
+        placements = zip(NativeWidgetLayout.placements(for: kinds, canvas: size, overlap: overlap,
+                                                        avoiding: avoidance, avoidingZones: zones), instances)
             .map { placement, instance in
                 var placement = placement
                 placement.instance = instance

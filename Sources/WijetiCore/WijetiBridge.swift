@@ -522,6 +522,26 @@ public struct KatiKatiBridgeState: Codable, Equatable, Sendable {
         widgetLayout = try container.decodeIfPresent(WidgetLayoutPublication.self, forKey: .widgetLayout)
             ?? WidgetLayoutPublication()
     }
+
+    /// Encode `nil` preferences as an explicit JSON `null` so the file's merge-on-write keeps the
+    /// field absent instead of resurrecting the last city after weather data goes away.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(peer, forKey: .peer)
+        try container.encode(delegatedSurfaces, forKey: .delegatedSurfaces)
+        try container.encode(wallpaperHandoff, forKey: .wallpaperHandoff)
+        try container.encode(sharedData, forKey: .sharedData)
+        try container.encode(lockScreen, forKey: .lockScreen)
+        try container.encode(dockBands, forKey: .dockBands)
+        try container.encode(widgetLayout, forKey: .widgetLayout)
+        try container.encode(clearanceBands, forKey: .clearanceBands)
+        if let weatherPreferences {
+            try container.encode(weatherPreferences, forKey: .weatherPreferences)
+        } else {
+            try container.encodeNil(forKey: .weatherPreferences)
+        }
+    }
 }
 
 public struct WidgetSlot: Codable, Equatable, Sendable {
