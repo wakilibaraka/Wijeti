@@ -24,17 +24,19 @@ public enum DesktopSafeArea {
     ///   - visible: `NSScreen.visibleFrame`, in Cocoa screen points.
     ///   - dockBands: the bands KatiKati published for this or any display; ones that do not
     ///     intersect `visible` are ignored.
-    public static func area(visible: CGRect, dockBands: [DockBand]) -> CGRect {
+    public static func area(visible: CGRect, dockBands: [DockBand],
+                            clearanceBands: [ClearanceBand] = []) -> CGRect {
         var minX = visible.minX
         var minY = visible.minY
         var maxX = visible.maxX
         var maxY = visible.maxY
 
-        for band in dockBands where !band.autoHide {
-            let rect = CGRect(band.rect)
+        func trim(_ bridgeRect: BridgeRect, autoHide: Bool) {
+            guard !autoHide else { return }
+            let rect = CGRect(bridgeRect)
             let overlap = rect.intersection(visible)
-            guard !overlap.isNull, overlap.width > 0, overlap.height > 0 else { continue }
-            switch WidgetPlacementRules.edge(for: band.rect, on: BridgeRect(visible)) {
+            guard !overlap.isNull, overlap.width > 0, overlap.height > 0 else { return }
+            switch WidgetPlacementRules.edge(for: bridgeRect, on: BridgeRect(visible)) {
             case "bottom":
                 minY += min(overlap.height, maximumDockInset)
             case "top":
@@ -48,6 +50,13 @@ public enum DesktopSafeArea {
             }
         }
 
+        for band in dockBands { trim(band.rect, autoHide: band.autoHide) }
+        // SideDeck and edge bars hug a screen edge; desktop boxes are free-floating obstacles
+        // returned by `desktopBoxObstacles` instead of trimming an edge.
+        for band in clearanceBands where band.surface != .desktopBox {
+            trim(band.rect, autoHide: band.autoHide)
+        }
+
         minX += margin
         minY += margin
         maxX -= margin
@@ -59,6 +68,15 @@ public enum DesktopSafeArea {
             width: max(0, maxX - minX),
             height: max(0, maxY - minY)
         )
+    }
+
+    /// Active KatiKati desktop folder boxes that intersect `area`, ready for `WidgetLayoutSolver.avoiding`.
+    public static func desktopBoxObstacles(_ bands: [ClearanceBand], in area: CGRect) -> [CGRect] {
+        bands.compactMap { band in
+            guard band.surface == .desktopBox, !band.autoHide else { return nil }
+            let rect = CGRect(band.rect)
+            return rect.intersects(area) ? rect : nil
+        }
     }
 
     /// The upper-center band the Depth Clock owns while a scene is active, in a canvas with a
@@ -81,10 +99,15 @@ public enum DesktopSafeArea {
         )
     }
 
-    /// Zones no regular widget may auto-place into. Empty when no Depth scene is active.
-    public static func protectedZones(in area: CGRect, depthActive: Bool) -> [CGRect] {
-        guard depthActive else { return [] }
-        return [depthClockZone(in: area), musicDockZone(in: area)]
+    /// Zones no regular widget may auto-place into. Empty when nothing protects the area.
+    public static func protectedZones(in area: CGRect, depthActive: Bool,
+                                      clearanceBands: [ClearanceBand] = []) -> [CGRect] {
+        var zones = desktopBoxObstacles(clearanceBands, in: area)
+        if depthActive {
+            zones.append(depthClockZone(in: area))
+            zones.append(musicDockZone(in: area))
+        }
+        return zones
     }
 
     /// Clamps a rectangle inside `area`, preserving its size unless it is larger than the area.

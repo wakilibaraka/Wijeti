@@ -55,6 +55,7 @@ public final class ScreenCoordinator {
     private var placement = WidgetPlacementPreferences()
     /// KatiKati's published dock geometry — the half of the work area Wijeti cannot measure itself.
     private var dockBands: [DockBand] = []
+    private var clearanceBands: [ClearanceBand] = []
     private var lastNativePolicy = ""
     private var lastPublishedWidgets = ""
     /// The overlap the user was last told about, so a 1 Hz poll does not repeat the same toast.
@@ -174,7 +175,9 @@ public final class ScreenCoordinator {
     /// Reads the policy and the dock bands from their owners: UserDefaults and the bridge file.
     private func reloadPlacementInputs() {
         placement = WidgetPlacementPreferences.load(defaults: defaults)
-        dockBands = bridge.katiKatiState?.dockBands ?? []
+        let state = bridge.katiKatiState
+        dockBands = state?.dockBands ?? []
+        clearanceBands = state?.clearanceBands ?? []
     }
 
     /// The part of the display widgets may use.
@@ -183,7 +186,8 @@ public final class ScreenCoordinator {
     /// subtracted per edge (capped by `DesktopSafeArea`), and a 20 pt margin remains on every
     /// side. Cards keep their size inside this rectangle; nothing is scaled to fit it.
     private func workArea(for screen: NSScreen) -> CGRect {
-        DesktopSafeArea.area(visible: screen.visibleFrame, dockBands: dockBands)
+        DesktopSafeArea.area(visible: screen.visibleFrame, dockBands: dockBands,
+                             clearanceBands: clearanceBands)
     }
 
     /// The height of the tallest visible dock band on this display, for the log line.
@@ -218,7 +222,10 @@ public final class ScreenCoordinator {
         let screens = NSScreen.screens
         var wanted: [String: (window: DesktopWindow, controller: NativeWidgetCanvasController)] = [:]
         var webOwned: Set<String> = []
-        let policySignature = "\(placement.overlap.rawValue)|\(dockBandsSignature)"
+        let clearanceSignature = clearanceBands.map { band in
+            "\(band.surface.rawValue):\(band.rect.x),\(band.rect.y),\(band.rect.width),\(band.rect.height),\(band.autoHide)"
+        }.joined(separator: ";")
+        let policySignature = "\(placement.overlap.rawValue)|\(dockBandsSignature)|\(clearanceSignature)"
         let policyChanged = policySignature != lastNativePolicy
         lastNativePolicy = policySignature
 
@@ -592,7 +599,8 @@ public final class ScreenCoordinator {
                 }
             }
             guard !candidates.isEmpty else { continue }
-            let zones = DesktopSafeArea.protectedZones(in: local, depthActive: depthActive)
+            let zones = DesktopSafeArea.protectedZones(in: local, depthActive: depthActive,
+                                                       clearanceBands: clearanceBands)
             let solution = WidgetLayoutSolver.solve(
                 candidates: candidates, in: local, avoiding: zones
             )
