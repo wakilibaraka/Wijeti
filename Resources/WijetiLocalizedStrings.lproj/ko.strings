@@ -157,11 +157,6 @@
 "settingsReviewLocaleDescription" = "시스템 환경설정을 바꾸지 않고 다른 언어로 앱을 미리 봅니다.";
 "settingsTitle" = "설정";
 "settingsWallpaper" = "배경화면";
-"takeoverBody" = "데스크탑 이미지는 현재 다른 프로세스가 제어 중입니다. Wijeti가 가져가거나 그대로 둘 수 있습니다.";
-"takeoverLeaveAlone" = "그대로 두기";
-"takeoverNeverRemind" = "다시 알리지 않기";
-"takeoverTakeOver" = "데스크탑 가져가기";
-"takeoverTitle" = "다른 앱이 데스크탑을 사용 중입니다";
 "trayDynamicStudio" = "동적 배경화면 스튜디오…";
 "trayMenuTitle" = "Wijeti";
 "trayOpen" = "Wijeti 열기";

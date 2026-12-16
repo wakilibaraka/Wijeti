@@ -190,12 +190,6 @@ enum WijetiLocalizedStrings {
         case widgetCountAccessibility = "N widgets"
         case widgetCountAccessibilityItems = "N widgets (accessibility)"
         case widgetCountAccessibilityCountOf = "N of M"
-        // MARK: Takeover sheet
-        case takeoverTitle = "Another app is using the desktop"
-        case takeoverBody = "The desktop picture is currently owned by another process. Wijeti can take it over, or leave it alone."
-        case takeoverTakeOver = "Take Over Desktop"
-        case takeoverLeaveAlone = "Leave Alone"
-        case takeoverNeverRemind = "Don’t remind me again"
 
         // MARK: Desktop picture pane
         case desktopPictureTitle = "Desktop Picture"

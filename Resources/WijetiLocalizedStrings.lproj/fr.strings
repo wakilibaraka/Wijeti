@@ -157,11 +157,6 @@
 "settingsReviewLocaleDescription" = "Apercevoir l’appli dans une langue sans modifier les préférences système.";
 "settingsTitle" = "Réglages";
 "settingsWallpaper" = "Papier peint";
-"takeoverBody" = "L’image du bureau est actuellement contrôlée par un autre processus. Wijeti peut le prendre en main ou le laisser tel quel.";
-"takeoverLeaveAlone" = "Laisser tel quel";
-"takeoverNeverRemind" = "Ne plus me le rappeler";
-"takeoverTakeOver" = "Prendre le bureau";
-"takeoverTitle" = "Une autre application utilise le bureau";
 "trayDynamicStudio" = "Studio de papier peint dynamique…";
 "trayMenuTitle" = "Wijeti";
 "trayOpen" = "Ouvrir Wijeti";

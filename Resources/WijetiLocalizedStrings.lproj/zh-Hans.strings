@@ -157,11 +157,6 @@
 "settingsReviewLocaleDescription" = "在不改变系统偏好的情况下，用另一种语言预览应用。";
 "settingsTitle" = "偏好设置";
 "settingsWallpaper" = "壁纸";
-"takeoverBody" = "桌面图片当前由另一个进程控制。Wijeti可以接管，也可以不管。";
-"takeoverLeaveAlone" = "放任不管";
-"takeoverNeverRemind" = "不再提醒";
-"takeoverTakeOver" = "接管桌面";
-"takeoverTitle" = "另一个应用正在使用桌面";
 "trayDynamicStudio" = "动态壁纸工作室…";
 "trayMenuTitle" = "Wijeti";
 "trayOpen" = "打开 Wijeti";

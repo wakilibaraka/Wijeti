@@ -113,3 +113,16 @@ public final class BridgeHost {
         publish(state)
     }
 }
+
+/// Claim lists are merged in a canonical order so the published JSON (and its diff) is stable.
+public enum BridgeClaimMerge {
+    public static func adding(_ surfaces: [BridgeSurface], to existing: [BridgeSurface]) -> [BridgeSurface] {
+        let wanted = Set(existing).union(surfaces)
+        return BridgeSurface.allCases.filter { wanted.contains($0) }
+    }
+
+    public static func removing(_ surfaces: [BridgeSurface], from existing: [BridgeSurface]) -> [BridgeSurface] {
+        let dropped = Set(surfaces)
+        return BridgeSurface.allCases.filter { existing.contains($0) && !dropped.contains($0) }
+    }
+}

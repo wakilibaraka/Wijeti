@@ -157,11 +157,6 @@
 "settingsReviewLocaleDescription" = "Preview the app in a language without changing system preferences.";
 "settingsTitle" = "Settings";
 "settingsWallpaper" = "Wallpaper";
-"takeoverBody" = "The desktop picture is currently owned by another process. Wijeti can take it over, or leave it alone.";
-"takeoverLeaveAlone" = "Leave Alone";
-"takeoverNeverRemind" = "Don’t remind me again";
-"takeoverTakeOver" = "Take Over Desktop";
-"takeoverTitle" = "Another app is using the desktop";
 "trayDynamicStudio" = "Dynamic Wallpaper Studio…";
 "trayMenuTitle" = "Wijeti";
 "trayOpen" = "Open Wijeti";

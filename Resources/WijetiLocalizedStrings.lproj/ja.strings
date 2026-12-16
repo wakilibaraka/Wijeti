@@ -157,11 +157,6 @@
 "settingsReviewLocaleDescription" = "システム環境設定を変更せずにほかの言語でアプリを確認します。";
 "settingsTitle" = "環境設定";
 "settingsWallpaper" = "壁紙";
-"takeoverBody" = "デスクトップ画像は現在別のプロセスによって制御されています。Wijetiが引き継ぐことも、そのままにすることもできます。";
-"takeoverLeaveAlone" = "そのままにする";
-"takeoverNeverRemind" = "今以降は表示しない";
-"takeoverTakeOver" = "デスクトップを引き継ぐ";
-"takeoverTitle" = "ほかのアプリがデスクトップを使用しています";
 "trayDynamicStudio" = "ダイナミック壁紙スタジオ…";
 "trayMenuTitle" = "Wijeti";
 "trayOpen" = "Wijetiを開く";
