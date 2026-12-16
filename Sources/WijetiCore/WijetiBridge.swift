@@ -117,6 +117,25 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+/// The weather city and units the user picked in KatiKati, so Wijeti can fetch the same place
+/// natively when KatiKati is closed.
+public struct WeatherPreferenceSync: Codable, Equatable, Sendable {
+    public var cityName: String?
+    public var latitude: Double?
+    public var longitude: Double?
+    public var temperatureUnit: String?
+    public var windUnit: String?
+
+    public init(cityName: String? = nil, latitude: Double? = nil, longitude: Double? = nil,
+                temperatureUnit: String? = nil, windUnit: String? = nil) {
+        self.cityName = cityName
+        self.latitude = latitude
+        self.longitude = longitude
+        self.temperatureUnit = temperatureUnit
+        self.windUnit = windUnit
+    }
+}
+
 public struct NowPlayingSnapshot: Codable, Equatable, Sendable {
     public var title: String?
     public var artist: String?
@@ -293,6 +312,43 @@ public struct DockBand: Codable, Equatable, Sendable {
     }
 }
 
+/// Which KatiKati surface a clearance rectangle describes. Dock keeps its own `dockBands`
+/// list; this covers the other floating surfaces Wijeti must keep its widgets clear of.
+public enum ClearanceSurface: String, Codable, CaseIterable, Sendable {
+    /// The SideDeck panel while it is open.
+    case sideDeck
+    /// An edge bar (notes deck) pill or fan while it is shown.
+    case edgeBar
+    /// One visible Finder-backed desktop folder box (an obstacle, not an edge strip).
+    case desktopBox
+}
+
+/// A floating KatiKati panel that Wijeti widgets must not sit behind, in Cocoa screen points.
+/// Side deck and edge bar bands hug a screen edge (`edge` tells which); desktop boxes are
+/// free-floating rectangles and never trim an edge.
+public struct ClearanceBand: Codable, Equatable, Sendable {
+    public var displayUUID: String
+    public var surface: ClearanceSurface
+    public var rect: BridgeRect
+    public var edge: String
+    public var autoHide: Bool
+    /// Stable id for a desktop box, so a redraw can replace one box without moving the others.
+    public var identifier: String?
+    public var updatedAt: TimeInterval
+
+    public init(displayUUID: String, surface: ClearanceSurface, rect: BridgeRect,
+                edge: String = "bottom", autoHide: Bool = false, identifier: String? = nil,
+                updatedAt: TimeInterval = 0) {
+        self.displayUUID = displayUUID
+        self.surface = surface
+        self.rect = rect
+        self.edge = edge
+        self.autoHide = autoHide
+        self.identifier = identifier
+        self.updatedAt = updatedAt
+    }
+}
+
 /// Whether desktop widgets keep clear of the KatiKati dock.
 ///
 /// `keepClear` is the default and the safe choice. `allowUnderDock` is the user forcing widgets
@@ -415,13 +471,18 @@ public struct KatiKatiBridgeState: Codable, Equatable, Sendable {
     public var lockScreen: LockScreenState
     /// Where Dock II is on each display, so Wijeti can keep widgets out from behind it.
     public var dockBands: [DockBand]
+    /// SideDeck, edge bar and desktop folder box rects, so Wijeti keeps widgets clear of them.
+    public var clearanceBands: [ClearanceBand]
+    /// The city and units KatiKati is showing, so Wijeti fetches the same weather itself.
+    public var weatherPreferences: WeatherPreferenceSync?
     /// The placement policy KatiKati's own desktop boxes are running.
     public var widgetLayout: WidgetLayoutPublication
 
     public init(schemaVersion: Int = BridgeContract.schemaVersion, peer: BridgePeer,
                 delegatedSurfaces: [BridgeSurface] = [], wallpaperHandoff: WallpaperHandoff = WallpaperHandoff(),
                 sharedData: SharedData = SharedData(), lockScreen: LockScreenState = LockScreenState(),
-                dockBands: [DockBand] = [], widgetLayout: WidgetLayoutPublication = WidgetLayoutPublication()) {
+                dockBands: [DockBand] = [], widgetLayout: WidgetLayoutPublication = WidgetLayoutPublication(),
+                clearanceBands: [ClearanceBand] = [], weatherPreferences: WeatherPreferenceSync? = nil) {
         self.schemaVersion = schemaVersion
         self.peer = peer
         self.delegatedSurfaces = delegatedSurfaces
@@ -429,6 +490,8 @@ public struct KatiKatiBridgeState: Codable, Equatable, Sendable {
         self.sharedData = sharedData
         self.lockScreen = lockScreen
         self.dockBands = dockBands
+        self.clearanceBands = clearanceBands
+        self.weatherPreferences = weatherPreferences
         self.widgetLayout = widgetLayout
     }
 
@@ -436,7 +499,7 @@ public struct KatiKatiBridgeState: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, peer, delegatedSurfaces, wallpaperHandoff, sharedData, lockScreen
-        case dockBands, widgetLayout
+        case dockBands, widgetLayout, clearanceBands, weatherPreferences
     }
 
     /// Fields added after the contract shipped decode as their documented default, so a file
@@ -453,6 +516,9 @@ public struct KatiKatiBridgeState: Codable, Equatable, Sendable {
         lockScreen = try container.decodeIfPresent(LockScreenState.self, forKey: .lockScreen)
             ?? LockScreenState()
         dockBands = try container.decodeIfPresent([DockBand].self, forKey: .dockBands) ?? []
+        clearanceBands = try container.decodeIfPresent([ClearanceBand].self, forKey: .clearanceBands) ?? []
+        weatherPreferences = try container.decodeIfPresent(WeatherPreferenceSync.self,
+                                                           forKey: .weatherPreferences)
         widgetLayout = try container.decodeIfPresent(WidgetLayoutPublication.self, forKey: .widgetLayout)
             ?? WidgetLayoutPublication()
     }
@@ -513,14 +579,18 @@ public struct WallpaperPublication: Codable, Equatable, Sendable {
     public var accentHexes: [String]
     public var paintedAt: TimeInterval?
     public var paintedFile: String?
+    /// Perceived brightness of the painted desktop (`0` dark, `1` light), so KatiKati can pick
+    /// glass contrast and dock accents that stay legible.
+    public var luminance: Double?
 
     public init(mode: String = "off", owner: String? = nil, accentHexes: [String] = [],
-                paintedAt: TimeInterval? = nil, paintedFile: String? = nil) {
+                paintedAt: TimeInterval? = nil, paintedFile: String? = nil, luminance: Double? = nil) {
         self.mode = mode
         self.owner = owner
         self.accentHexes = accentHexes
         self.paintedAt = paintedAt
         self.paintedFile = paintedFile
+        self.luminance = luminance
     }
 }
 
@@ -538,12 +608,15 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
     public var widgetRoles: [String: String]
     /// The safe area Wijeti actually places inside, per display UUID.
     public var safeAreas: [SafeAreaPublication]
+    /// True while the screen is locked, so KatiKati can pause live Notch and SideDeck updates.
+    public var isScreenLocked: Bool
 
     public init(schemaVersion: Int = BridgeContract.schemaVersion, peer: BridgePeer,
                 claimedSurfaces: [BridgeSurface] = [], wallpaper: WallpaperPublication = WallpaperPublication(),
                 widgets: [WidgetPublication] = [], lockScreenTokens: [String: String] = [:],
                 widgetLayout: WidgetLayoutPublication = WidgetLayoutPublication(),
-                widgetRoles: [String: String] = [:], safeAreas: [SafeAreaPublication] = []) {
+                widgetRoles: [String: String] = [:], safeAreas: [SafeAreaPublication] = [],
+                isScreenLocked: Bool = false) {
         self.schemaVersion = schemaVersion
         self.peer = peer
         self.claimedSurfaces = claimedSurfaces
@@ -553,6 +626,7 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
         self.widgetLayout = widgetLayout
         self.widgetRoles = widgetRoles
         self.safeAreas = safeAreas
+        self.isScreenLocked = isScreenLocked
     }
 
     public func claims(_ surface: BridgeSurface) -> Bool { claimedSurfaces.contains(surface) }
@@ -567,7 +641,7 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, peer, claimedSurfaces, wallpaper, widgets, lockScreenTokens, widgetLayout
-        case widgetRoles, safeAreas
+        case widgetRoles, safeAreas, isScreenLocked
     }
 
     public init(from decoder: Decoder) throws {
@@ -585,6 +659,7 @@ public struct WijetiBridgeState: Codable, Equatable, Sendable {
         // Added after the first bridge files existed; an older writer must still load.
         widgetRoles = try container.decodeIfPresent([String: String].self, forKey: .widgetRoles) ?? [:]
         safeAreas = try container.decodeIfPresent([SafeAreaPublication].self, forKey: .safeAreas) ?? []
+        isScreenLocked = try container.decodeIfPresent(Bool.self, forKey: .isScreenLocked) ?? false
     }
 }
 
