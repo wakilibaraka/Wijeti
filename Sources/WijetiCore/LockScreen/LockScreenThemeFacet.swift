@@ -48,6 +48,11 @@ public struct LockScreenThemeFacet: Codable, Equatable, Sendable {
     public var cardStyles: [String: LockScreenCardStyle]
     /// Write the scene's base frame to the macOS desktop picture, so the native lock screen and
     /// Wijeti's desktop surface show the same image.
+    ///
+    /// This facet is the **scene's intent**; `LockScreenSettings.matchesSystemWallpaper` is the
+    /// **user's copy** and is what the scene sync actually reads. Both default to `false`: a preset
+    /// or settings file that does not name the switch never swaps the desktop picture on its own.
+    /// Applying a facet copies this value into the settings.
     public var matchesSystemWallpaper: Bool
     /// Which reference look this facet was built from, when it came from one.
     public var archetype: LockSceneArchetype?
@@ -57,7 +62,7 @@ public struct LockScreenThemeFacet: Codable, Equatable, Sendable {
         layout: LockScreenLayout = LockScreenLayout(),
         cardStyle: LockScreenCardStyle = .frosted,
         cardStyles: [String: LockScreenCardStyle] = [:],
-        matchesSystemWallpaper: Bool = true,
+        matchesSystemWallpaper: Bool = false,
         archetype: LockSceneArchetype? = nil
     ) {
         self.widgets = widgets
@@ -106,7 +111,7 @@ public struct LockScreenThemeFacet: Codable, Equatable, Sendable {
             }
         }
         cardStyles = styles
-        matchesSystemWallpaper = try c.decodeIfPresent(Bool.self, forKey: .matchesSystemWallpaper) ?? true
+        matchesSystemWallpaper = try c.decodeIfPresent(Bool.self, forKey: .matchesSystemWallpaper) ?? false
         archetype = LockSceneArchetype(
             rawValue: (try c.decodeIfPresent(String.self, forKey: .archetype)) ?? ""
         )

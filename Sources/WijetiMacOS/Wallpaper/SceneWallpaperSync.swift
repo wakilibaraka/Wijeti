@@ -13,18 +13,19 @@ import WijetiCore
 /// * The first capture of each display wins, so a second paint can never record Wijeti's own frame
 ///   as the user's original.
 /// * Turning the scene off (or the match switch off) restores the user's pictures immediately.
-/// * While the still-picture engine owns the desktop, this stays out of the way rather than
-///   fighting it for the same `NSWorkspace` slot.
+/// * While the still-picture engine owns the desktop, this restores any frame it painted and then
+///   stays out of the way rather than fighting it for the same `NSWorkspace` slot.
+///
+/// The decisions live in `SceneWallpaperBookkeeping`; this class only does the AppKit work.
 @MainActor
 final class SceneWallpaperSync {
     private let depth: DepthWallpaperController
     private let wallpaper: WallpaperEngine
     private let store: WallpaperCaptureStore
     private var capture: WallpaperCapture
+    private var bookkeeping = SceneWallpaperBookkeeping()
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
-    /// Display UUID → the file this object last painted there.
-    private var painted: [String: String] = [:]
 
     /// Whether the user's lock settings ask for the match. Evaluated on every sync so the switch in
     /// the studio takes effect at once.
@@ -40,11 +41,11 @@ final class SceneWallpaperSync {
     }
 
     /// True while Wijeti's own frame is on the desktop because of this object.
-    var isActive: Bool { !painted.isEmpty }
+    var isActive: Bool { bookkeeping.isActive }
 
     /// The picture this display is currently showing on Wijeti's behalf, if any.
     func activeURL(forDisplayUUID uuid: String) -> URL? {
-        painted[uuid].map { URL(fileURLWithPath: $0) }
+        bookkeeping.activeURL(forDisplayUUID: uuid)
     }
 
     func start() {
@@ -79,44 +80,42 @@ final class SceneWallpaperSync {
 
     /// Brings the desktop picture in line with the active scene.
     func sync(reason: String) {
-        guard shouldMatch?() ?? false else {
-            restore(reason: "unmatched")
-            return
-        }
-        guard depth.isEnabled else {
-            restore(reason: "scene off")
-            return
-        }
+        let match = shouldMatch?() ?? false
+        let depthOn = depth.isEnabled
         // The still-picture engine paints from its own pack and restores its own originals; two
-        // writers on one slot would take turns overwriting each other.
-        guard wallpaper.isOff else {
-            NSLog("scene wallpaper: still-picture engine owns the desktop, leaving it alone")
-            return
+        // writers on one slot would take turns overwriting each other. Anything this object painted
+        // is restored first so no display is left showing the scene's frame behind its back.
+        let stillEngineOwnsDesktop = !wallpaper.isOff
+        if stillEngineOwnsDesktop {
+            NSLog("scene wallpaper: still-picture engine owns the desktop; restoring any own frame first")
         }
 
-        let currentScenes = depth.sceneBaseURLs()
-        for uuid in Array(painted.keys) where currentScenes[uuid] == nil {
-            if let screen = Self.screen(forDisplayUUID: uuid) {
-                restorePicture(forDisplayUUID: uuid, on: screen, reason: "scene removed")
-            }
-            painted.removeValue(forKey: uuid)
+        let enabled = match && depthOn && !stillEngineOwnsDesktop
+        let sceneURLs = enabled ? depth.sceneBaseURLs() : [:]
+        let live = Set(NSScreen.screens.compactMap(WallpaperEngine.displayUUID(for:)))
+        let plan = bookkeeping.plan(sceneURLs: sceneURLs, liveDisplays: live, enabled: enabled)
+
+        var restored = 0
+        for uuid in plan.restore.sorted() {
+            guard let screen = Self.screen(forDisplayUUID: uuid) else { continue }
+            if restorePicture(forDisplayUUID: uuid, on: screen, reason: reason) { restored += 1 }
         }
+        if restored > 0 {
+            NSLog("scene wallpaper: %@ restored %d picture(s)", reason, restored)
+        }
+
         var changed = 0
-        for (uuid, url) in currentScenes {
-            guard painted[uuid] != url.path else { continue }
+        for (uuid, url) in plan.paint.sorted(by: { $0.key < $1.key }) {
             guard let screen = Self.screen(forDisplayUUID: uuid) else { continue }
             // Capture before painting: after the paint this display reports our own file, and
-            // recording that would make the restore a no-op.
-            if let current = NSWorkspace.shared.desktopImageURL(for: screen) {
+            // recording that would make the restore a no-op. Only the first paint asks for it.
+            if plan.capture.contains(uuid),
+               let current = NSWorkspace.shared.desktopImageURL(for: screen) {
                 capture.capture(displayUUID: uuid, url: current.absoluteString)
             }
             setDesktopPicture(url, on: screen)
-            painted[uuid] = url.path
             changed += 1
         }
-        // A display that went away must not leave an entry that blocks a later repaint.
-        let live = Set(NSScreen.screens.compactMap(WallpaperEngine.displayUUID(for:)))
-        painted = painted.filter { live.contains($0.key) }
         if changed > 0 {
             try? store.save(capture)
             NSLog("scene wallpaper: %@ painted %d display(s)", reason, changed)
@@ -125,13 +124,13 @@ final class SceneWallpaperSync {
 
     /// Puts the user's own pictures back. Safe when nothing was painted.
     func restore(reason: String) {
-        guard !painted.isEmpty else { return }
+        let live = Set(NSScreen.screens.compactMap(WallpaperEngine.displayUUID(for:)))
+        let plan = bookkeeping.plan(sceneURLs: [:], liveDisplays: live, enabled: false)
         var restored = 0
-        for uuid in painted.keys {
+        for uuid in plan.restore.sorted() {
             guard let screen = Self.screen(forDisplayUUID: uuid) else { continue }
             if restorePicture(forDisplayUUID: uuid, on: screen, reason: reason) { restored += 1 }
         }
-        painted.removeAll()
         if restored > 0 {
             NSLog("scene wallpaper: %@ restored %d picture(s)", reason, restored)
         }

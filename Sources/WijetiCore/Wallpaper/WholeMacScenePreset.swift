@@ -239,6 +239,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
                 layout: LockScreenLayout(anchorX: 0.2, anchorY: 0.5, scale: 0.9,
                                          spacing: 12, stacksVertically: true),
                 cardStyle: .borderless,
+                matchesSystemWallpaper: true,
                 archetype: .alpineDepth
             )
         ),
@@ -260,6 +261,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
                 widgets: [.music],
                 layout: LockScreenLayout(anchorX: 0.5, anchorY: 0.7, scale: 0.9),
                 cardStyle: .borderless,
+                matchesSystemWallpaper: true,
                 archetype: .portalWindow
             )
         ),
@@ -280,6 +282,7 @@ public struct WholeMacScenePreset: Identifiable, Codable, Equatable, Sendable {
                 widgets: [.nextEvent, .calendar, .weather],
                 layout: LockScreenLayout(anchorX: 0.5, anchorY: 0.72, scale: 0.95, spacing: 14),
                 cardStyle: .frosted,
+                matchesSystemWallpaper: true,
                 archetype: .ambientAlbum
             )
         ),

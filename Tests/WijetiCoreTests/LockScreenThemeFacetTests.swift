@@ -15,7 +15,9 @@ final class LockScreenThemeFacetTests: XCTestCase {
         XCTAssertEqual(facet.widgets, LockScreenWidget.allCases)
         XCTAssertEqual(facet.cardStyle, .frosted)
         XCTAssertTrue(facet.cardStyles.isEmpty)
-        XCTAssertTrue(facet.matchesSystemWallpaper)
+        // A missing key never swaps the desktop picture on its own; this agrees with
+        // LockScreenSettings' own default (see LockScreenSettingsTests).
+        XCTAssertFalse(facet.matchesSystemWallpaper)
         XCTAssertNil(facet.archetype)
     }
 
@@ -23,6 +25,13 @@ final class LockScreenThemeFacetTests: XCTestCase {
     func testEmptyWidgetListStaysEmpty() throws {
         let facet = try decodeFacet(#"{"widgets":[]}"#)
         XCTAssertTrue(facet.widgets.isEmpty)
+    }
+
+    func testFacetAndSettingsAgreeOnConservativeDefault() {
+        XCTAssertFalse(LockScreenThemeFacet().matchesSystemWallpaper)
+        XCTAssertFalse(LockScreenThemeFacet(
+            widgets: [.calendar], layout: LockScreenLayout(), cardStyle: .frosted
+        ).matchesSystemWallpaper)
     }
 
     func testUnknownStyleNamesAreDroppedNotDefaulted() throws {
@@ -76,6 +85,7 @@ final class LockScreenThemeFacetTests: XCTestCase {
             let facet = try XCTUnwrap(preset.lock, "\(archetype.rawValue) has no lock facet")
             XCTAssertEqual(facet.archetype, archetype)
             XCTAssertFalse(facet.widgets.isEmpty)
+            // Built-in archetypes opt in explicitly; the facet default itself is false.
             XCTAssertTrue(facet.matchesSystemWallpaper)
         }
     }

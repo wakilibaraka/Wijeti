@@ -229,6 +229,12 @@ struct WidgetLibraryView: View {
                             }
                         }
 
+                        Text("A scene also sets the lock cards. Toggle “Lock wallpaper matches desktop picture” on Home or in Lock Studio.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 8)
+
                         VStack(spacing: 5) {
                             Button("+ Save Current Theme") {
                                 model.saveCurrentScenePreset()

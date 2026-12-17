@@ -177,6 +177,27 @@ struct HomeCommandCenterView: View {
                 }
 
                 sceneSwitcherStrip
+
+                // The desktop-picture match lives in Lock Studio, but the scene is applied here, so
+                // this is where the user has to be able to see and set it.
+                HStack(spacing: 6) {
+                    Toggle(isOn: Binding(
+                        get: { lockStudio.settings.matchesSystemWallpaper },
+                        set: { lockStudio.setMatchesSystemWallpaper($0) }
+                    )) {
+                        Text("Lock wallpaper matches desktop picture")
+                            .font(.caption)
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help("Paints the active scene's frame as the desktop picture so the lock screen and the desktop show one image. The same switch is in Lock Studio → Lock wallpaper.")
+                    Spacer(minLength: 0)
+                    if !desktop.depth.hasActiveDisplays {
+                        Text("Takes effect when the scene is on")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
             }
         }
         .padding(13)
