@@ -16,6 +16,11 @@ public struct LockScreenSettings: Codable, Equatable, Sendable {
     public var cardStyles: [String: LockScreenCardStyle]
     /// Paint the active scene's base frame as the Mac's desktop picture so the native lock screen
     /// and Wijeti's desktop surface show one image, and the unlock has no seam.
+    ///
+    /// This is the **user's copy** that `SceneWallpaperSync` reads. A scene preset's
+    /// `LockScreenThemeFacet.matchesSystemWallpaper` is the **scene's intent**; applying a facet
+    /// copies that value here. Both default to `false` — a file that does not name the switch
+    /// never swaps the desktop picture on its own.
     public var matchesSystemWallpaper: Bool
 
     public init(

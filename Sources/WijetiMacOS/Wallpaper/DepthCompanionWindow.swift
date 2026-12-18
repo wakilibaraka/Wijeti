@@ -10,9 +10,9 @@ struct DepthCompanionSnapshot: Equatable {
     var batteryCharging: Bool
 }
 
-/// Click-through Layer 3 companion widgets matching the 9:19 reference:
-/// - Top-Left: minimal translucent Battery bar + compact Monthly Calendar grid
-/// - Top-Center: compact Date & Weather pill (`Sat 28 ☀️ 24°`)
+/// Click-through Layer 3 companion overlay. Every module draws at its own saved frame; the
+/// music module lives in its own interactive window and the clock stays in the wallpaper surface
+/// so the foreground cutout can pass in front of it.
 @MainActor
 final class DepthCompanionWindow {
     let displayID: String
@@ -53,26 +53,34 @@ final class DepthCompanionWindow {
                 weatherCondition: nil,
                 batteryPercent: nil,
                 batteryCharging: false
-            )
+            ),
+            frames: [:]
         ))
         hosting.frame = CGRect(origin: .zero, size: screen.visibleFrame.size)
         hosting.autoresizingMask = [.width, .height]
         window.contentView = hosting
     }
 
-    func update(settings: DepthCompanionSettings, snapshot: DepthCompanionSnapshot) {
-        let shouldShow = settings.showTopCenterPill || settings.showBatteryWidget || settings.showCalendarWidget
+    func update(
+        settings: DepthCompanionSettings,
+        snapshot: DepthCompanionSnapshot,
+        frames: [DepthModuleKind: CGRect],
+        area: CGRect
+    ) {
+        let visibleKinds: [DepthModuleKind] = [.date, .weather, .battery, .calendar]
+        let shouldShow = visibleKinds.contains { settings.modules[$0] }
         guard shouldShow else {
             loggedVisible = false
             window.orderOut(nil)
             return
         }
-        window.setFrame(currentScreen.visibleFrame, display: true)
-        hosting.rootView = DepthCompanionView(settings: settings, snapshot: snapshot)
+        window.setFrame(area, display: true)
+        hosting.frame = CGRect(origin: .zero, size: area.size)
+        hosting.rootView = DepthCompanionView(settings: settings, snapshot: snapshot, frames: frames)
         window.orderFrontRegardless()
         if !loggedVisible {
             loggedVisible = true
-            NSLog("depth wallpaper: companion hud window %d level %d display %@",
+            NSLog("depth wallpaper: companion overlay window %d level %d display %@",
                   window.windowNumber, window.level.rawValue, displayID)
         }
     }
@@ -86,43 +94,55 @@ final class DepthCompanionWindow {
 private struct DepthCompanionView: View {
     let settings: DepthCompanionSettings
     let snapshot: DepthCompanionSnapshot
+    let frames: [DepthModuleKind: CGRect]
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let now = context.date
             ZStack(alignment: .topLeading) {
                 Color.clear
-
-                if settings.showTopCenterPill {
-                    topCenterPill(date: now)
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        .padding(.top, 26)
-                }
-
-                VStack(alignment: .leading, spacing: 14) {
-                    if settings.showBatteryWidget, let percent = snapshot.batteryPercent {
-                        batteryCluster(percent: percent, charging: snapshot.batteryCharging)
-                    }
-                    if settings.showCalendarWidget {
-                        monthlyCalendarCluster(date: now)
+                if settings.modules.date, let frame = frames[.date] {
+                    FittedModule(frame: frame, base: DepthModuleLayout.size(for: .date)) {
+                        dateModule(date: now)
                     }
                 }
-                .padding(.top, 28)
-                .padding(.leading, 32)
+                if settings.modules.weather, let frame = frames[.weather] {
+                    FittedModule(frame: frame, base: DepthModuleLayout.size(for: .weather)) {
+                        weatherModule
+                    }
+                }
+                if settings.modules.battery, let percent = snapshot.batteryPercent,
+                   let frame = frames[.battery] {
+                    FittedModule(frame: frame, base: DepthModuleLayout.size(for: .battery)) {
+                        batteryModule(percent: percent, charging: snapshot.batteryCharging)
+                    }
+                }
+                if settings.modules.calendar, let frame = frames[.calendar] {
+                    FittedModule(frame: frame, base: CGSize(width: 150, height: 148)) {
+                        calendarModule(date: now)
+                    }
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func topCenterPill(date: Date) -> some View {
-        let dateText = date.formatted(.dateTime.weekday(.abbreviated).day())
-        return HStack(spacing: 8) {
-            Text(dateText)
-                .font(.system(size: 16, weight: .semibold, design: .rounded))
+    private func dateModule(date: Date) -> some View {
+        Text(date.formatted(.dateTime.weekday(.abbreviated).day()))
+            .font(.system(size: 16, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white.opacity(0.92))
+            .shadow(color: .black.opacity(0.32), radius: 6, x: 0, y: 1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+    }
+
+    private var weatherModule: some View {
+        HStack(spacing: 8) {
+            Image(systemName: snapshot.weatherSymbol)
+                .font(.system(size: 15, weight: .medium))
             if let temp = snapshot.temperatureCelsius {
-                Image(systemName: snapshot.weatherSymbol)
-                    .font(.system(size: 15, weight: .medium))
                 Text("\(Int(temp.rounded()))°")
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .monospacedDigit()
@@ -130,9 +150,11 @@ private struct DepthCompanionView: View {
         }
         .foregroundStyle(.white.opacity(0.92))
         .shadow(color: .black.opacity(0.32), radius: 6, x: 0, y: 1)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
     }
 
-    private func batteryCluster(percent: Int, charging: Bool) -> some View {
+    private func batteryModule(percent: Int, charging: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(systemName: charging ? "bolt.fill" : "laptopcomputer")
@@ -156,7 +178,7 @@ private struct DepthCompanionView: View {
         .shadow(color: .black.opacity(0.28), radius: 4, x: 0, y: 1)
     }
 
-    private func monthlyCalendarCluster(date: Date) -> some View {
+    private func calendarModule(date: Date) -> some View {
         let calendar = Calendar.current
         let monthTitle = date.formatted(.dateTime.month(.wide)).uppercased()
         let today = calendar.component(.day, from: date)
@@ -170,7 +192,7 @@ private struct DepthCompanionView: View {
                 .foregroundStyle(.white.opacity(0.88))
 
             LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(["S", "M", "T", "W", "T", "F", "S"], id: \.self) { label in
+                ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, label in
                     Text(label)
                         .font(.system(size: 9, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.68))
@@ -184,15 +206,14 @@ private struct DepthCompanionView: View {
                             .monospacedDigit()
                             .foregroundStyle(isToday ? Color.black.opacity(0.88) : Color.white.opacity(0.9))
                             .frame(width: 18, height: 18)
-                            .background(
-                                Circle().fill(isToday ? Color.white : Color.clear)
-                            )
+                            .background(Circle().fill(isToday ? Color.white : Color.clear))
                     } else {
                         Color.clear.frame(width: 18, height: 18)
                     }
                 }
             }
         }
+        .frame(width: 150, height: 148, alignment: .topLeading)
         .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 1)
     }
 
@@ -204,5 +225,22 @@ private struct DepthCompanionView: View {
         var cells: [Int?] = Array(repeating: nil, count: max(0, firstWeekday - 1))
         for day in daysRange { cells.append(day) }
         return cells
+    }
+}
+
+/// Draws a module at its base size and scales it into its saved frame. The frame is in the
+/// overlay's top-left coordinates, which match the editor and `widget-layout.json`.
+private struct FittedModule<Content: View>: View {
+    let frame: CGRect
+    let base: CGSize
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let scale = min(frame.width / max(base.width, 1), frame.height / max(base.height, 1))
+        content()
+            .frame(width: base.width, height: base.height, alignment: .topLeading)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+            .offset(x: frame.minX, y: frame.minY)
     }
 }

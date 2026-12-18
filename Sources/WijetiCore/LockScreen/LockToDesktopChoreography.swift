@@ -12,6 +12,18 @@ import Foundation
 ///
 /// Every stage is expressed against `totalDuration` so the desktop, the dock and the HUD can be
 /// driven from one clock and stay in step.
+///
+/// **Honest limits this choreography does not cross:**
+/// * Wijeti does not own `loginwindow`. The unlock itself is macOS's; this only settles Wijeti's
+///   own layers over the claim that the desktop surface is already painting the same frame.
+/// * The lock cards stay on the existing `canBecomeVisibleWithoutLogin` panel pinned into a
+///   private SkyLight space, **cards only** — that panel must never try to cover the login UI.
+/// * The lock-screen wallpaper is the macOS desktop picture, written through
+///   `NSWorkspace.setDesktopImageURL` (via `SceneWallpaperSync`), not a Wijeti lock window.
+/// * There is no video-in-mask Portal renderer: the reveal is Depth's layer stack.
+/// * The reveal animation exists only while **Depth** is active. With a still picture, video or
+///   dynamic wallpaper, or with the Music Dock / companion HUD off, unlock is a plain cut — there
+///   are no other layers to settle.
 public struct LockToDesktopChoreography: Equatable, Sendable {
     /// One stage: when it starts, how long it takes, and the values it moves between.
     public struct Stage: Equatable, Sendable {

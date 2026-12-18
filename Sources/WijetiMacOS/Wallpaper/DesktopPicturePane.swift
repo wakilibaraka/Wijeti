@@ -346,6 +346,25 @@ final class DesktopPictureModel: ObservableObject {
         updateDepth({ $0.activePackID = packID }, animated: true)
     }
 
+    /// Clears saved positions and sizes for the six scene modules on every display.
+    func resetDepthModuleLayout() {
+        host.depthWallpaper.resetModuleLayout()
+        refreshDepth()
+    }
+
+    /// Resolved scene module frames for the Home/live preview. Uses the display's saved module
+    /// geometry (and collision-free defaults for anything unsaved) rather than a separate preview
+    /// layout, so moving or resizing a module is reflected here exactly as on the desktop.
+    func depthModuleFrames(for logicalSize: CGSize, displayID: String?) -> [DepthModuleKind: CGRect] {
+        if let displayID, let frames = host.depthWallpaper.displayModuleFrames(forDisplayUUID: displayID) {
+            return frames
+        }
+        return DepthModuleLayout.defaultFrames(
+            canvas: NativeWidgetSize(width: max(1, logicalSize.width), height: max(1, logicalSize.height)),
+            clockStyle: depth.clockStyle
+        )
+    }
+
     // MARK: Vinyl turntable
 
     func refreshVinyl() {

@@ -98,6 +98,68 @@
           "clockTint": "#BCD4F0"
         }
       ]
+    },
+    {
+      "id": "eberlsee-6k-depth",
+      "name": "Eberlsee Turquoise Lake",
+      "title": "Eberlsee Turquoise Lake",
+      "kind": "depth-scene",
+      "category": "Depth & Time Scenes",
+      "depthEnabled": true,
+      "preview": "wallpapers/previews/eberlsee-6k.jpg",
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "credit": "Volker Schnäbele / Unsplash, via Wikimedia Commons",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Turquoise_mountain_lake_(Unsplash).jpg",
+      "sourceResolution": "6000x4000",
+      "clockStyle": {
+        "fontFamily": "SF Pro Rounded",
+        "fontSizeVw": 22,
+        "fontWeight": 600,
+        "color": "#FFFFFF",
+        "opacity": 0.58,
+        "tracking": "-0.04em",
+        "offsetY": "-10%"
+      },
+      "phases": [
+        {
+          "phase": "day",
+          "startTime": "00:00",
+          "baseUrl": "wallpapers/packs/eberlsee-6k/day-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/eberlsee-6k/day-mask.png",
+          "clockTint": "#D9F3F2"
+        }
+      ]
+    },
+    {
+      "id": "connemara-6k-depth",
+      "name": "Connemara Long Valley",
+      "title": "Connemara Long Valley",
+      "kind": "depth-scene",
+      "category": "Depth & Time Scenes",
+      "depthEnabled": true,
+      "preview": "wallpapers/previews/connemara-6k.jpg",
+      "license": "CC0 1.0 Universal (Public Domain Dedication)",
+      "credit": "Robert Ruggiero / Unsplash, via Wikimedia Commons",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Long_mountain_valley_(Unsplash).jpg",
+      "sourceResolution": "6000x4000",
+      "clockStyle": {
+        "fontFamily": "SF Pro Rounded",
+        "fontSizeVw": 22,
+        "fontWeight": 600,
+        "color": "#FFFFFF",
+        "opacity": 0.55,
+        "tracking": "-0.04em",
+        "offsetY": "-10%"
+      },
+      "phases": [
+        {
+          "phase": "day",
+          "startTime": "00:00",
+          "baseUrl": "wallpapers/packs/connemara-6k/day-base.jpg",
+          "foregroundMaskUrl": "wallpapers/packs/connemara-6k/day-mask.png",
+          "clockTint": "#C9E4FF"
+        }
+      ]
     }
   ]
 }

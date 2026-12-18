@@ -31,9 +31,20 @@ final class DepthWallpaperSurface {
     private var currentMaskPath: String?
     private var currentClockTint: String?
     private var clockStyle: DepthClockStyle = .default
+    private var clockFrame: CGRect?
+    private var clockVisible = true
     private var scrubberMinutes: Int?
     private var lastLoggedSignature = ""
     private var loadGeneration = 0
+
+    /// The foreground cutout must remain above the clock host in every state.
+    var foregroundMaskIsAboveClock: Bool {
+        guard let clockIndex = container.subviews.firstIndex(of: clockHost),
+              let maskIndex = container.subviews.firstIndex(of: maskContainer) else { return false }
+        return maskIndex > clockIndex
+    }
+
+    var displayedClockFrame: CGRect? { clockFrame }
 
     private final class ImageLayerView: NSView {
         override init(frame frameRect: NSRect) {
@@ -92,7 +103,8 @@ final class DepthWallpaperSurface {
         clockHost = NSHostingView(rootView: DepthClockCanvasView(
             style: .default,
             clockTint: nil,
-            scrubberMinutes: nil
+            scrubberMinutes: nil,
+            clockFrame: nil
         ))
         clockHost.frame = bounds
         clockHost.autoresizingMask = [.width, .height]
@@ -132,17 +144,24 @@ final class DepthWallpaperSurface {
         style: DepthClockStyle,
         scrubberMinutes: Int?,
         animated: Bool,
-        slice: DisplaySlice? = nil
+        slice: DisplaySlice? = nil,
+        clockFrame: CGRect? = nil,
+        showClock: Bool = true
     ) {
         self.clockStyle = style
         self.currentClockTint = clockTint
+        self.clockFrame = clockFrame
+        self.clockVisible = showClock
         self.scrubberMinutes = scrubberMinutes
 
         clockHost.rootView = DepthClockCanvasView(
             style: style,
             clockTint: clockTint,
-            scrubberMinutes: scrubberMinutes
+            scrubberMinutes: scrubberMinutes,
+            clockFrame: clockFrame
         )
+        clockHost.isHidden = !showClock
+        // The foreground mask stays above the clock host in every state, including after a resize.
         maskContainer.alphaValue = CGFloat(style.clampedOcclusionStrength)
 
         let basePath = baseURL.path
@@ -213,6 +232,7 @@ final class DepthWallpaperSurface {
         let total = choreography.totalDuration
         let clock = choreography.clock.value(at: elapsed, total: total)
         let companions = choreography.companions.value(at: elapsed, total: total)
+        clockHost.isHidden = !clockVisible
         clockHost.alphaValue = CGFloat(0.30 + 0.70 * clock)
         clockHost.layer?.transform = CATransform3DMakeTranslation(0, CGFloat((1 - clock) * 26), 0)
         maskContainer.alphaValue = CGFloat(clockStyle.clampedOcclusionStrength)
@@ -221,17 +241,11 @@ final class DepthWallpaperSurface {
 
     /// Bounding rectangle of the Depth Clock in display-local top-left coordinates for snap guides.
     var clockFrameInDisplayTopLeft: CGRect {
+        if let clockFrame { return clockFrame }
         let size = currentScreen.frame.size
-        let fontPoints = size.width * CGFloat(clockStyle.clampedFontSizeVw / 100.0)
-        let boxWidth = min(size.width * 0.72, fontPoints * 3.1)
-        let boxHeight = fontPoints * 1.05
-        let centerX = size.width / 2
-        let centerY = size.height * 0.28 + size.height * CGFloat(clockStyle.clampedOffsetYPercent / 100.0)
-        return CGRect(
-            x: centerX - boxWidth / 2,
-            y: max(24, centerY - boxHeight / 2),
-            width: boxWidth,
-            height: boxHeight
+        return DepthModuleLayout.clockFrame(
+            canvas: NativeWidgetSize(width: size.width, height: size.height),
+            style: clockStyle
         )
     }
 
@@ -299,6 +313,17 @@ struct DepthClockCanvasView: View {
     let style: DepthClockStyle
     let clockTint: String?
     let scrubberMinutes: Int?
+    /// Saved clock module frame in display-local top-left coordinates. When present the glyphs
+    /// are drawn inside this box, so moving or resizing the module moves the painted clock.
+    let clockFrame: CGRect?
+
+    init(style: DepthClockStyle, clockTint: String?, scrubberMinutes: Int?,
+         clockFrame: CGRect? = nil) {
+        self.style = style
+        self.clockTint = clockTint
+        self.scrubberMinutes = scrubberMinutes
+        self.clockFrame = clockFrame
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -309,25 +334,36 @@ struct DepthClockCanvasView: View {
 
                 ZStack(alignment: .top) {
                     Color.clear
-                    Text(displayText)
-                        .font(resolvedFont(size: fontSize))
-                        .fontWidth(style.fontFamily == .condensedTall ? .condensed : .standard)
-                        .tracking(fontSize * CGFloat(style.trackingEm))
-                        .foregroundStyle(resolvedColor)
-                        .opacity(style.clampedOpacity)
-                        .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 4)
-                        // One line, inside the screen: a wide font at 24 vw must not spill past
-                        // the display edges or under whatever sits beside it.
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .frame(maxWidth: proxy.size.width)
-                        .padding(.top, max(24, proxy.size.height * 0.14 + verticalOffset))
+                    if let clockFrame {
+                        let fitted = min(clockFrame.width / 2.7, clockFrame.height / 1.05)
+                        clockText(displayText, fontSize: fitted)
+                            .frame(width: clockFrame.width, height: clockFrame.height, alignment: .center)
+                            .position(x: clockFrame.midX, y: clockFrame.midY)
+                    } else {
+                        clockText(displayText, fontSize: fontSize)
+                            // One line, inside the screen: a wide font at 24 vw must not spill past
+                            // the display edges or under whatever sits beside it.
+                            .frame(maxWidth: proxy.size.width)
+                            .padding(.top, max(24, proxy.size.height * 0.14 + verticalOffset))
+                    }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func clockText(_ displayText: String, fontSize: CGFloat) -> some View {
+        Text(displayText)
+            .font(resolvedFont(size: fontSize))
+            .fontWidth(style.fontFamily == .condensedTall ? .condensed : .standard)
+            .tracking(fontSize * CGFloat(style.trackingEm))
+            .foregroundStyle(resolvedColor)
+            .opacity(style.clampedOpacity)
+            .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 4)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
     }
 
     private var resolvedColor: Color {

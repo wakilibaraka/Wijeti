@@ -16,6 +16,8 @@ repository (`server/` is the unmodified engine source).
 | [WallpaperMachine](https://github.com/MMFoundation/WallpaperMachine) | Architectural reference only: per-display desktop surfaces and a single media/state session feeding every surface | GPL-3.0 — no source copied |
 | [hazel](https://github.com/harryfrzz/hazel) | Architectural reference only: desktop-level video `NSWindow` and looping playback | GPL-3.0 — no source copied |
 | [Equinox](https://github.com/rlxone/Equinox) by Roman Chistyakov (rlxone) | Dynamic wallpaper format reference: the `apple_desktop` solar / `h24` / `apr` metadata layout and the Solar / Time / Appearance studio workflow that this app reimplements | MIT with an additional restriction clause — no source copied |
+| [Turquoise mountain lake](https://commons.wikimedia.org/wiki/File:Turquoise_mountain_lake_(Unsplash).jpg) by Volker Schnäbele | Eberlsee depth scene (`wallpapers/packs/eberlsee-6k/`): cropped to 16:9 at 6000×3375 and foreground mask added | CC0 1.0 Universal (public domain dedication) |
+| [Long mountain valley](https://commons.wikimedia.org/wiki/File:Long_mountain_valley_(Unsplash).jpg) by Robert Ruggiero | Connemara depth scene (`wallpapers/packs/connemara-6k/`): cropped to 16:9 at 6000×3375 and foreground mask added | CC0 1.0 Universal (public domain dedication) |
 
 Wijeti itself is GPL-3.0, so the GPL references above are licence-compatible; they are listed
 because the design was studied, not because their code is bundled. The live-wallpaper engine,

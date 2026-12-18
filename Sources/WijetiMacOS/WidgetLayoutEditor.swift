@@ -16,15 +16,20 @@ public final class WidgetLayoutEditorController {
         public var defaultFrame: CGRect
         public var geometry: WidgetGeometry
         public var isWeb: Bool
+        /// The smallest size this item may be dragged or nudged to. Ordinary cards use the
+        /// generic minimum; the smaller scene modules use their own readable minimum.
+        public var minimumSize: CGSize
 
         public init(id: String, title: String, frame: CGRect, defaultFrame: CGRect,
-                    geometry: WidgetGeometry, isWeb: Bool) {
+                    geometry: WidgetGeometry, isWeb: Bool,
+                    minimumSize: CGSize = WidgetGeometry.minimumSize) {
             self.id = id
             self.title = title
             self.frame = frame
             self.defaultFrame = defaultFrame
             self.geometry = geometry
             self.isWeb = isWeb
+            self.minimumSize = minimumSize
         }
     }
 
@@ -555,8 +560,8 @@ private final class WidgetLayoutEditorView: NSView {
                 let scaleX = proposedWidth / max(start.width, 1)
                 let scaleY = proposedHeight / max(start.height, 1)
                 let scale = abs(scaleX - 1) >= abs(scaleY - 1) ? scaleX : scaleY
-                let width = max(WidgetGeometry.minimumSize.width, start.width * scale)
-                let height = max(WidgetGeometry.minimumSize.height, start.height * scale)
+                let width = max(item.minimumSize.width, start.width * scale)
+                let height = max(item.minimumSize.height, start.height * scale)
                 frame = CGRect(
                     x: handle.movesLeft ? start.maxX - width : start.minX,
                     y: handle.movesTop ? start.maxY - height : start.minY,
@@ -574,7 +579,7 @@ private final class WidgetLayoutEditorView: NSView {
                 }
                 if handle.movesBottom { frame.size.height = start.height + dy }
             }
-            let clamped = snap.clampResize(frame, in: bounds)
+            let clamped = snap.clampResize(frame, in: bounds, minimum: item.minimumSize)
             item.frame = clamped
             if handle.isCorner {
                 let scaleX = clamped.width / max(start.width, 1)
@@ -599,7 +604,7 @@ private final class WidgetLayoutEditorView: NSView {
         normalized.y = item.frame.minY
         normalized.width = item.frame.width
         normalized.height = item.frame.height
-        normalized = normalized.clamped(to: bounds)
+        normalized = normalized.clamped(to: bounds, minimumSize: item.minimumSize)
         item.geometry = normalized
         item.frame = normalized.frame
         replace(item)
@@ -650,7 +655,7 @@ private final class WidgetLayoutEditorView: NSView {
             return
         }
         if action != .resetSize {
-            item.geometry = item.geometry.clamped(to: bounds)
+            item.geometry = item.geometry.clamped(to: bounds, minimumSize: item.minimumSize)
             item.frame = item.geometry.frame
         }
         replace(item)
@@ -706,7 +711,7 @@ private final class WidgetLayoutEditorView: NSView {
         var geometry = item.geometry
         geometry.x = moved.minX
         geometry.y = moved.minY
-        geometry = geometry.clamped(to: bounds)
+        geometry = geometry.clamped(to: bounds, minimumSize: item.minimumSize)
         item.geometry = geometry
         item.frame = geometry.frame
         replace(item)

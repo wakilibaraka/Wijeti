@@ -68,6 +68,9 @@ struct Options {
     /// `--drag-smoke <file>`: run one modifier-drag through the coordinator's real path and write
     /// what moved to `<file>`, so a packaged build can prove the gesture without a mouse.
     var dragSmokeReport: URL?
+    /// `--music-smoke <file>`: drive the live Music module's real drag and resize handlers and
+    /// write the resulting window frames and saved geometry to `<file>`.
+    var musicSmokeReport: URL?
     /// `--url <wijeti://…>`: route one action through the same handler the URL scheme uses, so a
     /// packaged run can prove the dispatch without registering the dev build with LaunchServices.
     var launchURL: URL?
@@ -150,6 +153,9 @@ struct Options {
                 consumedValue = true
             case "--drag-smoke" where value != nil:
                 dragSmokeReport = URL(fileURLWithPath: value!)
+                consumedValue = true
+            case "--music-smoke" where value != nil:
+                musicSmokeReport = URL(fileURLWithPath: value!)
                 consumedValue = true
             case "--url" where value != nil:
                 launchURL = URL(string: value!)
@@ -468,6 +474,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let line = self.host.coordinator.smokeDrag(by: CGSize(width: -160, height: -120))
                     try? line.write(to: report, atomically: true, encoding: .utf8)
                     NSLog("drag smoke: %{public}@", line)
+                }
+            }
+        }
+        if let report = options.musicSmokeReport {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let line = self.host.smokeMusic(by: CGSize(width: 120, height: -40))
+                    try? (line + "\n").write(to: report, atomically: true, encoding: .utf8)
+                    NSLog("music smoke: %@", line)
                 }
             }
         }
