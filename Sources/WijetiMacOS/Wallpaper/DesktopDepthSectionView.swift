@@ -12,7 +12,7 @@ struct DesktopDepthSectionView: View {
     var body: some View {
         PaneCard(
             title: "Depth scenes (4-layer)",
-            note: "Base wallpaper → customizable Depth Clock → foreground subject cutout → companion HUD and pinned Music Dock. Turning this on turns Video and Still wallpaper off."
+            note: "Base wallpaper → customizable Depth Clock → foreground subject cutout → companion HUD and movable Music module. Turning this on turns Video and Still wallpaper off."
         ) {
             Toggle("Depth wallpaper & companion suite", isOn: Binding(
                 get: { model.depth.hasActiveDisplays },
@@ -183,35 +183,30 @@ struct DesktopDepthSectionView: View {
 
             Divider()
 
-            HStack(spacing: 14) {
-                Toggle("Top-center weather/date", isOn: Binding(
-                    get: { model.depth.companions.showTopCenterPill },
-                    set: { on in model.updateDepth { $0.companions.showTopCenterPill = on } }
-                ))
-                Toggle("Battery bar", isOn: Binding(
-                    get: { model.depth.companions.showBatteryWidget },
-                    set: { on in model.updateDepth { $0.companions.showBatteryWidget = on } }
-                ))
-                Toggle("Monthly calendar", isOn: Binding(
-                    get: { model.depth.companions.showCalendarWidget },
-                    set: { on in model.updateDepth { $0.companions.showCalendarWidget = on } }
-                ))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Scene modules")
+                    .font(.caption.weight(.semibold))
+                ForEach(DepthModuleKind.allCases) { kind in
+                    Toggle(kind.title, isOn: Binding(
+                        get: { model.depth.companions.modules[kind] },
+                        set: { on in model.updateDepth { $0.companions.modules[kind] = on } }
+                    ))
+                }
             }
 
             HStack(spacing: 14) {
-                Toggle("Music dock", isOn: Binding(
-                    get: { model.depth.companions.showMusicDock },
-                    set: { on in model.updateDepth { $0.companions.showMusicDock = on } }
-                ))
-                Toggle("Pin to bottom-center", isOn: Binding(
-                    get: { model.depth.companions.musicDockPinnedToReference },
-                    set: { on in model.updateDepth { $0.companions.musicDockPinnedToReference = on } }
+                Toggle("Lock Music position", isOn: Binding(
+                    get: { model.depth.companions.musicDockLocked },
+                    set: { on in model.updateDepth { $0.companions.musicDockLocked = on } }
                 ))
                 Toggle("Preview when idle", isOn: Binding(
                     get: { model.depth.companions.previewMusicDockWhenIdle },
                     set: { on in model.updateDepth { $0.companions.previewMusicDockWhenIdle = on } }
                 ))
             }
+
+            Button("Reset module layout") { model.resetDepthModuleLayout() }
+                .help("Put the clock, date, weather, battery, calendar and music back in their default places.")
 
             SettingsPickerRow(title: "Music dock theme") {
                 Picker("Music dock theme", selection: Binding(

@@ -87,11 +87,11 @@ check() {
   fi
 }
 
-check "depth wallpaper: catalog loaded 2 built-in pack\\(s\\)" "built-in depth catalog loaded"
+check "depth wallpaper: catalog loaded 4 built-in pack\\(s\\)" "built-in depth catalog loaded"
 check "depth wallpaper: ready [1-9][0-9]* display" "ready for connected display(s)"
 check "depth wallpaper: desktop window .* mask yes" "desktop-level compositor window with foreground mask"
-check "depth wallpaper: companion hud window " "companion HUD window active"
-check "depth wallpaper: music dock window " "bottom-center music dock window active"
+check "depth wallpaper: companion overlay window " "companion HUD window active"
+check "depth wallpaper: music dock window " "music dock window active for legacy showMusicDock=true"
 
 if grep -qiE "\berror\b|crash|failed to" "$LOG"; then
   echo "--- errors in the log ---"

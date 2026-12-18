@@ -27,7 +27,12 @@ final class DepthWallpaperTests: XCTestCase {
         let data = try Data(contentsOf: url)
         let packs = try DepthWallpaperCatalogDocument.decodeDepthPacks(from: data)
 
-        XCTAssertEqual(packs.map(\.id), ["fuji-express-depth", "window-horizon-depth"])
+        XCTAssertEqual(packs.map(\.id), [
+            "fuji-express-depth",
+            "window-horizon-depth",
+            "eberlsee-6k-depth",
+            "connemara-6k-depth"
+        ])
 
         let fuji = try XCTUnwrap(packs.first { $0.id == "fuji-express-depth" })
         XCTAssertEqual(fuji.name, "Mount Fuji & Express Train")
@@ -120,7 +125,7 @@ final class DepthWallpaperTests: XCTestCase {
         settings.clockStyle.depthOcclusionStrength = 0.85
         settings.companions.musicDockTheme = .vinylTurntable
         settings.companions.musicDockIdleBehavior = .keepLastTrack
-        settings.companions.musicDockPinnedToReference = false
+        settings.companions.musicDockLocked = true
         settings.companions.musicDockCustomPosition = CGPoint(x: 0.72, y: 0.81)
         settings.companions.displayPolicy = .allDisplays
 
@@ -135,7 +140,12 @@ final class DepthWallpaperTests: XCTestCase {
         let fallback = store.load()
         XCTAssertFalse(fallback.isEnabled)
         XCTAssertEqual(fallback.activePackID, "fuji-express-depth")
-        XCTAssertTrue(fallback.companions.musicDockPinnedToReference)
+        XCTAssertFalse(fallback.companions.musicDockPinnedToReference)
+        XCTAssertFalse(fallback.companions.musicDockLocked)
+        XCTAssertFalse(fallback.companions.showMusicDock)
+        XCTAssertTrue(fallback.companions.showTopCenterPill)
+        XCTAssertTrue(fallback.companions.showBatteryWidget)
+        XCTAssertTrue(fallback.companions.showCalendarWidget)
     }
 
     func testCustomPackStoreCopiesPhotosAndMasks() throws {

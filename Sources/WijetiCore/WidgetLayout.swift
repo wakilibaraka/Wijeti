@@ -73,18 +73,19 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
     public var frame: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 
     /// Never smaller than a readable card, never scaled outside the documented range.
-    public func normalized() -> WidgetGeometry {
+    public func normalized(minimumSize: CGSize = WidgetGeometry.minimumSize) -> WidgetGeometry {
         var copy = self
-        copy.width = max(Self.minimumSize.width, width)
-        copy.height = max(Self.minimumSize.height, height)
+        copy.width = max(minimumSize.width, width)
+        copy.height = max(minimumSize.height, height)
         copy.contentScale = min(max(contentScale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
         return copy
     }
 
     /// Keeps the frame inside the work area. A card larger than the screen is shrunk first,
     /// then placed at the nearest edge, so it is always reachable by the editor.
-    public func clamped(to bounds: CGRect) -> WidgetGeometry {
-        var copy = normalized()
+    public func clamped(to bounds: CGRect,
+                        minimumSize: CGSize = WidgetGeometry.minimumSize) -> WidgetGeometry {
+        var copy = normalized(minimumSize: minimumSize)
         copy.width = min(copy.width, bounds.width)
         copy.height = min(copy.height, bounds.height)
         copy.x = min(max(copy.x, bounds.minX), bounds.maxX - copy.width)
@@ -96,7 +97,8 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
     ///
     /// Example: a bottom-right card 40 pt from the right edge and 60 pt from the bottom stays
     /// 40/60 from those edges on the new display, even when it is half the resolution.
-    public func reanchored(from oldBounds: CGRect, to newBounds: CGRect) -> WidgetGeometry {
+    public func reanchored(from oldBounds: CGRect, to newBounds: CGRect,
+                           minimumSize: CGSize = WidgetGeometry.minimumSize) -> WidgetGeometry {
         var copy = self
         copy.width = min(width, newBounds.width)
         copy.height = min(height, newBounds.height)
@@ -123,7 +125,7 @@ public struct WidgetGeometry: Codable, Equatable, Sendable {
         } else {
             copy.y = newBounds.midY + centerYDistance - copy.height / 2
         }
-        return copy.clamped(to: newBounds)
+        return copy.clamped(to: newBounds, minimumSize: minimumSize)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -209,7 +211,8 @@ public struct WidgetLayoutDocument: Codable, Equatable, Sendable {
 
     /// Re-anchors every display that changed shape, once. The frame stored with each display
     /// is the one the geometry was authored on; after the update it is the new frame.
-    public mutating func reanchor(to frames: [String: CGRect]) {
+    public mutating func reanchor(to frames: [String: CGRect],
+                                  minimumSizes: [String: CGSize] = [:]) {
         for (uuid, newFrame) in frames {
             guard var layout = displays[uuid], layout.displayFrame != .zero,
                   layout.displayFrame.size != newFrame.size else {
@@ -217,7 +220,15 @@ public struct WidgetLayoutDocument: Codable, Equatable, Sendable {
                 continue
             }
             let oldFrame = layout.displayFrame
-            layout.widgets = layout.widgets.mapValues { $0.reanchored(from: oldFrame, to: newFrame) }
+            for (id, geometry) in layout.widgets {
+                // Small scene modules keep their own readable minimum instead of growing to the
+                // generic card size when a display changes resolution.
+                layout.widgets[id] = geometry.reanchored(
+                    from: oldFrame,
+                    to: newFrame,
+                    minimumSize: minimumSizes[id] ?? WidgetGeometry.minimumSize
+                )
+            }
             layout.displayFrame = newFrame
             displays[uuid] = layout
         }
@@ -298,8 +309,9 @@ public final class WidgetLayoutStore {
     }
 
     @discardableResult
-    public func reanchor(to frames: [String: CGRect]) -> Bool {
-        document.reanchor(to: frames)
+    public func reanchor(to frames: [String: CGRect],
+                         minimumSizes: [String: CGSize] = [:]) -> Bool {
+        document.reanchor(to: frames, minimumSizes: minimumSizes)
         return save()
     }
 

@@ -458,62 +458,118 @@ public enum CompanionDisplayPolicy: String, Codable, CaseIterable, Identifiable,
     }
 }
 
-/// Settings for the Layer 3 Companion Suite (Top-Center Pill, Top-Left Cluster, Bottom-Center Music Dock).
+/// Settings for the Layer 3 modules. Positions, sizes and lock state live in the shared widget
+/// layout store; these are the per-module switches and music styling.
 public struct DepthCompanionSettings: Codable, Equatable, Sendable {
-    public var showTopCenterPill: Bool
-    public var showBatteryWidget: Bool
-    public var showCalendarWidget: Bool
-    public var showMusicDock: Bool
+    public var modules: DepthModuleSwitches
     public var musicDockTheme: MusicDockTheme
     public var musicDockIdleBehavior: MusicDockIdleBehavior
-    public var musicDockPinnedToReference: Bool
-    /// Normalized `(0...1, 0...1)` screen anchor used only when `musicDockPinnedToReference == false`.
+    /// A locked music module keeps its saved frame. Off by default: bottom-centre is only the
+    /// starting position, not a pin that blocks dragging.
+    public var musicDockLocked: Bool
+    /// Legacy saved anchor, read only to migrate an older unpinned dock into module geometry.
     public var musicDockCustomPosition: CGPoint?
     public var previewMusicDockWhenIdle: Bool
     public var displayPolicy: CompanionDisplayPolicy
+
+    /// Legacy switch kept for callers and old scene files. It now controls the Date and Weather
+    /// modules together; the inspector exposes each one on its own.
+    public var showTopCenterPill: Bool {
+        get { modules.date || modules.weather }
+        set { modules.date = newValue; modules.weather = newValue }
+    }
+    public var showBatteryWidget: Bool {
+        get { modules.battery }
+        set { modules.battery = newValue }
+    }
+    public var showCalendarWidget: Bool {
+        get { modules.calendar }
+        set { modules.calendar = newValue }
+    }
+    public var showMusicDock: Bool {
+        get { modules.music }
+        set { modules.music = newValue }
+    }
+    /// Kept for source compatibility. A legacy "pinned" value is not promoted into a lock, so
+    /// users who had the default pin can drag the dock after upgrading.
+    public var musicDockPinnedToReference: Bool {
+        get { musicDockLocked }
+        set { musicDockLocked = newValue }
+    }
 
     public init(
         showTopCenterPill: Bool = true,
         showBatteryWidget: Bool = true,
         showCalendarWidget: Bool = true,
-        showMusicDock: Bool = true,
+        showMusicDock: Bool = false,
         musicDockTheme: MusicDockTheme = .frostedDark,
         musicDockIdleBehavior: MusicDockIdleBehavior = .autoHide,
-        musicDockPinnedToReference: Bool = true,
+        musicDockPinnedToReference: Bool = false,
         musicDockCustomPosition: CGPoint? = nil,
         previewMusicDockWhenIdle: Bool = false,
         displayPolicy: CompanionDisplayPolicy = .mainOnly
     ) {
-        self.showTopCenterPill = showTopCenterPill
-        self.showBatteryWidget = showBatteryWidget
-        self.showCalendarWidget = showCalendarWidget
-        self.showMusicDock = showMusicDock
+        self.modules = DepthModuleSwitches(
+            clock: true,
+            date: showTopCenterPill,
+            weather: showTopCenterPill,
+            battery: showBatteryWidget,
+            calendar: showCalendarWidget,
+            music: showMusicDock
+        )
         self.musicDockTheme = musicDockTheme
         self.musicDockIdleBehavior = musicDockIdleBehavior
-        self.musicDockPinnedToReference = musicDockPinnedToReference
+        self.musicDockLocked = musicDockPinnedToReference
         self.musicDockCustomPosition = musicDockCustomPosition
         self.previewMusicDockWhenIdle = previewMusicDockWhenIdle
         self.displayPolicy = displayPolicy
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showTopCenterPill, showBatteryWidget, showCalendarWidget, showMusicDock
-        case musicDockTheme, musicDockIdleBehavior, musicDockPinnedToReference
+        case modules, showTopCenterPill, showBatteryWidget, showCalendarWidget, showMusicDock
+        case musicDockTheme, musicDockIdleBehavior, musicDockLocked, musicDockPinnedToReference
         case musicDockCustomPosition, previewMusicDockWhenIdle, displayPolicy
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        showTopCenterPill = try c.decodeIfPresent(Bool.self, forKey: .showTopCenterPill) ?? true
-        showBatteryWidget = try c.decodeIfPresent(Bool.self, forKey: .showBatteryWidget) ?? true
-        showCalendarWidget = try c.decodeIfPresent(Bool.self, forKey: .showCalendarWidget) ?? true
-        showMusicDock = try c.decodeIfPresent(Bool.self, forKey: .showMusicDock) ?? true
+        let pill = try c.decodeIfPresent(Bool.self, forKey: .showTopCenterPill) ?? true
+        let battery = try c.decodeIfPresent(Bool.self, forKey: .showBatteryWidget) ?? true
+        let calendar = try c.decodeIfPresent(Bool.self, forKey: .showCalendarWidget) ?? true
+        // Music is off when the key is absent, and stays on for users who explicitly saved it on.
+        let music = try c.decodeIfPresent(Bool.self, forKey: .showMusicDock) ?? false
+        modules = try c.decodeIfPresent(DepthModuleSwitches.self, forKey: .modules)
+            ?? DepthModuleSwitches(clock: true, date: pill, weather: pill,
+                                   battery: battery, calendar: calendar, music: music)
         musicDockTheme = try c.decodeIfPresent(MusicDockTheme.self, forKey: .musicDockTheme) ?? .frostedDark
         musicDockIdleBehavior = try c.decodeIfPresent(MusicDockIdleBehavior.self, forKey: .musicDockIdleBehavior) ?? .autoHide
-        musicDockPinnedToReference = try c.decodeIfPresent(Bool.self, forKey: .musicDockPinnedToReference) ?? true
-        musicDockCustomPosition = try c.decodeIfPresent(CGPoint.self, forKey: .musicDockCustomPosition)
+        musicDockLocked = try c.decodeIfPresent(Bool.self, forKey: .musicDockLocked) ?? false
+        // CGPoint normally encodes as [x, y]; older hand-written files may use {"x":…,"y":…}.
+        if let point = try? c.decodeIfPresent(CGPoint.self, forKey: .musicDockCustomPosition) {
+            musicDockCustomPosition = point
+        } else if let dict = try? c.decodeIfPresent([String: Double].self, forKey: .musicDockCustomPosition),
+                  let x = dict["x"], let y = dict["y"] {
+            musicDockCustomPosition = CGPoint(x: x, y: y)
+        } else {
+            musicDockCustomPosition = nil
+        }
         previewMusicDockWhenIdle = try c.decodeIfPresent(Bool.self, forKey: .previewMusicDockWhenIdle) ?? false
         displayPolicy = try c.decodeIfPresent(CompanionDisplayPolicy.self, forKey: .displayPolicy) ?? .mainOnly
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(modules, forKey: .modules)
+        try c.encode(modules.date || modules.weather, forKey: .showTopCenterPill)
+        try c.encode(modules.battery, forKey: .showBatteryWidget)
+        try c.encode(modules.calendar, forKey: .showCalendarWidget)
+        try c.encode(modules.music, forKey: .showMusicDock)
+        try c.encode(musicDockTheme, forKey: .musicDockTheme)
+        try c.encode(musicDockIdleBehavior, forKey: .musicDockIdleBehavior)
+        try c.encode(musicDockLocked, forKey: .musicDockLocked)
+        try c.encodeIfPresent(musicDockCustomPosition, forKey: .musicDockCustomPosition)
+        try c.encode(previewMusicDockWhenIdle, forKey: .previewMusicDockWhenIdle)
+        try c.encode(displayPolicy, forKey: .displayPolicy)
     }
 }
 

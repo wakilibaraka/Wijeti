@@ -259,7 +259,8 @@ struct HomeCommandCenterView: View {
                 onSelectLayer: { tab in
                     model.inspectorTab = tab
                     model.inspectorVisible = true
-                }
+                },
+                displayID: topology.selectedDisplayID
             )
             }
         case .lockScreen:

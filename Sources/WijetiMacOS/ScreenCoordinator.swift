@@ -123,9 +123,18 @@ public final class ScreenCoordinator {
     private var autoHiddenWidgets: Set<String> = []
     private var hasAutoSolved = false
     private static let onboardingRetiredKey = "com.wijeti.widgets.autoRetiredOnboarding"
-    /// Additional non-editable desktop elements (such as the Depth Clock and pinned Music Dock)
-    /// that layout-editor drags snap magnetically against, keyed by display UUID.
+    /// Additional non-editable desktop elements that layout-editor drags snap magnetically
+    /// against, keyed by display UUID.
     public var externalSnapFramesProvider: ((String) -> [CGRect])?
+    /// Scene modules (clock, date, weather, battery, calendar, music) that join the same editor.
+    public var depthModuleItemsProvider: ((String, CGRect) -> [WidgetLayoutEditorController.Item])?
+    /// Called after the editor changes a scene module's saved geometry.
+    public var onDepthModuleGeometryChange: ((String, WidgetGeometry, String, CGRect) -> Void)?
+    /// Called when the displays' work areas change (dock bands, display layout) so the Depth
+    /// layers can re-resolve their module frames and companion windows against the new safe area.
+    public var onWorkAreasChanged: (() -> Void)?
+    /// Called when the editor hides a scene module.
+    public var onDepthModuleHide: ((String, String) -> Void)?
 
     public var isEditingLayout: Bool { editingLayout }
 
@@ -188,6 +197,67 @@ public final class ScreenCoordinator {
     private func workArea(for screen: NSScreen) -> CGRect {
         DesktopSafeArea.area(visible: screen.visibleFrame, dockBands: dockBands,
                              clearanceBands: clearanceBands)
+    }
+
+    /// Work area for a display UUID, used by the Depth module layer so every surface agrees.
+    @MainActor
+    func workArea(forDisplayUUID uuid: String) -> CGRect? {
+        NSScreen.screens.first { ScreenIdentity.uuid(for: $0) == uuid }.map(workArea(for:))
+    }
+
+    /// Saved geometry for a scene module.
+    @MainActor
+    func depthModuleGeometry(id: String, display uuid: String) -> WidgetGeometry? {
+        layoutStore.geometry(for: id, display: uuid)
+    }
+
+    /// Saves a direct scene-module drag/resize and refreshes the editor if it is open.
+    @MainActor
+    func applyDepthModuleGeometry(_ geometry: WidgetGeometry, for id: String,
+                                  display uuid: String, area: CGRect) {
+        let displayFrame = NSScreen.screens.first { ScreenIdentity.uuid(for: $0) == uuid }?.frame ?? area
+        layoutStore.set(clampedModuleGeometry(geometry, id: id, area: area), for: id,
+                        display: uuid, displayFrame: displayFrame)
+        refreshEditors()
+    }
+
+    /// Mirrors the global Music lock toggle into saved per-display geometry so the editor and
+    /// direct drag agree, and displays without saved geometry inherit the same setting.
+    @MainActor
+    func applyMusicLock(_ locked: Bool) {
+        for screen in NSScreen.screens {
+            let uuid = ScreenIdentity.uuid(for: screen)
+            let id = DepthModuleKind.music.moduleID
+            guard var geometry = layoutStore.geometry(for: id, display: uuid) else { continue }
+            geometry.isLocked = locked
+            layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
+        }
+        refreshEditors()
+    }
+
+    private func clampedModuleGeometry(_ geometry: WidgetGeometry, id: String, area: CGRect) -> WidgetGeometry {
+        guard let kind = DepthModuleKind.kind(forModuleID: id), area.width > 1, area.height > 1 else {
+            return geometry
+        }
+        return geometry.clamped(
+            to: CGRect(origin: .zero, size: area.size),
+            minimumSize: DepthModuleLayout.minimumSize(for: kind)
+        )
+    }
+
+    /// Clears every scene module frame for one display, or all displays when nil.
+    @MainActor
+    func resetDepthModuleGeometry(displayUUID: String?) {
+        var uuids = Set(NSScreen.screens.map { ScreenIdentity.uuid(for: $0) })
+        if displayUUID == nil {
+            uuids.formUnion(layoutStore.document.displays.keys)
+        }
+        for uuid in uuids where displayUUID == nil || displayUUID == uuid {
+            for kind in DepthModuleKind.allCases {
+                layoutStore.remove(kind.moduleID, display: uuid)
+            }
+        }
+        refreshEditors()
     }
 
     /// KatiKati desktop folder boxes converted from Cocoa screen points into this display's
@@ -1136,7 +1206,10 @@ public final class ScreenCoordinator {
             frames[ScreenIdentity.uuid(for: screen)] = screen.frame
         }
         guard !frames.isEmpty else { return }
-        layoutStore.reanchor(to: frames)
+        let depthMinimums = Dictionary(uniqueKeysWithValues: DepthModuleKind.allCases.map {
+            ($0.moduleID, DepthModuleLayout.minimumSize(for: $0))
+        })
+        layoutStore.reanchor(to: frames, minimumSizes: depthMinimums)
     }
 
     /// Reads every web layer's widget rectangles, then calls back on the main actor.
@@ -1190,7 +1263,10 @@ public final class ScreenCoordinator {
             }
             editor.onHide = { [weak self] id in
                 guard let self else { return }
-                if var instance = self.layoutStore.document.instances[id] {
+                if DepthModuleKind.kind(forModuleID: id) != nil {
+                    self.onDepthModuleHide?(id, uuid)
+                    self.refreshEditors()
+                } else if var instance = self.layoutStore.document.instances[id] {
                     instance.isHidden = true
                     _ = self.saveInstance(instance)
                 } else {
@@ -1305,6 +1381,9 @@ public final class ScreenCoordinator {
                     )
                 }
             }
+        }
+        for item in depthModuleItemsProvider?(uuid, area) ?? [] {
+            itemsByID[item.id] = item
         }
         return itemsByID.values.sorted { $0.id < $1.id }
     }
@@ -1495,6 +1574,15 @@ public final class ScreenCoordinator {
     @MainActor
     private func persist(_ geometry: WidgetGeometry, for id: String, display uuid: String,
                          screen: NSScreen, screenIndex: Int, save: Bool = true) {
+        if DepthModuleKind.kind(forModuleID: id) != nil {
+            let area = workArea(for: screen)
+            let next = clampedModuleGeometry(geometry, id: id, area: area)
+            if save {
+                layoutStore.set(next, for: id, display: uuid, displayFrame: screen.frame)
+            }
+            onDepthModuleGeometryChange?(id, next, uuid, area)
+            return
+        }
         if save {
             layoutStore.set(geometry, for: id, display: uuid, displayFrame: screen.frame)
         }
@@ -1698,6 +1786,7 @@ public final class ScreenCoordinator {
         }
         windows = wanted
         MainActor.assumeIsolated { applyCalmAlpha() }
+        onWorkAreasChanged?()
         let summaryScreen = screens.first ?? NSScreen.main ?? NSScreen.screens.first
         NSLog(
             "screens synced: %d window(s) across %d screen(s) work=%dx%d %@",

@@ -27,14 +27,26 @@ final class DepthWallpaperController {
 
     private var transitionTimer: Timer?
     private var mediaTimer: Timer?
+    private var screenParametersRebuildTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
     private var latestTrack: NowPlayingRichTrack?
+    private var lastLoggedModuleFrames: [String: String] = [:]
 
     var onStateChange: (() -> Void)?
     /// Set by the host while another surface owns now-playing (the Vinyl turntable). The dock is
     /// ordered out rather than deleted, so it returns the moment that surface stops.
     var hideMusicDockOverride: (() -> Bool)?
+    /// Shared work area for a display UUID. The editor and the window layout use one rectangle.
+    var workAreaProvider: ((String) -> CGRect?)?
+    /// Reads a module's saved frame from the shared widget layout store.
+    var moduleGeometryProvider: ((String, String) -> WidgetGeometry?)?
+    /// Writes a direct music drag/resize back into the shared layout store.
+    var onModuleGeometryChanged: ((String, WidgetGeometry, String, CGRect) -> Void)?
+    /// Mirrors the global Music lock toggle into saved per-display module geometry.
+    var onMusicLockChanged: ((Bool) -> Void)?
+    /// Removes saved module frames so the next layout uses collision-free defaults.
+    var onResetModuleGeometry: ((String?) -> Void)?
 
     init(
         bridge: BridgeHost,
@@ -75,6 +87,8 @@ final class DepthWallpaperController {
         transitionTimer = nil
         mediaTimer?.invalidate()
         mediaTimer = nil
+        screenParametersRebuildTask?.cancel()
+        screenParametersRebuildTask = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
@@ -135,8 +149,13 @@ final class DepthWallpaperController {
     }
 
     func update(_ mutate: (inout DepthWallpaperSettings) -> Void, animated: Bool = false) {
+        let wasMusicLocked = settings.companions.musicDockLocked
         mutate(&settings)
+        let musicLockChanged = wasMusicLocked != settings.companions.musicDockLocked
         persist()
+        if musicLockChanged {
+            onMusicLockChanged?(settings.companions.musicDockLocked)
+        }
         if settings.hasActiveDisplays {
             rebuildAll(animated: animated)
         } else {
@@ -212,14 +231,210 @@ final class DepthWallpaperController {
         return result
     }
 
+    // MARK: - Scene module layout
+
+    private func workArea(for screen: NSScreen) -> CGRect {
+        if let uuid = WallpaperEngine.displayUUID(for: screen), let area = workAreaProvider?(uuid) {
+            return area
+        }
+        return screen.visibleFrame
+    }
+
+    private func displayTopLeftFrame(_ local: CGRect, area: CGRect, screen: NSScreen) -> CGRect {
+        CGRect(
+            x: local.minX + (area.minX - screen.frame.minX),
+            y: local.minY + (screen.frame.maxY - area.maxY),
+            width: local.width,
+            height: local.height
+        )
+    }
+
+    private func screenFrame(_ local: CGRect, area: CGRect) -> CGRect {
+        CGRect(
+            x: area.minX + local.minX,
+            y: area.maxY - local.minY - local.height,
+            width: local.width,
+            height: local.height
+        )
+    }
+
+    private func storedModuleGeometries(displayUUID uuid: String) -> [DepthModuleKind: WidgetGeometry] {
+        var result: [DepthModuleKind: WidgetGeometry] = [:]
+        for kind in DepthModuleKind.allCases {
+            if let geometry = moduleGeometryProvider?(kind.moduleID, uuid) {
+                result[kind] = geometry
+            }
+        }
+        return result
+    }
+
+    private func defaultMusicFrame(area: CGRect, theme: MusicDockTheme) -> CGRect {
+        let height: CGFloat = theme == .vinylTurntable ? 148 : 118
+        let width = min(440, area.width * 0.86)
+        return DesktopSafeArea.clamp(
+            CGRect(x: area.midX - width / 2, y: area.maxY - height - 24, width: width, height: height),
+            to: area
+        )
+    }
+
+    /// Frames for all six modules in work-area-local top-left coordinates.
+    func moduleFrames(
+        in area: CGRect,
+        displayUUID uuid: String,
+        style: DepthClockStyle,
+        theme: MusicDockTheme
+    ) -> [DepthModuleKind: CGRect] {
+        let canvas = NativeWidgetSize(width: area.width, height: area.height)
+        var stored = storedModuleGeometries(displayUUID: uuid)
+
+        // Migrate an older unpinned dock once, when no module geometry exists yet.
+        if stored[.music] == nil,
+           let legacy = settings.companions.musicDockCustomPosition {
+            let height: CGFloat = theme == .vinylTurntable ? 148 : 118
+            let width = min(440, area.width * 0.86)
+            let cx = area.width * min(max(legacy.x, 0.05), 0.95)
+            let cyFromBottom = area.height * min(max(legacy.y, 0.05), 0.95)
+            let frame = CGRect(x: cx - width / 2, y: area.height - cyFromBottom - height / 2,
+                               width: width, height: height)
+            stored[.music] = WidgetGeometry(frame: DesktopSafeArea.clamp(frame, to: CGRect(origin: .zero, size: area.size)))
+        }
+
+        var frames = DepthModuleLayout.resolve(canvas: canvas, clockStyle: style, stored: stored)
+        if stored[.music] == nil {
+            frames[.music] = defaultMusicFrame(area: CGRect(origin: .zero, size: area.size), theme: theme)
+        }
+        return frames
+    }
+
+    /// Frames for all six modules in work-area-local top-left coordinates.
+    func moduleFrames(
+        for screen: NSScreen,
+        displayUUID uuid: String,
+        style: DepthClockStyle,
+        theme: MusicDockTheme
+    ) -> [DepthModuleKind: CGRect] {
+        moduleFrames(in: workArea(for: screen), displayUUID: uuid, style: style, theme: theme)
+    }
+
+    /// Resolved module frames in display top-left coordinates, matching the live preview's
+    /// coordinate space. Returns nil when the display is not showing a Depth scene.
+    func displayModuleFrames(forDisplayUUID uuid: String) -> [DepthModuleKind: CGRect]? {
+        guard settings.isEnabled(onDisplay: uuid),
+              let screen = NSScreen.screens.first(where: { WallpaperEngine.displayUUID(for: $0) == uuid }) else {
+            return nil
+        }
+        let style = settings.preset(forDisplayUUID: uuid)?.clock ?? settings.clockStyle
+        let theme = settings.preset(forDisplayUUID: uuid)?.dockTheme ?? settings.companions.musicDockTheme
+        let area = workArea(for: screen)
+        let local = moduleFrames(in: area, displayUUID: uuid, style: style, theme: theme)
+        return local.mapValues { displayTopLeftFrame($0, area: area, screen: screen) }
+    }
+
+    private func logModuleFramesIfChanged(displayUUID uuid: String, frames: [DepthModuleKind: CGRect]) {
+        let summary = DepthModuleKind.allCases.compactMap { kind in
+            frames[kind].map {
+                "\(kind.rawValue)=\(Int($0.minX.rounded())),\(Int($0.minY.rounded())),"
+                    + "\(Int($0.width.rounded()))x\(Int($0.height.rounded()))"
+            }
+        }.joined(separator: " ")
+        guard !summary.isEmpty, lastLoggedModuleFrames[uuid] != summary else { return }
+        lastLoggedModuleFrames[uuid] = summary
+        NSLog("depth wallpaper: modules %@ %@", uuid, summary)
+    }
+
+    /// Editor items for the scene modules on one display, in work-area-local top-left coordinates.
+    func editorItems(forDisplayUUID uuid: String, area: CGRect) -> [WidgetLayoutEditorController.Item] {
+        guard let screen = NSScreen.screens.first(where: { WallpaperEngine.displayUUID(for: $0) == uuid }),
+              settings.isEnabled(onDisplay: uuid) else { return [] }
+        let style = settings.preset(forDisplayUUID: uuid)?.clock ?? settings.clockStyle
+        let theme = settings.preset(forDisplayUUID: uuid)?.dockTheme ?? settings.companions.musicDockTheme
+        let canvas = NativeWidgetSize(width: area.width, height: area.height)
+        let stored = storedModuleGeometries(displayUUID: uuid)
+        let storedClock = stored[.clock]?.clamped(
+            to: CGRect(origin: .zero, size: area.size),
+            minimumSize: DepthModuleLayout.minimumSize(for: .clock)
+        ).frame
+        let defaults = DepthModuleLayout.defaultFrames(
+            canvas: canvas,
+            clockStyle: style,
+            clockFrame: storedClock
+        )
+        let frames = moduleFrames(for: screen, displayUUID: uuid, style: style, theme: theme)
+        let enabled = DepthModuleKind.allCases.filter { settings.companions.modules[$0] }
+        return enabled.map { kind in
+            let fallback = depthDefaultFrame(for: kind, defaults: defaults, area: area, theme: theme)
+            let frame = frames[kind] ?? fallback
+            // The resolved frame also contains the one-time legacy Music position, so toolbar
+            // actions start from where the card is drawn rather than snapping to the default.
+            let geometry = stored[kind] ?? WidgetGeometry(
+                frame: frame,
+                isLocked: kind == .music ? settings.companions.musicDockLocked : false
+            )
+            return WidgetLayoutEditorController.Item(
+                id: kind.moduleID,
+                title: kind.title,
+                frame: frame,
+                defaultFrame: fallback,
+                geometry: geometry,
+                isWeb: false,
+                minimumSize: DepthModuleLayout.minimumSize(for: kind)
+            )
+        }
+    }
+
+    private func depthDefaultFrame(
+        for kind: DepthModuleKind,
+        defaults: [DepthModuleKind: CGRect],
+        area: CGRect,
+        theme: MusicDockTheme
+    ) -> CGRect {
+        if kind == .music {
+            return defaultMusicFrame(area: CGRect(origin: .zero, size: area.size), theme: theme)
+        }
+        return defaults[kind] ?? CGRect(origin: .zero, size: DepthModuleLayout.size(for: kind))
+    }
+
+    /// Handles a direct drag or resize of the interactive music module.
+    func musicFrameChanged(_ frame: CGRect, displayID: String) {
+        guard let screen = NSScreen.screens.first(where: { WallpaperEngine.displayUUID(for: $0) == displayID }) else { return }
+        let uuid = displayID
+        let area = workArea(for: screen)
+        let size = frame.size
+        let local = CGRect(x: frame.minX - area.minX, y: area.maxY - frame.maxY, width: size.width, height: size.height)
+        let base = moduleGeometryProvider?(DepthModuleKind.music.moduleID, uuid)
+            ?? WidgetGeometry(frame: local)
+        let geometry = WidgetDrag.geometry(for: frame, copying: base, in: area)
+            .clamped(to: CGRect(origin: .zero, size: area.size), minimumSize: DepthModuleLayout.minimumSize(for: .music))
+        onModuleGeometryChanged?(DepthModuleKind.music.moduleID, geometry, uuid, area)
+        refreshCompanions()
+        notifyChange()
+    }
+
+    func hideModule(moduleID: String, displayUUID: String) {
+        guard let kind = DepthModuleKind.kind(forModuleID: moduleID) else { return }
+        update({ $0.companions.modules[kind] = false })
+    }
+
+    func resetModuleLayout(displayUUID: String? = nil) {
+        // Reset must reach the default layout, not fall back into the old saved Music position.
+        if displayUUID == nil, settings.companions.musicDockCustomPosition != nil {
+            settings.companions.musicDockCustomPosition = nil
+            persist()
+        }
+        onResetModuleGeometry?(displayUUID)
+        if settings.hasActiveDisplays { rebuildAll(animated: false) }
+        notifyChange()
+    }
+
     /// Bounding rects (Depth Clock + Music Dock) in display-local top-left coords for snap guides.
     func snapFrames(forDisplayUUID uuid: String) -> [CGRect] {
         guard settings.isEnabled(onDisplay: uuid) else { return [] }
         var rects: [CGRect] = []
-        if let surface = surfaces[uuid] {
+        if settings.companions.modules.clock, let surface = surfaces[uuid] {
             rects.append(surface.clockFrameInDisplayTopLeft)
         }
-        if let dock = musicDockWindows[uuid], let dockRect = dock.dockFrameInDisplayTopLeft {
+        if settings.companions.modules.music, let dock = musicDockWindows[uuid],
+           let dockRect = dock.dockFrameInDisplayTopLeft {
             rects.append(dockRect)
         }
         return rects
@@ -417,14 +632,24 @@ final class DepthWallpaperController {
             if let phase = activePhase(forDisplayUUID: uuid, at: now),
                let baseURL = resolveAssetURL(phase.baseUrl) {
                 let maskURL = phase.foregroundMaskUrl.flatMap(resolveAssetURL(_:))
+                let style = preset?.clock ?? settings.clockStyle
+                let theme = preset?.dockTheme ?? settings.companions.musicDockTheme
+                let area = workArea(for: screen)
+                let modules = moduleFrames(for: screen, displayUUID: uuid, style: style, theme: theme)
+                logModuleFramesIfChanged(displayUUID: uuid, frames: modules)
+                let clockFrame = modules[.clock].map {
+                    displayTopLeftFrame($0, area: area, screen: screen)
+                }
                 surface.present(
                     baseURL: baseURL,
                     maskURL: maskURL,
                     clockTint: phase.clockTint,
-                    style: preset?.clock ?? settings.clockStyle,
+                    style: style,
                     scrubberMinutes: preset?.minutes ?? settings.scrubberMinutes,
                     animated: animated,
-                    slice: slice
+                    slice: slice,
+                    clockFrame: clockFrame,
+                    showClock: settings.companions.modules.clock
                 )
                 surface.show()
             }
@@ -442,6 +667,31 @@ final class DepthWallpaperController {
     /// surface owns a role (Vinyl turning on or off).
     func refreshCompanionSurfaces() {
         refreshCompanions()
+    }
+
+    /// Rebuilds the clock surface and companions after an editor change to a scene module.
+    func moduleLayoutDidChange() {
+        guard settings.hasActiveDisplays else { return }
+        rebuildAll(animated: false)
+        notifyChange()
+    }
+
+    /// Drives the real music drag/resize handlers for a packaged live check and reports the
+    /// resulting window and saved geometry. Returns a short human-readable summary.
+    func smokeMusic(by offset: CGSize) -> String {
+        guard let (uuid, dock) = musicDockWindows.first(where: { $0.value.isVisible }) else {
+            return "no visible music dock"
+        }
+        let beforeDrag = dock.frameForTesting
+        let dragLine = dock.smokeDrag(by: offset)
+        let afterDrag = dock.frameForTesting
+        let resizeLine = dock.smokeResize(by: CGSize(width: 80, height: 32))
+        let afterResize = dock.frameForTesting
+        let stored = moduleGeometryProvider?(DepthModuleKind.music.moduleID, uuid)
+        return "\(dragLine); \(resizeLine); before=\(NSStringFromRect(beforeDrag)) "
+            + "afterDrag=\(NSStringFromRect(afterDrag)) afterResize=\(NSStringFromRect(afterResize)) "
+            + "stored=\(stored.map { NSStringFromRect($0.frame) } ?? "nil") "
+            + "controls=\(dock.hasControlWiring ? "wired" : "missing")"
     }
 
     func isMusicDockVisible(onDisplay uuid: String) -> Bool {
@@ -464,19 +714,36 @@ final class DepthWallpaperController {
                 && (settings.companions.displayPolicy == .allDisplays || uuid == mainUUID)
 
             if wantsCompanion {
+                let style = settings.preset(forDisplayUUID: uuid)?.clock ?? settings.clockStyle
+                let theme = settings.preset(forDisplayUUID: uuid)?.dockTheme ?? settings.companions.musicDockTheme
+                let area = workArea(for: screen)
+                let frames = moduleFrames(for: screen, displayUUID: uuid, style: style, theme: theme)
+                logModuleFramesIfChanged(displayUUID: uuid, frames: frames)
                 let comp = companionWindows[uuid] ?? DepthCompanionWindow(screen: screen, displayID: uuid)
                 companionWindows[uuid] = comp
-                comp.update(settings: settings.companions, snapshot: snapshot)
+                comp.update(settings: settings.companions, snapshot: snapshot, frames: frames, area: area)
 
-                if isMusicDockSuppressed {
+                if isMusicDockSuppressed || !settings.companions.modules.music {
+                    // Off means no window and no media polling, not a hidden window kept alive.
                     musicDockWindows[uuid]?.teardown()
                     musicDockWindows.removeValue(forKey: uuid)
                 } else {
                     let dock = musicDockWindows[uuid] ?? makeMusicDock(for: screen, uuid: uuid)
                     musicDockWindows[uuid] = dock
                     var companions = settings.companions
-                    if let preset = settings.preset(forDisplayUUID: uuid) { companions.musicDockTheme = preset.dockTheme }
-                    dock.update(settings: companions, liveTrack: liveTrack)
+                    companions.musicDockTheme = theme
+                    let localMusic = frames[.music] ?? defaultMusicFrame(area: CGRect(origin: .zero, size: area.size), theme: theme)
+                    let target = screenFrame(localMusic, area: area)
+                    // Per-display layout lock and the global Lock position toggle both apply.
+                    let musicLocked = moduleGeometryProvider?(DepthModuleKind.music.moduleID, uuid)?.isLocked
+                        ?? settings.companions.musicDockLocked
+                    dock.update(
+                        settings: companions,
+                        liveTrack: liveTrack,
+                        targetFrame: target,
+                        isLocked: musicLocked,
+                        area: area
+                    )
                 }
             } else {
                 companionWindows[uuid]?.teardown()
@@ -495,8 +762,8 @@ final class DepthWallpaperController {
         dock.onSeek = { [weak self] seconds in
             self?.nowPlayingProbe.seek(toSeconds: seconds)
         }
-        dock.onDragPositionEnded = { [weak self] normPoint in
-            self?.update { $0.companions.musicDockCustomPosition = normPoint }
+        dock.onFrameChanged = { [weak self] frame in
+            self?.musicFrameChanged(frame, displayID: uuid)
         }
         return dock
     }
@@ -601,7 +868,15 @@ final class DepthWallpaperController {
             nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.settings.hasActiveDisplays else { return }
-                    self.rebuildAll(animated: false)
+                    // Display notifications can arrive in a burst (window-server churn during
+                    // launch). Coalesce them into one rebuild instead of reloading every surface
+                    // for each notification.
+                    self.screenParametersRebuildTask?.cancel()
+                    self.screenParametersRebuildTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .milliseconds(150))
+                        guard !Task.isCancelled, let self, self.settings.hasActiveDisplays else { return }
+                        self.rebuildAll(animated: false)
+                    }
                 }
             },
         ]

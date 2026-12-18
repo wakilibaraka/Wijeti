@@ -327,20 +327,25 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 .frame(width: 136)
             }
 
-            BentoToggleRow(title: "Show Music Dock", isOn: Binding(
+            BentoToggleRow(title: "Show Music module", isOn: Binding(
                 get: { comp.showMusicDock },
                 set: { val in desktop.updateDepth { $0.companions.showMusicDock = val } }
             ))
 
-            BentoToggleRow(title: "Pin bottom-center", isOn: Binding(
-                get: { comp.musicDockPinnedToReference },
-                set: { val in desktop.updateDepth { $0.companions.musicDockPinnedToReference = val } }
+            BentoToggleRow(title: "Lock position", isOn: Binding(
+                get: { comp.musicDockLocked },
+                set: { val in desktop.updateDepth { $0.companions.musicDockLocked = val } }
             ))
 
             BentoToggleRow(title: "Preview sample when idle", isOn: Binding(
                 get: { comp.previewMusicDockWhenIdle },
                 set: { val in desktop.updateDepth { $0.companions.previewMusicDockWhenIdle = val } }
             ))
+
+            Button("Reset module layout") { desktop.resetDepthModuleLayout() }
+                .buttonStyle(.plain)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppColor.skyAccent)
         }
         .font(.caption)
     }
@@ -469,20 +474,17 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
 
             Divider().overlay(AppColor.bentoHairline(isDark: isDark))
 
-            BentoToggleRow(title: "Top-center pill", isOn: Binding(
-                get: { comp.showTopCenterPill },
-                set: { val in desktop.updateDepth { $0.companions.showTopCenterPill = val } }
-            ))
+            ForEach([DepthModuleKind.clock, .date, .weather, .battery, .calendar]) { kind in
+                BentoToggleRow(title: "\(kind.title) module", isOn: Binding(
+                    get: { desktop.depth.companions.modules[kind] },
+                    set: { val in desktop.updateDepth { $0.companions.modules[kind] = val } }
+                ))
+            }
 
-            BentoToggleRow(title: "Battery bar cluster", isOn: Binding(
-                get: { comp.showBatteryWidget },
-                set: { val in desktop.updateDepth { $0.companions.showBatteryWidget = val } }
-            ))
-
-            BentoToggleRow(title: "Monthly calendar grid", isOn: Binding(
-                get: { comp.showCalendarWidget },
-                set: { val in desktop.updateDepth { $0.companions.showCalendarWidget = val } }
-            ))
+            Button("Reset module layout") { desktop.resetDepthModuleLayout() }
+                .buttonStyle(.plain)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppColor.skyAccent)
 
             inspectorRow("Displays") {
                 Picker("Companion displays", selection: Binding(

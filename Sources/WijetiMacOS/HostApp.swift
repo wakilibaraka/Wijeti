@@ -187,6 +187,36 @@ public final class HostApp {
         coordinator.externalSnapFramesProvider = { [weak depthWallpaper] uuid in
             MainActor.assumeIsolated { depthWallpaper?.snapFrames(forDisplayUUID: uuid) ?? [] }
         }
+        // Scene modules use the same layout store and editor as native and community widgets.
+        coordinator.depthModuleItemsProvider = { [weak depthWallpaper] uuid, area in
+            MainActor.assumeIsolated { depthWallpaper?.editorItems(forDisplayUUID: uuid, area: area) ?? [] }
+        }
+        coordinator.onDepthModuleGeometryChange = { [weak depthWallpaper] _, _, _, _ in
+            MainActor.assumeIsolated { depthWallpaper?.moduleLayoutDidChange() }
+        }
+        coordinator.onWorkAreasChanged = { [weak depthWallpaper] in
+            MainActor.assumeIsolated { depthWallpaper?.moduleLayoutDidChange() }
+        }
+        coordinator.onDepthModuleHide = { [weak depthWallpaper] id, uuid in
+            MainActor.assumeIsolated { depthWallpaper?.hideModule(moduleID: id, displayUUID: uuid) }
+        }
+        depthWallpaper.workAreaProvider = { [weak coordinator] uuid in
+            MainActor.assumeIsolated { coordinator?.workArea(forDisplayUUID: uuid) }
+        }
+        depthWallpaper.moduleGeometryProvider = { [weak coordinator] id, uuid in
+            MainActor.assumeIsolated { coordinator?.depthModuleGeometry(id: id, display: uuid) }
+        }
+        depthWallpaper.onModuleGeometryChanged = { [weak coordinator] id, geometry, uuid, area in
+            MainActor.assumeIsolated {
+                coordinator?.applyDepthModuleGeometry(geometry, for: id, display: uuid, area: area)
+            }
+        }
+        depthWallpaper.onResetModuleGeometry = { [weak coordinator] uuid in
+            MainActor.assumeIsolated { coordinator?.resetDepthModuleGeometry(displayUUID: uuid) }
+        }
+        depthWallpaper.onMusicLockChanged = { [weak coordinator] locked in
+            MainActor.assumeIsolated { coordinator?.applyMusicLock(locked) }
+        }
         // The protected zones and the now-playing dedup only exist while a Depth scene and its
         // Music Dock are actually on screen. Reading them through the controller keeps the
         // coordinator from owning a second copy of the settings.
@@ -615,6 +645,12 @@ public final class HostApp {
     @MainActor
     public func setDepthPhase(_ phase: DepthPhaseKind?, forDisplayUUID uuid: String?) {
         depthWallpaper.setPhase(phase, forDisplayUUID: uuid)
+    }
+
+    /// Drives the live Music module's real drag/resize handlers for a packaged smoke check.
+    @MainActor
+    public func smokeMusic(by offset: CGSize) -> String {
+        depthWallpaper.smokeMusic(by: offset)
     }
 
     /// Records which preset is active so the Studio tile and the popover agree on the ring.

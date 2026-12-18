@@ -86,6 +86,7 @@ struct DesktopVirtualScreenView: View {
     var onMoveCanvasWidget: ((String, CGRect) -> Void)? = nil
     var onSelectCanvasWidget: ((String) -> Void)? = nil
     var onSelectLayer: ((WidgetLibraryModel.StudioInspectorTab) -> Void)?
+    var displayID: String? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -144,19 +145,12 @@ struct DesktopVirtualScreenView: View {
                 )
             }
 
-            // L1: Oversized 9:19 Depth Clock using exact real-desktop proportions
-            let fontPoints = logicalSize.width * CGFloat(style.clampedFontSizeVw / 100.0)
-            let verticalOffset = logicalSize.height * CGFloat(style.clampedOffsetYPercent / 100.0)
+            // L1: Oversized 9:19 Depth Clock, drawn from the same module frame as the desktop.
             let clockColor = Color(wijetiHex: style.autoTint ? (clockTint ?? style.colorHex) : style.colorHex, fallback: .white)
+            let moduleFrames = desktop.depthModuleFrames(for: logicalSize, displayID: displayID)
 
-            // The big clock shares the top band with the battery/calendar card. Keep it clear of
-            // that card instead of letting the oversized time run underneath it: the text gets
-            // the free width and scales down rather than colliding.
-            let companionsShown = desktop.depth.companions.showBatteryWidget
-                || desktop.depth.companions.showCalendarWidget
-            let companionReserve: CGFloat = companionsShown ? 300 : 0
-
-            VStack {
+            if desktop.depth.companions.modules.clock, let clockFrame = moduleFrames[.clock] {
+                let fontPoints = min(clockFrame.width / 2.7, clockFrame.height / 1.05)
                 Text(formattedTime)
                     .font(resolvedClockFont(style: style, size: fontPoints))
                     .monospacedDigit()
@@ -164,14 +158,12 @@ struct DesktopVirtualScreenView: View {
                     .foregroundStyle(clockColor.opacity(style.clampedOpacity))
                     .shadow(color: .black.opacity(0.22), radius: 24, y: 8)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                    .frame(maxWidth: max(120, logicalSize.width - companionReserve))
-                    .padding(.top, max(24, logicalSize.height * 0.14 + verticalOffset))
-                Spacer()
+                    .minimumScaleFactor(0.5)
+                    .frame(width: clockFrame.width, height: clockFrame.height, alignment: .center)
+                    .position(x: clockFrame.midX, y: clockFrame.midY)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onSelectLayer?(.clock) }
             }
-            .frame(width: logicalSize.width, height: logicalSize.height)
-            .contentShape(Rectangle())
-            .onTapGesture { onSelectLayer?(.clock) }
 
             // L2: Foreground Subject Cutout Mask
             if style.depthOcclusionEnabled, let maskImg {
@@ -184,77 +176,57 @@ struct DesktopVirtualScreenView: View {
                     .allowsHitTesting(false)
             }
 
-            // L3: Top-Left Battery & Calendar, Top-Center Weather Pill, Bottom-Center Music Dock
+            // L3: independent Date, Weather, Battery, Calendar and Music modules.
             ZStack(alignment: .topLeading) {
-                if desktop.depth.companions.showTopCenterPill {
-                    HStack(spacing: 10) {
+                let modules = desktop.depth.companions.modules
+                if modules.date, let frame = moduleFrames[.date] {
+                    PreviewModuleBox(frame: frame, base: DepthModuleLayout.size(for: .date)) {
                         Text(Date().formatted(.dateTime.weekday(.abbreviated).day()))
-                        Text("·").opacity(0.55)
-                        Text("72° Clear")
+                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.32), radius: 6, x: 0, y: 1)
                     }
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-                    .frame(maxWidth: .infinity, alignment: .top)
-                    .padding(.top, 26)
                 }
-
-                if desktop.depth.companions.showBatteryWidget || desktop.depth.companions.showCalendarWidget {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if desktop.depth.companions.showBatteryWidget {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("MacBook Pro · 78%")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                Capsule()
-                                    .fill(Color.white.opacity(0.2))
-                                    .frame(width: 140, height: 6)
-                                    .overlay(alignment: .leading) {
-                                        Capsule().fill(AppColor.mintAccent).frame(width: 109, height: 6)
-                                    }
-                            }
+                if modules.weather, let frame = moduleFrames[.weather] {
+                    PreviewModuleBox(frame: frame, base: DepthModuleLayout.size(for: .weather)) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "cloud.fill")
+                            Text("6°")
                         }
-                        if desktop.depth.companions.showCalendarWidget {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(Date().formatted(.dateTime.month(.wide)))
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .textCase(.uppercase)
-                                    .tracking(0.8)
-                                HStack(spacing: 6) {
-                                    ForEach(["S","M","T","W","T","F","S"], id: \.self) { d in
-                                        Text(d).frame(width: 20).opacity(0.7)
-                                    }
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.32), radius: 6, x: 0, y: 1)
+                    }
+                }
+                if modules.battery, let frame = moduleFrames[.battery] {
+                    PreviewModuleBox(frame: frame, base: DepthModuleLayout.size(for: .battery)) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("MacBook · 78%")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            Capsule()
+                                .fill(Color.white.opacity(0.22))
+                                .frame(width: 112, height: 5)
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.9)).frame(width: 87, height: 5)
                                 }
-                                .font(.system(size: 11, weight: .bold))
-                                Text("\(installedCount) Desktop Widget\(installedCount == 1 ? "" : "s")")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(AppColor.skyAccent)
-                                    .padding(.top, 2)
-                            }
                         }
+                        .foregroundStyle(.white)
                     }
-                    .foregroundStyle(.white)
-                    .padding(14)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                    )
-                    .padding(.top, 28)
-                    .padding(.leading, 32)
                 }
-
-                if desktop.depth.companions.showMusicDock {
-                    VStack {
-                        Spacer()
-                        musicDockPreview(theme: desktop.depth.companions.musicDockTheme)
-                            .frame(width: 440)
-                            .padding(.bottom, 44)
-                            .onTapGesture { onSelectLayer?(.dock) }
+                if modules.calendar, let frame = moduleFrames[.calendar] {
+                    PreviewModuleBox(frame: frame, base: CGSize(width: 150, height: 148)) {
+                        calendarModulePreview(date: Date())
                     }
-                    .frame(width: logicalSize.width, height: logicalSize.height)
+                }
+                if modules.music, let frame = moduleFrames[.music] {
+                    let baseHeight: CGFloat = desktop.depth.companions.musicDockTheme == .vinylTurntable ? 148 : 118
+                    let scale = min(frame.width / 440, frame.height / baseHeight)
+                    musicDockPreview(theme: desktop.depth.companions.musicDockTheme)
+                        .frame(width: 440, height: baseHeight)
+                        .scaleEffect(scale, anchor: .topLeading)
+                        .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+                        .offset(x: frame.minX, y: frame.minY)
+                        .onTapGesture { onSelectLayer?(.dock) }
                 }
 
                 // L3b: Active Desktop Widgets rendered at 1:1 logical coordinates
@@ -809,4 +781,58 @@ struct SceneDropModifier: ViewModifier {
             isTargeted(targeted)
         }
     }
+}
+
+/// Draws a preview module at its base size and scales it into its saved/default frame.
+private struct PreviewModuleBox<Content: View>: View {
+    let frame: CGRect
+    let base: CGSize
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let scale = min(frame.width / max(base.width, 1), frame.height / max(base.height, 1))
+        content()
+            .frame(width: base.width, height: base.height, alignment: .topLeading)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+            .offset(x: frame.minX, y: frame.minY)
+    }
+}
+
+/// The same compact month grid the desktop module paints, used by the studio preview.
+private func calendarModulePreview(date: Date) -> some View {
+    let calendar = Calendar.current
+    let today = calendar.component(.day, from: date)
+    let monthTitle = date.formatted(.dateTime.month(.wide)).uppercased()
+    let days = calendar.range(of: .day, in: .month, for: date).map(Array.init) ?? []
+    let firstWeekday = calendar.component(.weekday, from: calendar.dateInterval(of: .month, for: date)?.start ?? date)
+    let cells: [Int?] = Array(repeating: nil, count: max(0, firstWeekday - 1)) + days.map(Optional.some)
+    let columns = Array(repeating: GridItem(.fixed(18), spacing: 4), count: 7)
+    return VStack(alignment: .leading, spacing: 6) {
+        Text(monthTitle)
+            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+            .tracking(0.6)
+        LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, label in
+                Text(label)
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .opacity(0.68)
+                    .frame(width: 18, height: 14)
+            }
+            ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                if let day {
+                    Text("\(day)")
+                        .font(.system(size: 9.5, weight: day == today ? .bold : .medium, design: .rounded))
+                        .foregroundStyle(day == today ? Color.black : Color.white)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(day == today ? Color.white : Color.clear))
+                } else {
+                    Color.clear.frame(width: 18, height: 18)
+                }
+            }
+        }
+    }
+    .foregroundStyle(.white.opacity(0.9))
+    .frame(width: 150, height: 148, alignment: .topLeading)
+    .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 1)
 }
