@@ -293,6 +293,87 @@ final class VinylSceneTests: XCTestCase {
         XCTAssertEqual(VinylPlatter.degreesPerSecond(rpm: 33.33), 199.98, accuracy: 0.001)
     }
 
+    // MARK: Display placement
+
+    func testTheDeckShowsOnTheMainDisplayByDefault() {
+        let displays = VinylDisplayMode.resolved(
+            mode: .main, chosenDisplayID: nil, all: ["A", "B"], main: "B"
+        )
+        XCTAssertEqual(displays, ["B"])
+        XCTAssertEqual(VinylSceneConfig().displayMode, .main)
+        XCTAssertFalse(VinylSceneConfig().allowsTouch)
+    }
+
+    func testAllDisplaysGetsADeckOnEveryScreen() {
+        XCTAssertEqual(
+            VinylDisplayMode.resolved(mode: .all, chosenDisplayID: nil, all: ["A", "B"], main: "A"),
+            ["A", "B"]
+        )
+    }
+
+    func testAChosenDisplayShowsAloneAndFallsBackWhenUnplugged() {
+        XCTAssertEqual(
+            VinylDisplayMode.resolved(mode: .chosen, chosenDisplayID: "B", all: ["A", "B"], main: "A"),
+            ["B"]
+        )
+        // The laptop lid is closed at the desk: the deck comes back on the main display.
+        XCTAssertEqual(
+            VinylDisplayMode.resolved(mode: .chosen, chosenDisplayID: "B", all: ["A"], main: "A"),
+            ["A"]
+        )
+    }
+
+    func testSettingsWrittenByAnOlderBuildStillLoad() throws {
+        let json = #"{"variant":"after-hours","rpm":45}"#
+        let config = try JSONDecoder().decode(VinylSceneConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(config.displayMode, .main)
+        XCTAssertNil(config.chosenDisplayID)
+        XCTAssertFalse(config.allowsTouch)
+    }
+
+    func testTouchAndDisplayChoiceSurviveAJSONRoundTrip() throws {
+        let config = VinylSceneConfig(
+            displayMode: .chosen,
+            chosenDisplayID: "ABC-123",
+            allowsTouch: true
+        )
+        let decoded = try JSONDecoder().decode(
+            VinylSceneConfig.self, from: try JSONEncoder().encode(config)
+        )
+        XCTAssertEqual(decoded, config)
+    }
+
+    // MARK: Poll policy
+
+    func testTheDeckPollsFasterWhilePlayingAndSlowerWhenQuietOrCovered() {
+        XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: true, covered: false), 2, accuracy: 0.001)
+        XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: false, covered: false), 6, accuracy: 0.001)
+        XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: true, covered: true), 15, accuracy: 0.001)
+
+        XCTAssertEqual(VinylPollPolicy.guardInterval(reasons: []), 2, accuracy: 0.001)
+        XCTAssertEqual(VinylPollPolicy.guardInterval(reasons: [.hidden]), 15, accuracy: 0.001)
+        // Low Power Mode can clear while the user watches, so it stays prompt.
+        XCTAssertEqual(VinylPollPolicy.guardInterval(reasons: [.lowPowerMode]), 6, accuracy: 0.001)
+        XCTAssertEqual(VinylPollPolicy.guardInterval(reasons: [.hidden, .lowPowerMode]), 6, accuracy: 0.001)
+    }
+
+    // MARK: Touch
+
+    func testASidewaysDragTurnsTheRecordAndUpLiftsTheArm() {
+        XCTAssertEqual(VinylScratch.degrees(from: 0, dragPoints: 100), 85, accuracy: 0.001)
+        XCTAssertEqual(VinylScratch.degrees(from: 30, dragPoints: -50), 30 - 42.5, accuracy: 0.001)
+
+        // Dragging up (negative points) lifts the arm, dragging down lowers it.
+        XCTAssertEqual(VinylScratch.lift(from: 0, dragPoints: -60), 0.5, accuracy: 0.001)
+        XCTAssertEqual(VinylScratch.lift(from: 0, dragPoints: 60), 0, accuracy: 0.001)
+        XCTAssertEqual(VinylScratch.lift(from: 0, dragPoints: -500), 1, accuracy: 0.001)
+
+        // On the record the arm points at the groove; fully lifted it parks at rest.
+        XCTAssertEqual(VinylScratch.armFraction(cued: 0, grooveFraction: 1), 1, accuracy: 0.001)
+        XCTAssertEqual(VinylScratch.armFraction(cued: 1, grooveFraction: 1), 0, accuracy: 0.001)
+        XCTAssertEqual(VinylScratch.armFraction(cued: 0.5, grooveFraction: 1), 0.5, accuracy: 0.001)
+    }
+
     func testVinylDoesNotTouchOtherRoles() {
         let weather = RolePolicyWidget(id: "WeatherNow.widget", role: .weather)
         let clock = RolePolicyWidget(id: "DigitalClock.widget", role: .depthClock)

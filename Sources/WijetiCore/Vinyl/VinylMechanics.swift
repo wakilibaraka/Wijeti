@@ -130,3 +130,61 @@ public enum VinylTonearm {
         return start + (end - start) * s
     }
 }
+
+/// How often the Vinyl controller wakes to read media and guards.
+///
+/// A settled scene draws no frames, but the controller still has to ask two questions: what is
+/// playing, and may the deck move. Asking every two seconds while the song is quiet or the deck
+/// is covered is wake-up cost for an answer that cannot change that fast. The intervals below
+/// keep the playing case prompt and slow the quiet cases down.
+public enum VinylPollPolicy {
+    /// Playing and visible: prompt enough that a skip reads within a beat.
+    public static let activeInterval: TimeInterval = 2.0
+    /// Paused or idle media: a new song still appears within a few seconds.
+    public static let quietMediaInterval: TimeInterval = 6.0
+    /// Guarded but visible (Low Power Mode, thermal, battery): resume promptly.
+    public static let guardedInterval: TimeInterval = 6.0
+    /// Covered by windows: nothing is visible, so only look now and then.
+    public static let coveredInterval: TimeInterval = 15.0
+
+    public static func mediaInterval(isPlaying: Bool, covered: Bool) -> TimeInterval {
+        if covered { return coveredInterval }
+        return isPlaying ? activeInterval : quietMediaInterval
+    }
+
+    public static func guardInterval(reasons: [PauseReason]) -> TimeInterval {
+        guard !reasons.isEmpty else { return activeInterval }
+        // Covered alone is the case where the picture cannot be seen at all. Any other pause
+        // reason can clear while the user is looking at the desktop, so stay responsive.
+        return reasons.allSatisfy({ $0 == .hidden }) ? coveredInterval : guardedInterval
+    }
+}
+
+/// The touch model for scratching the record and cueing the arm.
+///
+/// The drag itself is in screen points; these pure functions turn it into degrees of rotation
+/// and a lift fraction so the result can be tested without a window.
+public enum VinylScratch {
+    /// Degrees of rotation per point dragged sideways across the record.
+    public static let degreesPerPoint: Double = 0.85
+    /// How far the user has to drag up or down to lift the arm fully off the record.
+    public static let armSpanPoints: Double = 120
+
+    /// The platter angle after a sideways drag from `startDegrees`.
+    public static func degrees(from startDegrees: Double, dragPoints: Double) -> Double {
+        startDegrees + dragPoints * degreesPerPoint
+    }
+
+    /// The arm's lift, 0 (on the record) to 1 (parked at rest), after a vertical drag.
+    /// Dragging up lifts the arm; dragging down lowers it.
+    public static func lift(from start: Double, dragPoints: Double) -> Double {
+        min(max(start - dragPoints / armSpanPoints, 0), 1)
+    }
+
+    /// The arm fraction the arm shows when the user has lifted it by `lift`.
+    /// A full lift parks the arm; any smaller lift blends toward the groove position.
+    public static func armFraction(cued: Double, grooveFraction: Double) -> Double {
+        let lifted = grooveFraction * (1 - min(max(cued, 0), 1))
+        return lifted
+    }
+}

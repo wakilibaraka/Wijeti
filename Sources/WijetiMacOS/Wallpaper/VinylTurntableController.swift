@@ -23,6 +23,8 @@ final class VinylTurntableController {
 
     private var mediaTimer: Timer?
     private var guardTimer: Timer?
+    private var mediaTimerInterval: TimeInterval = 0
+    private var guardTimerInterval: TimeInterval = 0
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
 
@@ -66,6 +68,8 @@ final class VinylTurntableController {
     var sampledAt: Date { trackSampledAt }
     var artwork: NSImage? { artworkImage }
     var machineConditions: MachineConditions { conditions }
+    var pauseReasons: [PauseReason] { lastReasons }
+    var coverage: Double { conditions.coverage }
 
     // MARK: - Lifecycle
 
@@ -85,6 +89,8 @@ final class VinylTurntableController {
         mediaTimer = nil
         guardTimer?.invalidate()
         guardTimer = nil
+        mediaTimerInterval = 0
+        guardTimerInterval = 0
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         let workspace = NSWorkspace.shared.notificationCenter
@@ -144,6 +150,7 @@ final class VinylTurntableController {
         if changed { trackSampledAt = Date() }
         latestTrack = next
         let artworkChanged = applyArtwork(next?.artworkData)
+        if changed || artworkChanged { rescheduleTimers() }
         // Only on a track change, so the hero preview and the inspector follow the record without
         // posting on every poll.
         if changed {
@@ -170,6 +177,7 @@ final class VinylTurntableController {
             lastGuardSignature = signature
             NSLog("vinyl turntable: guards %@ coverage %.2f",
                   signature.isEmpty ? "clear" : signature, conditions.coverage)
+            rescheduleTimers()
         }
     }
 
@@ -182,13 +190,21 @@ final class VinylTurntableController {
             return
         }
         let screens = NSScreen.screens
-        let live = Set(screens.compactMap(WallpaperEngine.displayUUID(for:)))
-        for (uuid, surface) in surfaces where !live.contains(uuid) {
+        let allIDs = screens.compactMap(WallpaperEngine.displayUUID(for:))
+        let mainID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
+        let wanted = Set(VinylDisplayMode.resolved(
+            mode: settings.scene.displayMode,
+            chosenDisplayID: settings.scene.chosenDisplayID,
+            all: allIDs,
+            main: mainID
+        ))
+        for (uuid, surface) in surfaces where !wanted.contains(uuid) {
             surface.teardown()
             surfaces.removeValue(forKey: uuid)
         }
         for screen in screens {
-            guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
+            guard let uuid = WallpaperEngine.displayUUID(for: screen),
+                  wanted.contains(uuid) else { continue }
             let surface = surfaces[uuid] ?? VinylTurntableSurface(
                 screen: screen,
                 displayID: uuid,
@@ -219,6 +235,18 @@ final class VinylTurntableController {
 
     // MARK: - Timers
 
+    /// Current media poll interval, chosen from what the deck is doing and whether it is covered.
+    private var desiredMediaInterval: TimeInterval {
+        VinylPollPolicy.mediaInterval(
+            isPlaying: latestTrack?.snapshot.isPlaying ?? false,
+            covered: lastReasons.contains(.hidden)
+        )
+    }
+
+    private var desiredGuardInterval: TimeInterval {
+        VinylPollPolicy.guardInterval(reasons: lastReasons)
+    }
+
     private func syncTimers() {
         guard paintsSurfaces else { return }
         guard settings.isEnabled else {
@@ -226,35 +254,62 @@ final class VinylTurntableController {
             mediaTimer = nil
             guardTimer?.invalidate()
             guardTimer = nil
+            mediaTimerInterval = 0
+            guardTimerInterval = 0
             return
         }
-        if guardTimer == nil {
-            sampleGuards()
-            let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.settings.isEnabled else { return }
-                    let before = self.isAnimating
-                    self.sampleGuards()
-                    if self.isAnimating != before || self.lastReasons.isEmpty == false {
-                        self.rebuildSurfaces()
-                    }
-                }
-            }
-            timer.tolerance = 0.4
-            RunLoop.main.add(timer, forMode: .common)
-            guardTimer = timer
+        if guardTimer == nil || guardTimerInterval != desiredGuardInterval {
+            scheduleGuardTimer()
         }
-        if mediaTimer == nil {
-            let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.settings.isEnabled else { return }
-                    if self.readTrack() { self.rebuildSurfaces() }
-                }
-            }
-            timer.tolerance = 0.4
-            RunLoop.main.add(timer, forMode: .common)
-            mediaTimer = timer
+        if mediaTimer == nil || mediaTimerInterval != desiredMediaInterval {
+            scheduleMediaTimer()
         }
+    }
+
+    /// Called when the media or guard answer changes: the poll intervals may now be different,
+    /// so the timers are rebuilt only when an interval actually changes.
+    private func rescheduleTimers() {
+        guard paintsSurfaces, settings.isEnabled else { return }
+        if guardTimerInterval != desiredGuardInterval { scheduleGuardTimer() }
+        if mediaTimerInterval != desiredMediaInterval { scheduleMediaTimer() }
+    }
+
+    /// One-shot timers: each fire does its work, then schedules the next fire at the interval the
+    /// policy now asks for. That is how a covered or paused deck wakes the machine less often.
+    private func scheduleGuardTimer() {
+        guardTimer?.invalidate()
+        let interval = desiredGuardInterval
+        guardTimerInterval = interval
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.settings.isEnabled else { return }
+                let before = self.isAnimating
+                self.sampleGuards()
+                if self.isAnimating != before || self.lastReasons.isEmpty == false {
+                    self.rebuildSurfaces()
+                }
+                self.syncTimers()
+            }
+        }
+        timer.tolerance = min(0.4, interval * 0.15)
+        RunLoop.main.add(timer, forMode: .common)
+        guardTimer = timer
+    }
+
+    private func scheduleMediaTimer() {
+        mediaTimer?.invalidate()
+        let interval = desiredMediaInterval
+        mediaTimerInterval = interval
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.settings.isEnabled else { return }
+                if self.readTrack() { self.rebuildSurfaces() }
+                self.syncTimers()
+            }
+        }
+        timer.tolerance = min(0.4, interval * 0.15)
+        RunLoop.main.add(timer, forMode: .common)
+        mediaTimer = timer
     }
 
     private func installObservers() {

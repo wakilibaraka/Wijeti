@@ -393,6 +393,44 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 step: 0.01
             )
 
+            if desktop.connectedDisplays.count > 1 {
+                inspectorRow("Display") {
+                    Picker("Vinyl display", selection: Binding(
+                        get: { scene.displayMode },
+                        set: { mode in desktop.updateVinyl { $0.scene.displayMode = mode } }
+                    )) {
+                        ForEach(VinylDisplayMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .frame(width: 148)
+                }
+                if scene.displayMode == .chosen {
+                    let displays = desktop.connectedDisplays
+                    let current = scene.chosenDisplayID ?? displays.first?.uuid ?? ""
+                    inspectorRow("On") {
+                        Picker("Vinyl display", selection: Binding(
+                            get: { current },
+                            set: { id in desktop.updateVinyl { $0.scene.chosenDisplayID = id } }
+                        )) {
+                            ForEach(displays, id: \.uuid) { display in
+                                Text(display.name).tag(display.uuid)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 148)
+                    }
+                }
+            }
+
+            BentoToggleRow(title: "Touch the deck (scratch, cue arm)", isOn: Binding(
+                get: { scene.allowsTouch },
+                set: { on in desktop.updateVinyl { $0.scene.allowsTouch = on } }
+            ))
+
             Divider().overlay(AppColor.bentoHairline(isDark: isDark))
 
             BentoToggleRow(title: "Vinyl Turntable", isOn: Binding(
@@ -403,8 +441,69 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             Text(String(format: "%.2f rpm · artwork from Music and Spotify", scene.clampedRPM))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+
+            Divider().overlay(AppColor.bentoHairline(isDark: isDark))
+
+            vinylGuards
         }
         .font(.caption)
+    }
+
+    /// The rules that freeze the deck, with the reason it is frozen right now.
+    @ViewBuilder
+    private var vinylGuards: some View {
+        let guards = desktop.vinyl.guards
+        Text("Auto-pause")
+            .font(.caption.weight(.semibold))
+        Text("Stops the deck while the desktop is covered, or while the Mac needs the cycles. It resumes as soon as the condition clears.")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+
+        BentoToggleRow(title: "Pause when covered", isOn: Binding(
+            get: { desktop.vinyl.guards.pauseWhenCovered },
+            set: { on in desktop.updateVinyl { $0.guards.pauseWhenCovered = on } }
+        ))
+        if guards.pauseWhenCovered {
+            BentoSliderRow(
+                title: "Covered",
+                valueText: "\(Int((guards.clampedThreshold * 100).rounded()))%",
+                value: Binding(
+                    get: { guards.clampedThreshold },
+                    set: { value in desktop.updateVinyl { $0.guards.coverageThreshold = value } }
+                ),
+                range: 0.2...1.0,
+                step: 0.05
+            )
+        }
+        BentoToggleRow(title: "Pause on battery", isOn: Binding(
+            get: { desktop.vinyl.guards.pauseOnBattery },
+            set: { on in desktop.updateVinyl { $0.guards.pauseOnBattery = on } }
+        ))
+        BentoToggleRow(title: "Pause in Low Power Mode", isOn: Binding(
+            get: { desktop.vinyl.guards.pauseInLowPowerMode },
+            set: { on in desktop.updateVinyl { $0.guards.pauseInLowPowerMode = on } }
+        ))
+        BentoToggleRow(title: "Pause under thermal pressure", isOn: Binding(
+            get: { desktop.vinyl.guards.pauseUnderThermalPressure },
+            set: { on in desktop.updateVinyl { $0.guards.pauseUnderThermalPressure = on } }
+        ))
+        BentoToggleRow(title: "Pause while the camera is in use", isOn: Binding(
+            get: { desktop.vinyl.guards.pauseWhileCameraInUse },
+            set: { on in desktop.updateVinyl { $0.guards.pauseWhileCameraInUse = on } }
+        ))
+
+        if desktop.vinyl.isEnabled {
+            let reasons = desktop.vinylPauseReasons
+            if reasons.isEmpty {
+                Text("Deck free. " + String(format: "%.0f%% of the busiest display is covered.", desktop.vinylCoverage * 100))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Deck paused: " + reasons.map(\.title).joined(separator: ", "))
+                    .font(.caption2)
+                    .foregroundStyle(AppTone.warning.color)
+            }
+        }
     }
 
     private var scenePanel: some View {

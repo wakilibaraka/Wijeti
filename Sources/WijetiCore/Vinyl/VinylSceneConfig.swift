@@ -46,6 +46,49 @@ public enum VinylSceneVariant: String, Codable, CaseIterable, Identifiable, Send
     }
 }
 
+/// Which screens show the deck.
+///
+/// Most desks have more than one screen, and a second deck costs a second glow and a second
+/// deck loop for a picture nobody asked for. The deck shows on the main display by default;
+/// the user can send it to every display or to one chosen display.
+public enum VinylDisplayMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case main = "main"
+    case all = "all"
+    case chosen = "chosen"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .main: return "Main display"
+        case .all: return "All displays"
+        case .chosen: return "Chosen display"
+        }
+    }
+
+    /// The display IDs that should carry a deck, in the order given.
+    ///
+    /// A chosen display that is no longer connected falls back to the main display, so a
+    /// laptop closed at a desk does not lose the deck.
+    public static func resolved(
+        mode: VinylDisplayMode,
+        chosenDisplayID: String?,
+        all: [String],
+        main: String?
+    ) -> [String] {
+        let fallback = main ?? all.first
+        switch mode {
+        case .all:
+            return all
+        case .main:
+            return fallback.map { [$0] } ?? []
+        case .chosen:
+            if let chosenDisplayID, all.contains(chosenDisplayID) { return [chosenDisplayID] }
+            return fallback.map { [$0] } ?? []
+        }
+    }
+}
+
 /// Everything about the Vinyl surface the user can change.
 ///
 /// Stored values are kept as entered; the `clamped*` accessors are what drawing reads, so a
@@ -58,6 +101,13 @@ public struct VinylSceneConfig: Codable, Equatable, Sendable {
     public var showNowPlayingStrip: Bool
     public var rpm: Double
     public var turntableScale: Double
+    /// Which display, or displays, show the deck.
+    public var displayMode: VinylDisplayMode
+    /// The display UUID for `displayMode == .chosen`.
+    public var chosenDisplayID: String?
+    /// When on, a thin window over the deck takes drags so the user can scratch the record and
+    /// cue the arm. Off keeps the whole surface click-through.
+    public var allowsTouch: Bool
 
     public static let defaultRPM: Double = 33.33
     public static let rpmRange: ClosedRange<Double> = 16...78
@@ -69,7 +119,10 @@ public struct VinylSceneConfig: Codable, Equatable, Sendable {
         showAlbumStand: Bool = true,
         showNowPlayingStrip: Bool = true,
         rpm: Double = VinylSceneConfig.defaultRPM,
-        turntableScale: Double = 1.0
+        turntableScale: Double = 1.0,
+        displayMode: VinylDisplayMode = .main,
+        chosenDisplayID: String? = nil,
+        allowsTouch: Bool = false
     ) {
         self.variant = variant
         self.hideBackground = hideBackground
@@ -77,10 +130,14 @@ public struct VinylSceneConfig: Codable, Equatable, Sendable {
         self.showNowPlayingStrip = showNowPlayingStrip
         self.rpm = rpm
         self.turntableScale = turntableScale
+        self.displayMode = displayMode
+        self.chosenDisplayID = chosenDisplayID
+        self.allowsTouch = allowsTouch
     }
 
     private enum CodingKeys: String, CodingKey {
         case variant, hideBackground, showAlbumStand, showNowPlayingStrip, rpm, turntableScale
+        case displayMode, chosenDisplayID, allowsTouch
     }
 
     /// Tolerant decoding: a file written by a newer build, or one naming a variant this build
@@ -99,6 +156,11 @@ public struct VinylSceneConfig: Codable, Equatable, Sendable {
         rpm = try container.decodeIfPresent(Double.self, forKey: .rpm) ?? fallback.rpm
         turntableScale = try container.decodeIfPresent(Double.self, forKey: .turntableScale)
             ?? fallback.turntableScale
+        let rawDisplay = try container.decodeIfPresent(String.self, forKey: .displayMode) ?? ""
+        displayMode = VinylDisplayMode(rawValue: rawDisplay) ?? fallback.displayMode
+        chosenDisplayID = try container.decodeIfPresent(String.self, forKey: .chosenDisplayID)
+        allowsTouch = try container.decodeIfPresent(Bool.self, forKey: .allowsTouch)
+            ?? fallback.allowsTouch
     }
 
     public var clampedRPM: Double {

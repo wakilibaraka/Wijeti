@@ -61,6 +61,10 @@ final class DesktopPictureModel: ObservableObject {
     @Published private(set) var vinylTrack: NowPlayingRichTrack?
     @Published private(set) var vinylArtwork: NSImage?
     @Published private(set) var vinylSampledAt = Date()
+    /// Why the deck is frozen right now (empty when it may move), and how covered the busiest
+    /// display is, so the Vinyl panel can say what the guards are doing.
+    @Published private(set) var vinylPauseReasons: [PauseReason] = []
+    @Published private(set) var vinylCoverage: Double = 0
 
     // Aerial catalogue, cache and feeds
     @Published var catalogFilter = AerialCatalogFilter()
@@ -99,6 +103,8 @@ final class DesktopPictureModel: ObservableObject {
         vinylTrack = host.vinylTurntable.currentTrack
         vinylArtwork = host.vinylTurntable.artwork
         vinylSampledAt = host.vinylTurntable.sampledAt
+        vinylPauseReasons = host.vinylTurntable.pauseReasons
+        vinylCoverage = host.vinylTurntable.coverage
         refresh()
         refreshVideo()
         refreshCache()
@@ -372,6 +378,8 @@ final class DesktopPictureModel: ObservableObject {
         vinylTrack = host.vinylTurntable.currentTrack
         vinylArtwork = host.vinylTurntable.artwork
         vinylSampledAt = host.vinylTurntable.sampledAt
+        vinylPauseReasons = host.vinylTurntable.pauseReasons
+        vinylCoverage = host.vinylTurntable.coverage
     }
 
     func setVinylEnabled(_ enabled: Bool) {
@@ -897,24 +905,23 @@ struct DesktopPicturePane: View {
             model.applyVinyl(variant: variant)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
+                // The live stage itself: the same deck, sleeve and plaque the desktop shows, with
+                // the current record on it. It animates only while a song is playing.
                 ZStack {
-                    if let name = variant.backdropName,
-                       let image = VinylBackdrop.image(named: name) {
-                        Image(nsImage: image)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        LinearGradient(
-                            colors: variant == .afterHours
-                                ? [Color(red: 0.55, green: 0.32, blue: 0.22), Color(red: 0.16, green: 0.09, blue: 0.06)]
-                                : [Color(red: 0.90, green: 0.89, blue: 0.85), Color(red: 0.60, green: 0.58, blue: 0.54)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                        Image(systemName: variant.symbol)
-                            .font(.system(size: 30, weight: .light))
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
+                    LinearGradient(
+                        colors: variant == .afterHours
+                            ? [Color(red: 0.55, green: 0.32, blue: 0.22), Color(red: 0.16, green: 0.09, blue: 0.06)]
+                            : [Color(red: 0.90, green: 0.89, blue: 0.85), Color(red: 0.60, green: 0.58, blue: 0.54)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    VinylStageView(
+                        config: VinylSceneConfig(variant: variant),
+                        track: model.vinylTrack,
+                        artwork: model.vinylArtwork,
+                        sampledAt: model.vinylSampledAt,
+                        animating: model.vinyl.isEnabled && (model.vinylTrack?.snapshot.isPlaying ?? false)
+                    )
                 }
                 .frame(height: 132)
                 .clipped()

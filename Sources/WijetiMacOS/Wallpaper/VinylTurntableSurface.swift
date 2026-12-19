@@ -16,6 +16,9 @@ final class VinylTurntableSurface {
     }
     private let window: NSWindow
     private let hosting: NSHostingView<VinylStageView>
+    /// Drags on the deck land here when the user turns on touch.
+    private let interaction = VinylInteraction()
+    private var touchPanel: NSPanel?
     private var lastLoggedSignature = ""
 
     init(screen: NSScreen, displayID: String, bridge: BridgeHost) {
@@ -48,7 +51,8 @@ final class VinylTurntableSurface {
             artwork: nil,
             sampledAt: Date(),
             animating: false,
-            bottomInset: 0
+            bottomInset: 0,
+            interaction: interaction
         ))
         hosting.frame = CGRect(origin: .zero, size: screen.frame.size)
         hosting.autoresizingMask = [.width, .height]
@@ -67,14 +71,57 @@ final class VinylTurntableSurface {
         if window.frame != screen.frame {
             window.setFrame(screen.frame, display: true)
         }
+        let inset = Self.bottomInset(on: screen, bridge: bridge)
         hosting.rootView = VinylStageView(
             config: config,
             track: track,
             artwork: artwork,
             sampledAt: sampledAt,
             animating: animating,
-            bottomInset: Self.bottomInset(on: screen, bridge: bridge)
+            bottomInset: inset,
+            interaction: interaction
         )
+        updateTouchPanel(screen: screen, config: config, bottomInset: inset)
+    }
+
+    /// The small window over the deck that takes drags. It covers only the deck's own rectangle,
+    /// so the rest of the desktop stays clickable, and a panel never takes focus from the user's
+    /// app while they scratch.
+    private func updateTouchPanel(screen: NSScreen, config: VinylSceneConfig, bottomInset: CGFloat) {
+        guard config.allowsTouch else {
+            touchPanel?.orderOut(nil)
+            return
+        }
+        let panel: NSPanel
+        if let existing = touchPanel {
+            panel = existing
+        } else {
+            panel = NSPanel(
+                contentRect: .zero,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.isMovable = false
+            panel.isReleasedWhenClosed = false
+            panel.animationBehavior = .none
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.hidesOnDeactivate = false
+            panel.isFloatingPanel = false
+            let host = NSHostingView(rootView: VinylTouchOverlay(interaction: interaction))
+            host.autoresizingMask = [.width, .height]
+            panel.contentView = host
+            touchPanel = panel
+        }
+        let frame = Self.deckFrame(on: screen, config: config, bottomInset: bottomInset)
+        panel.setFrame(frame, display: true)
+        panel.contentView?.frame = CGRect(origin: .zero, size: frame.size)
+        panel.orderFrontRegardless()
     }
 
     func show() {
@@ -91,7 +138,23 @@ final class VinylTurntableSurface {
 
     func teardown() {
         lastLoggedSignature = ""
+        touchPanel?.orderOut(nil)
         window.orderOut(nil)
+    }
+
+    /// The deck's rectangle on screen, in the same units `VinylStageView` lays it out with.
+    /// The stage centres the deck horizontally and pads it off the Dock at the bottom.
+    static func deckFrame(on screen: NSScreen, config: VinylSceneConfig, bottomInset: CGFloat) -> CGRect {
+        let width = screen.frame.width
+        let deckWidth = min(width * 0.64, 920) * config.clampedScale
+        let deckHeight = deckWidth * 0.60
+        let pad = max(10, bottomInset + 10)
+        return CGRect(
+            x: screen.frame.minX + (width - deckWidth) / 2,
+            y: screen.frame.minY + pad,
+            width: deckWidth,
+            height: deckHeight
+        )
     }
 
     /// How much of the screen the Dock (and the margin) takes at the bottom, in points.

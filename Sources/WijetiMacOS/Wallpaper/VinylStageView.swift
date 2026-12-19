@@ -10,6 +10,11 @@ struct VinylStageView: View {
     let sampledAt: Date
     let animating: Bool
     var bottomInset: CGFloat = 0
+    /// When set, the scene draws as of this date instead of "now". Reference snapshots pin it
+    /// so the same scene renders the same picture on every run.
+    var frozenAt: Date? = nil
+    /// Drags on the deck (scratch, arm cue). A preview without one gets a private, unused model.
+    var interaction = VinylInteraction()
 
     /// Shared by the deck and the room glow: when the deck settles, the whole scene stops asking
     /// for frames, so a paused wallpaper paints one still image and nothing else.
@@ -27,6 +32,8 @@ struct VinylStageView: View {
                     artwork: artwork,
                     sampledAt: sampledAt,
                     animating: animating,
+                    frozenAt: frozenAt,
+                    interaction: interaction,
                     activity: activity
                 )
                 .frame(width: deckWidth, height: deckWidth * 0.60)
@@ -60,6 +67,7 @@ struct VinylStageView: View {
                     variant: config.variant,
                     animating: animating,
                     settled: activity.settled,
+                    frozenAt: frozenAt,
                     activity: activity
                 )
             }
@@ -234,6 +242,7 @@ struct VinylRoomGlow: View {
     let variant: VinylSceneVariant
     let animating: Bool
     var settled = false
+    var frozenAt: Date? = nil
     var activity: VinylSceneActivity?
 
     /// The phase the glow rests at: sin(0) is 0, so the bloom sits at its mean brightness and the
@@ -247,10 +256,11 @@ struct VinylRoomGlow: View {
                 paused: !VinylFramePolicy.shouldDraw(animating: animating, settled: settled)
             )
         ) { context in
-            let _ = activity?.glowFrame(at: context.date)
-            let phase = settled
+            let now = frozenAt ?? context.date
+            let _ = activity?.glowFrame(at: now)
+            let phase = (settled || frozenAt != nil)
                 ? Self.restPhase
-                : context.date.timeIntervalSinceReferenceDate * 0.35
+                : now.timeIntervalSinceReferenceDate * 0.35
             let sway = 0.035 * sin(phase)
             GeometryReader { geo in
                 ZStack {
@@ -285,8 +295,10 @@ struct VinylDeckView: View {
     let artwork: NSImage?
     let sampledAt: Date
     let animating: Bool
+    var frozenAt: Date? = nil
     /// Observed, not just held: the deck must re-evaluate its TimelineView the moment the scene
     /// settles, or the paused loop keeps asking for frames.
+    @ObservedObject var interaction: VinylInteraction
     @ObservedObject var activity: VinylSceneActivity
 
     @StateObject private var motion = VinylMotionState()
@@ -294,7 +306,13 @@ struct VinylDeckView: View {
     private var settled: Bool { activity.settled }
     private var isPlaying: Bool { track?.snapshot.isPlaying ?? false }
 
-    private var activityKey: String { "\(animating)-\(isPlaying)" }
+    /// Identity of the current track, so a skip or a new song can cue the arm onto the new groove.
+    private var trackKey: String {
+        guard let snapshot = track?.snapshot else { return "" }
+        return "\(snapshot.title ?? "")|\(snapshot.artist ?? "")|\(snapshot.album ?? "")"
+    }
+
+    private var activityKey: String { "\(animating)-\(isPlaying)-\(interaction.revision)" }
     private var palette: VinylPalette {
         VinylPalette(variant: config.variant, hidesBackground: config.resolvedHidesBackground)
     }
@@ -309,7 +327,7 @@ struct VinylDeckView: View {
                     paused: !VinylFramePolicy.shouldDraw(animating: animating, settled: settled)
                 )
             ) { context in
-                let now = context.date
+                let now = frozenAt ?? context.date
                 let _ = activity.deckFrame(at: now)
                 let progress = VinylTonearm.progress(
                     elapsed: track?.snapshot.elapsed,
@@ -319,19 +337,24 @@ struct VinylDeckView: View {
                     isPlaying: isPlaying
                 )
                 let angles = motion.render(progress: progress, at: now)
+                // The user's hand sits on top of the automatic motion: scratched degrees add to
+                // the platter angle, and a lifted arm blends away from the groove.
+                let lift = frozenAt == nil ? interaction.resolvedLift(at: now) : 0
+                let platterAngle = angles.platter + interaction.scratchOffset
+                let armFraction = VinylScratch.armFraction(cued: lift, grooveFraction: angles.armFraction)
 
                 ZStack(alignment: .topLeading) {
                     VinylDeckCanvas(
                         palette: palette,
                         artwork: artwork,
-                        platterAngle: angles.platter,
-                        armFraction: angles.armFraction,
+                        platterAngle: platterAngle,
+                        armFraction: armFraction,
                         progress: progress,
                         isPlaying: isPlaying && animating
                     )
 
                     if config.showAlbumStand {
-                        VinylAlbumSleeve(artwork: artwork, palette: palette)
+                        VinylAlbumSleeve(artwork: artwork, track: track, palette: palette)
                             .frame(width: size.width * 0.195, height: size.width * 0.195)
                             .rotation3DEffect(
                                 .degrees(-9),
@@ -364,6 +387,17 @@ struct VinylDeckView: View {
         .onChange(of: isPlaying) { _, playing in
             motion.sync(isPlaying: playing, animating: animating, at: Date())
             if playing { activity.setSettled(false) }
+        }
+        .onChange(of: trackKey) { old, _ in
+            // A new song while playing: the arm lifts off the old groove before it settles onto
+            // the new one. The first track is not a change; the arm is only starting its swing.
+            guard !old.isEmpty, isPlaying else { return }
+            motion.beginTrackChange(at: Date())
+        }
+        .onChange(of: interaction.revision) { _, _ in
+            // A scratch or an arm lift on a settled scene must wake the loop, and the settle
+            // timer in the task below restarts from this change.
+            activity.setSettled(false)
         }
         .onChange(of: animating) { _, active in
             motion.sync(isPlaying: isPlaying, animating: active, at: Date())
@@ -883,6 +917,7 @@ private struct VinylDeckCanvas: View {
 
 private struct VinylAlbumSleeve: View {
     let artwork: NSImage?
+    let track: NowPlayingRichTrack?
     let palette: VinylPalette
 
     var body: some View {
@@ -917,10 +952,21 @@ private struct VinylAlbumSleeve: View {
                             .strokeBorder(.white.opacity(0.12), lineWidth: size.width * 0.008)
                             .frame(width: size.width * 0.78, height: size.width * 0.78)
                             .offset(x: size.width * 0.16, y: -size.width * 0.10)
-                        Image(systemName: "music.note")
-                            .font(.system(size: size.width * 0.22, weight: .ultraLight))
-                            .foregroundStyle(.white.opacity(0.42))
-                        VStack {
+                        VStack(spacing: size.width * 0.025) {
+                            Spacer()
+                            Text(trackTitle)
+                                .font(.system(size: size.width * 0.085, weight: .semibold, design: .serif))
+                                .foregroundStyle(.white.opacity(0.90))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.6)
+                                .padding(.horizontal, size.width * 0.09)
+                            Text(trackArtist)
+                                .font(.system(size: size.width * 0.050, weight: .medium))
+                                .tracking(size.width * 0.006)
+                                .foregroundStyle(.white.opacity(0.66))
+                                .lineLimit(1)
+                                .padding(.horizontal, size.width * 0.09)
                             Spacer()
                             Text("WIJETI · 33⅓ RPM")
                                 .font(.system(size: size.width * 0.045, weight: .semibold))
@@ -964,6 +1010,18 @@ private struct VinylAlbumSleeve: View {
                     .offset(y: size.height * 0.500)
             }
         }
+    }
+}
+
+private extension VinylAlbumSleeve {
+    var trackTitle: String {
+        let title = track?.snapshot.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return title.isEmpty ? "Now Spinning" : title
+    }
+
+    var trackArtist: String {
+        let artist = track?.snapshot.artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return artist.isEmpty ? "Your music" : artist
     }
 }
 
@@ -1096,6 +1154,9 @@ final class VinylMotionState: ObservableObject {
     private var armChangedAt = Date()
     private var lastRendered = Date()
     private var wasAnimating = false
+    /// Set when the track changes while playing: the arm lifts to rest, then lowers onto the new
+    /// groove. Cleared once the lift has finished.
+    private var trackCueAt: Date?
 
     struct Angles {
         let platter: Double
@@ -1105,12 +1166,32 @@ final class VinylMotionState: ObservableObject {
     /// Called from the drawing closure: returns the angles for this instant.
     func render(progress: Double, at date: Date) -> Angles {
         lastRendered = date
-        let targetFraction: Double = engaged ? 1 : 0
+        var targetFraction: Double = engaged ? 1 : 0
+        if let cueAt = trackCueAt {
+            let liftEnd = cueAt.addingTimeInterval(VinylTonearm.swingDuration)
+            if date < liftEnd {
+                // Lifting away from the old groove.
+                targetFraction = 0
+            } else {
+                // At rest: start the swing down onto the new groove from the rest position.
+                trackCueAt = nil
+                armStartFraction = 0
+                armChangedAt = liftEnd
+                targetFraction = engaged ? 1 : 0
+            }
+        }
         let fraction = min(max(date.timeIntervalSince(armChangedAt) / VinylTonearm.swingDuration, 0), 1)
         let armFraction = fraction >= 1
             ? targetFraction
             : VinylTonearm.eased(from: armStartFraction, to: targetFraction, fraction: fraction)
         return Angles(platter: platter.angle(at: date), armFraction: armFraction)
+    }
+
+    /// A new song started while playing: lift the arm off the record, then lower it.
+    func beginTrackChange(at date: Date) {
+        trackCueAt = date
+        armStartFraction = currentArmFraction(at: date)
+        armChangedAt = date
     }
 
     func sync(isPlaying: Bool, animating: Bool, at date: Date) {
