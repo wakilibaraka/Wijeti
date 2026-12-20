@@ -87,7 +87,7 @@ final class VinylTurntableController {
     private var primaryDisplayID: String? {
         let screens = NSScreen.screens
         let allIDs = screens.compactMap(WallpaperEngine.displayUUID(for:))
-        let mainID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
+        let mainID = mainDisplayScreen(screens).flatMap(WallpaperEngine.displayUUID(for:))
         return VinylDisplayMode.resolved(
             mode: settings.scene.displayMode,
             chosenDisplayID: settings.scene.chosenDisplayID,
@@ -100,13 +100,19 @@ final class VinylTurntableController {
     private func liveDisplayIDs() -> [String] {
         let screens = NSScreen.screens
         let allIDs = screens.compactMap(WallpaperEngine.displayUUID(for:))
-        let mainID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
+        let mainID = mainDisplayScreen(screens).flatMap(WallpaperEngine.displayUUID(for:))
         return VinylDisplayMode.resolved(
             mode: settings.scene.displayMode,
             chosenDisplayID: settings.scene.chosenDisplayID,
             all: allIDs,
             main: mainID
         )
+    }
+
+    /// The physical main display: the screen at the origin of the display space. `NSScreen.main`
+    /// is the screen of the key window, which in an accessory app can be a second monitor.
+    private func mainDisplayScreen(_ screens: [NSScreen]) -> NSScreen? {
+        screens.first { $0.frame.origin == .zero } ?? NSScreen.main ?? screens.first
     }
 
     /// True when every deck is covered by windows, so no media read can be seen.
@@ -364,6 +370,9 @@ final class VinylTurntableController {
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.settings.isEnabled else { return }
+                // The one-shot timer has fired: clear it so `syncTimers` below schedules the next.
+                self.guardTimer = nil
+                self.guardTimerInterval = 0
                 let wasCovered = self.isCovered
                 if wasCovered { NSLog("vinyl turntable: guard tick (covered)") }
                 let before = self.isAnimating
@@ -393,6 +402,9 @@ final class VinylTurntableController {
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.settings.isEnabled else { return }
+                // The one-shot timer has fired: clear it so `syncTimers` below schedules the next.
+                self.mediaTimer = nil
+                self.mediaTimerInterval = 0
                 if self.readTrack() { self.rebuildSurfaces() }
                 self.syncTimers()
             }
