@@ -35,15 +35,30 @@ label, sleeve and tonearm to match.
   drawing time until something changes.
 - The track title and time sit on the brass now-playing strip under the deck.
 
-## Touch
+## Touch and controls
 
-Turn on **Touch the deck** in the Vinyl panel to scratch the record and cue the arm.
+Turn on **Touch the deck** in the Vinyl panel to scratch the record, cue the arm and use the
+deck's buttons.
 
-- Drag sideways across the record to turn it. The record stays where you leave it.
+- Drag sideways across the record to turn it. A fast drag coasts a little on release, then the
+  record eases back to the playback position, so the label stays in step with the song.
 - Drag on the arm on the right to lift it off the record. On release, it drops back onto the
   groove.
+- Tap the lamp at the front right to play or pause. Tap the two round buttons left of it to go
+  to the previous or next track. The menu bar popover has the same three controls at all times.
 - Touch covers only the deck's own rectangle with a thin window. The rest of the desktop stays
-  clickable, and dragging never takes focus from your app.
+  clickable, and dragging or tapping never takes focus from your app.
+
+## Spaces, full-screen apps and Mission Control
+
+The deck is part of the desktop, not a window on top of other apps.
+
+- It appears on every desktop Space.
+- It stays put during Mission Control and Space switching.
+- It does not float over a full-screen app. While a full-screen app is in front on its Space, the
+  deck is hidden; it is there again when you return to the desktop Space or leave full screen.
+- Only the deck rectangle takes drags (and only while touch is on). Clicks on the room pass
+  through to the desktop.
 
 ## Auto-pause
 
@@ -51,8 +66,12 @@ Some conditions stop the deck so the Mac is not working for a picture nobody see
 resumes as soon as the condition clears. The Vinyl panel shows the reason it is paused right
 now.
 
-- **Pause when covered** — stops when windows cover the set share of the screen (60% by
-  default). Raise or lower the threshold with the **Covered** slider.
+Coverage is measured for each display on its own. A covered second screen does not freeze a
+deck you are looking at. The other conditions (battery, power and heat) apply to the whole Mac.
+On a single display with no windows on top, the deck does not pause at all.
+
+- **Pause when covered** — stops when windows cover the set share of the deck's own display
+  (60% by default). Raise or lower the threshold with the **Covered** slider.
 - **Pause on battery** — off by default.
 - **Pause in Low Power Mode** — on by default.
 - **Pause under thermal pressure** — on by default.
@@ -64,14 +83,15 @@ A guard freezes the scene at once, without coasting.
 
 The controller reads what is playing and whether the deck may move on a timer. The timer is
 short while a song plays or the deck is visible, and longer when the song is paused or the deck
-is covered:
+is covered. While every deck is covered, the media read is suspended completely; it runs once
+more as soon as coverage clears.
 
 | State | Media read | Guard check |
 | --- | --- | --- |
 | Playing, visible | 2 s | 2 s |
 | Paused or idle, visible | 6 s | 2 s |
 | Paused for Low Power Mode, thermal, battery | 6 s | 6 s |
-| Covered by windows | 15 s | 15 s |
+| Covered by windows | suspended | 15 s |
 
 ## Where the settings live
 
@@ -89,8 +109,11 @@ setting; hand edits are clamped on read, so a bad value cannot spin the platter 
 - `Sources/WijetiMacOS/Wallpaper/VinylTurntableController.swift` — media, guards, timers, displays.
 - `Sources/WijetiMacOS/Wallpaper/VinylTurntableSurface.swift` — per-display window and touch panel.
 - `Tests/WijetiCoreTests/VinylSceneTests.swift` — settings, mechanics, frame and poll policies.
-- `Tests/WijetiMacOSTests/VinylSnapshotTests.swift` — reference picture of the paused stage.
-  Run with `VINYL_RECORD_SNAPSHOT=1` to accept a deliberate look change.
+- `Tests/WijetiMacOSTests/VinylSnapshotTests.swift` — reference pictures: After Hours paused,
+  Listening Room paused, Turntable Only paused, and After Hours playing with artwork. Run with
+  `VINYL_RECORD_SNAPSHOT=1` to accept a deliberate look change. The comparison allows a small
+  per-pixel difference (fonts and the GPU can differ a little between machines); a real look
+  change moves the average colour.
 
 Runtime log lines start with `vinyl scene:` (frames and settle) and `vinyl turntable:` (guards,
 windows, animating).

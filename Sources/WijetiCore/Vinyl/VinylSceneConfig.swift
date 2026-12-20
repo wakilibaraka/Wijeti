@@ -46,6 +46,26 @@ public enum VinylSceneVariant: String, Codable, CaseIterable, Identifiable, Send
     }
 }
 
+/// How the deck sits among Spaces, full-screen apps and the pointer.
+///
+/// These are decisions, not settings: the deck is a desktop surface, so it belongs to the desktop
+/// and never covers an app. Full-screen apps keep their own Space; the deck is hidden while one
+/// is in front and is there again when the user returns to the desktop Space. The same rules
+/// apply to the touch panel that sits over the deck.
+public enum VinylSurfaceBehavior {
+    /// The deck appears on every desktop Space.
+    public static let joinsAllSpaces = true
+    /// The deck stays put during Mission Control; it is part of the wallpaper, not a window.
+    public static let staysFixedInMissionControl = true
+    /// The deck does not float over full-screen apps.
+    public static let floatsOverFullScreenApps = false
+    /// Showing or dragging the deck never takes focus from the user's app.
+    public static let takesFocusFromOtherApps = false
+    /// Clicks pass through the room to the desktop; only the deck rectangle takes drags, and
+    /// only while touch is on.
+    public static let roomPassesClicksThrough = true
+}
+
 /// Which screens show the deck.
 ///
 /// Most desks have more than one screen, and a second deck costs a second glow and a second

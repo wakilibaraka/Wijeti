@@ -303,23 +303,38 @@ public struct MachineConditions: Equatable, Sendable {
     public var cameraInUse: Bool
     /// Worst coverage across the displays, 0…1.
     public var coverage: Double
+    /// Coverage for each display UUID. A surface on one display should read its own screen, not
+    /// the busiest one, or a covered second screen freezes a deck the user can still see.
+    public var displayCoverage: [String: Double]
 
     public init(onBattery: Bool = false, lowPowerMode: Bool = false,
                 thermalPressure: Bool = false, cameraInUse: Bool = false,
-                coverage: Double = 0) {
+                coverage: Double = 0, displayCoverage: [String: Double] = [:]) {
         self.onBattery = onBattery
         self.lowPowerMode = lowPowerMode
         self.thermalPressure = thermalPressure
         self.cameraInUse = cameraInUse
         self.coverage = coverage
+        self.displayCoverage = displayCoverage
+    }
+
+    /// Coverage of the named display, falling back to the worst coverage when the display is
+    /// unknown (or when no display is named).
+    public func coverage(for displayID: String?) -> Double {
+        guard let displayID, let own = displayCoverage[displayID] else { return coverage }
+        return own
     }
 }
 
 /// The one decision the engine makes about whether frames should be moving.
 public enum PlaybackGuard {
-    public static func reasons(guards: PlaybackGuards, conditions: MachineConditions) -> [PauseReason] {
+    public static func reasons(
+        guards: PlaybackGuards,
+        conditions: MachineConditions,
+        displayID: String? = nil
+    ) -> [PauseReason] {
         var reasons: [PauseReason] = []
-        if guards.pauseWhenCovered, conditions.coverage >= guards.clampedThreshold {
+        if guards.pauseWhenCovered, conditions.coverage(for: displayID) >= guards.clampedThreshold {
             reasons.append(.hidden)
         }
         if guards.pauseOnBattery, conditions.onBattery { reasons.append(.battery) }

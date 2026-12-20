@@ -2,8 +2,8 @@ import AppKit
 import Foundation
 import WijetiCore
 
-/// Owns the Vinyl Turntable surface: settings, one full-screen layer per display, the media read
-/// that feeds the label and sleeve, and the guard decision that freezes the platter.
+/// Owns the Vinyl Turntable surface: settings, one full-screen layer per chosen display, the media
+/// read that feeds the label and sleeve, and the guard decision that freezes the platter.
 ///
 /// The media reader is the app's shared `NowPlayingProbe`. This controller polls it like the Depth
 /// Music Dock does and never touches `probe.onRichUpdate`, which the Depth controller already owns;
@@ -35,8 +35,13 @@ final class VinylTurntableController {
     private var artworkImage: NSImage?
     private var conditions = MachineConditions()
     private var displayAsleep = false
+    /// Pause reasons per display, because coverage is measured per display. A covered second
+    /// screen must not freeze a deck the user is looking at.
+    private var reasonsByDisplay: [String: [PauseReason]] = [:]
     private var lastGuardSignature = "<initial>"
-    private var lastPaintedAnimating: Bool?
+    private var lastLoggedPollSignature = "<initial>"
+    private var lastPaintedAnimating: [String: Bool] = [:]
+    /// The pause reasons of the display the panel speaks for (the main deck, else the first).
     private(set) var lastReasons: [PauseReason] = []
 
     var onStateChange: (() -> Void)?
@@ -60,8 +65,15 @@ final class VinylTurntableController {
 
     var isEnabled: Bool { settings.isEnabled }
 
-    /// Frames may move only when the surface is up, no guard holds it, and the display is awake.
+    /// Frames may move only when every deck is up, no guard holds it, and the display is awake.
     var isAnimating: Bool { settings.isEnabled && lastReasons.isEmpty && !displayAsleep }
+
+    /// The same answer for one deck.
+    func isAnimating(for displayID: String) -> Bool {
+        settings.isEnabled
+            && (reasonsByDisplay[displayID] ?? []).isEmpty
+            && !displayAsleep
+    }
 
     var currentConfig: VinylSceneConfig { settings.scene }
     var currentTrack: NowPlayingRichTrack? { latestTrack }
@@ -69,7 +81,40 @@ final class VinylTurntableController {
     var artwork: NSImage? { artworkImage }
     var machineConditions: MachineConditions { conditions }
     var pauseReasons: [PauseReason] { lastReasons }
-    var coverage: Double { conditions.coverage }
+    var coverage: Double { conditions.coverage(for: primaryDisplayID) }
+
+    /// The display the panel's status line speaks for.
+    private var primaryDisplayID: String? {
+        let screens = NSScreen.screens
+        let allIDs = screens.compactMap(WallpaperEngine.displayUUID(for:))
+        let mainID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
+        return VinylDisplayMode.resolved(
+            mode: settings.scene.displayMode,
+            chosenDisplayID: settings.scene.chosenDisplayID,
+            all: allIDs,
+            main: mainID
+        ).first
+    }
+
+    /// The displays that should carry a deck right now.
+    private func liveDisplayIDs() -> [String] {
+        let screens = NSScreen.screens
+        let allIDs = screens.compactMap(WallpaperEngine.displayUUID(for:))
+        let mainID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
+        return VinylDisplayMode.resolved(
+            mode: settings.scene.displayMode,
+            chosenDisplayID: settings.scene.chosenDisplayID,
+            all: allIDs,
+            main: mainID
+        )
+    }
+
+    /// True when every deck is covered by windows, so no media read can be seen.
+    private var isCovered: Bool {
+        let ids = liveDisplayIDs()
+        guard !ids.isEmpty else { return false }
+        return ids.allSatisfy { reasonsByDisplay[$0]?.contains(.hidden) ?? false }
+    }
 
     // MARK: - Lifecycle
 
@@ -171,13 +216,34 @@ final class VinylTurntableController {
 
     private func sampleGuards() {
         conditions = DesktopGuardSampler.conditions()
-        lastReasons = PlaybackGuard.reasons(guards: settings.guards, conditions: conditions)
-        let signature = lastReasons.map(\.rawValue).sorted().joined(separator: ",")
+        let wanted = liveDisplayIDs()
+        var next: [String: [PauseReason]] = [:]
+        for id in wanted {
+            next[id] = PlaybackGuard.reasons(
+                guards: settings.guards, conditions: conditions, displayID: id
+            )
+        }
+        reasonsByDisplay = next
+        // The panel speaks for the main deck: its reasons, or the union when no deck is up.
+        let primary = wanted.first
+        let chosen = primary.flatMap { next[$0] } ?? []
+        lastReasons = chosen.isEmpty && primary == nil
+            ? PlaybackGuard.reasons(guards: settings.guards, conditions: conditions)
+            : chosen
+
+        let signature = wanted.sorted().map { id in
+            let reasons = (next[id] ?? []).map(\.rawValue).sorted().joined(separator: "+")
+            return "\(id.suffix(6)):\(reasons)"
+        }.joined(separator: ",")
         if signature != lastGuardSignature {
             lastGuardSignature = signature
-            NSLog("vinyl turntable: guards %@ coverage %.2f",
-                  signature.isEmpty ? "clear" : signature, conditions.coverage)
-            rescheduleTimers()
+            let coverageText = wanted.compactMap { id -> String? in
+                guard let value = conditions.displayCoverage[id] else { return nil }
+                return String(format: "%@ %.2f", String(id.suffix(6)), value)
+            }.joined(separator: " ")
+            NSLog("vinyl turntable: guards %@ coverage %@",
+                  signature.isEmpty ? "clear" : signature,
+                  coverageText.isEmpty ? String(format: "%.2f", conditions.coverage) : coverageText)
         }
     }
 
@@ -190,39 +256,41 @@ final class VinylTurntableController {
             return
         }
         let screens = NSScreen.screens
-        let allIDs = screens.compactMap(WallpaperEngine.displayUUID(for:))
-        let mainID = (NSScreen.main ?? screens.first).flatMap(WallpaperEngine.displayUUID(for:))
-        let wanted = Set(VinylDisplayMode.resolved(
-            mode: settings.scene.displayMode,
-            chosenDisplayID: settings.scene.chosenDisplayID,
-            all: allIDs,
-            main: mainID
-        ))
+        let wanted = Set(liveDisplayIDs())
         for (uuid, surface) in surfaces where !wanted.contains(uuid) {
             surface.teardown()
             surfaces.removeValue(forKey: uuid)
+            lastPaintedAnimating.removeValue(forKey: uuid)
         }
         for screen in screens {
             guard let uuid = WallpaperEngine.displayUUID(for: screen),
                   wanted.contains(uuid) else { continue }
-            let surface = surfaces[uuid] ?? VinylTurntableSurface(
-                screen: screen,
-                displayID: uuid,
-                bridge: bridge
-            )
+            let surface = surfaces[uuid] ?? {
+                let created = VinylTurntableSurface(
+                    screen: screen,
+                    displayID: uuid,
+                    bridge: bridge
+                )
+                created.setTransportHandler { [weak self] command in
+                    self?.nowPlayingProbe.sendCommand(command)
+                }
+                return created
+            }()
             surfaces[uuid] = surface
-            if isAnimating != lastPaintedAnimating {
-                lastPaintedAnimating = isAnimating
-                NSLog("vinyl turntable: animating=%@ asleep=%@ reasons=%@",
-                      isAnimating ? "1" : "0", displayAsleep ? "1" : "0",
-                      lastReasons.map(\.rawValue).joined(separator: ","))
+            let displayAnimating = isAnimating(for: uuid)
+            if lastPaintedAnimating[uuid] != displayAnimating {
+                lastPaintedAnimating[uuid] = displayAnimating
+                NSLog("vinyl turntable: animating=%@ asleep=%@ display=%@ reasons=%@",
+                      displayAnimating ? "1" : "0", displayAsleep ? "1" : "0",
+                      String(uuid.suffix(6)),
+                      (reasonsByDisplay[uuid] ?? []).map(\.rawValue).joined(separator: ","))
             }
             surface.update(
                 config: settings.scene,
                 track: latestTrack,
                 artwork: artworkImage,
                 sampledAt: trackSampledAt,
-                animating: isAnimating
+                animating: displayAnimating
             )
             surface.show()
         }
@@ -231,15 +299,16 @@ final class VinylTurntableController {
     private func teardownSurfaces() {
         surfaces.values.forEach { $0.teardown() }
         surfaces.removeAll()
+        lastPaintedAnimating.removeAll()
     }
 
     // MARK: - Timers
 
-    /// Current media poll interval, chosen from what the deck is doing and whether it is covered.
+    /// Current media poll interval. Zero means no media timer: a covered deck reads nothing.
     private var desiredMediaInterval: TimeInterval {
         VinylPollPolicy.mediaInterval(
             isPlaying: latestTrack?.snapshot.isPlaying ?? false,
-            covered: lastReasons.contains(.hidden)
+            covered: isCovered
         )
     }
 
@@ -264,6 +333,7 @@ final class VinylTurntableController {
         if mediaTimer == nil || mediaTimerInterval != desiredMediaInterval {
             scheduleMediaTimer()
         }
+        logPollSignatureIfChanged()
     }
 
     /// Called when the media or guard answer changes: the poll intervals may now be different,
@@ -272,6 +342,17 @@ final class VinylTurntableController {
         guard paintsSurfaces, settings.isEnabled else { return }
         if guardTimerInterval != desiredGuardInterval { scheduleGuardTimer() }
         if mediaTimerInterval != desiredMediaInterval { scheduleMediaTimer() }
+        logPollSignatureIfChanged()
+    }
+
+    private func logPollSignatureIfChanged() {
+        let media = String(format: "%.0fs", desiredMediaInterval)
+        let guardText = String(format: "%.0fs", desiredGuardInterval)
+        let signature = "\(media)|\(guardText)|\(isCovered)"
+        guard signature != lastLoggedPollSignature else { return }
+        lastLoggedPollSignature = signature
+        NSLog("vinyl turntable: poll media=%@ guard=%@ covered=%@",
+              desiredMediaInterval > 0 ? media : "suspended", guardText, isCovered ? "1" : "0")
     }
 
     /// One-shot timers: each fire does its work, then schedules the next fire at the interval the
@@ -283,8 +364,15 @@ final class VinylTurntableController {
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.settings.isEnabled else { return }
+                let wasCovered = self.isCovered
+                if wasCovered { NSLog("vinyl turntable: guard tick (covered)") }
                 let before = self.isAnimating
                 self.sampleGuards()
+                // Coming out from under the windows: the media read was suspended, so read once
+                // now instead of showing an old track until the next media tick.
+                if wasCovered && !self.isCovered {
+                    self.readTrack()
+                }
                 if self.isAnimating != before || self.lastReasons.isEmpty == false {
                     self.rebuildSurfaces()
                 }
@@ -298,8 +386,10 @@ final class VinylTurntableController {
 
     private func scheduleMediaTimer() {
         mediaTimer?.invalidate()
+        mediaTimer = nil
         let interval = desiredMediaInterval
         mediaTimerInterval = interval
+        guard interval > 0 else { return }
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.settings.isEnabled else { return }
@@ -321,6 +411,7 @@ final class VinylTurntableController {
             ) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.settings.isEnabled else { return }
+                    self.sampleGuards()
                     self.rebuildSurfaces()
                 }
             },
@@ -360,8 +451,11 @@ final class VinylTurntableController {
 
     private func guardStateChanged() {
         guard settings.isEnabled else { return }
+        let wasCovered = isCovered
         sampleGuards()
+        if wasCovered && !isCovered { readTrack() }
         rebuildSurfaces()
+        rescheduleTimers()
     }
 
     // MARK: - Persistence

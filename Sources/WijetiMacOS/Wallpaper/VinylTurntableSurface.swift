@@ -34,7 +34,7 @@ final class VinylTurntableSurface {
             screen: screen
         )
         window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        window.collectionBehavior = Self.surfaceCollectionBehavior
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
@@ -103,7 +103,7 @@ final class VinylTurntableSurface {
                 defer: false
             )
             panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
-            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+            panel.collectionBehavior = Self.surfaceCollectionBehavior
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
@@ -140,6 +140,20 @@ final class VinylTurntableSurface {
         lastLoggedSignature = ""
         touchPanel?.orderOut(nil)
         window.orderOut(nil)
+    }
+
+    /// Where a tap on the deck's power, previous or next button is sent.
+    func setTransportHandler(_ handler: @escaping (MediaRemoteCommand) -> Void) {
+        interaction.onTransport = handler
+    }
+
+    /// Where the deck lives among Spaces and full-screen apps. See `VinylSurfaceBehavior`.
+    private static var surfaceCollectionBehavior: NSWindow.CollectionBehavior {
+        var behavior: NSWindow.CollectionBehavior = [.ignoresCycle]
+        if VinylSurfaceBehavior.joinsAllSpaces { behavior.insert(.canJoinAllSpaces) }
+        if VinylSurfaceBehavior.staysFixedInMissionControl { behavior.insert(.stationary) }
+        if !VinylSurfaceBehavior.floatsOverFullScreenApps { behavior.insert(.fullScreenNone) }
+        return behavior
     }
 
     /// The deck's rectangle on screen, in the same units `VinylStageView` lays it out with.

@@ -339,8 +339,10 @@ struct VinylDeckView: View {
                 let angles = motion.render(progress: progress, at: now)
                 // The user's hand sits on top of the automatic motion: scratched degrees add to
                 // the platter angle, and a lifted arm blends away from the groove.
-                let lift = frozenAt == nil ? interaction.resolvedLift(at: now) : 0
-                let platterAngle = angles.platter + interaction.scratchOffset
+                let live = frozenAt == nil
+                let lift = live ? interaction.resolvedLift(at: now) : 0
+                let scratch = live ? interaction.resolvedScratch(at: now) : 0
+                let platterAngle = angles.platter + scratch
                 let armFraction = VinylScratch.armFraction(cued: lift, grooveFraction: angles.armFraction)
 
                 ZStack(alignment: .topLeading) {
@@ -381,11 +383,11 @@ struct VinylDeckView: View {
             }
         }
         .onAppear {
-            motion.sync(isPlaying: isPlaying, animating: animating, at: Date())
+            motion.sync(isPlaying: isPlaying, animating: animating, at: motionSyncDate)
             activity.setSettled(false)
         }
         .onChange(of: isPlaying) { _, playing in
-            motion.sync(isPlaying: playing, animating: animating, at: Date())
+            motion.sync(isPlaying: playing, animating: animating, at: motionSyncDate)
             if playing { activity.setSettled(false) }
         }
         .onChange(of: trackKey) { old, _ in
@@ -420,6 +422,13 @@ struct VinylDeckView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
+    }
+
+    /// A reference snapshot anchors motion a moment before the frozen date, so a playing frame
+    /// shows the platter already turning and the arm on the groove.
+    private var motionSyncDate: Date {
+        guard let frozenAt else { return Date() }
+        return frozenAt.addingTimeInterval(-2.5)
     }
 
     private var accessibilityLabel: String {
@@ -864,6 +873,20 @@ private struct VinylDeckCanvas: View {
                      with: .color(palette.metal))
         context.stroke(Path(ellipseIn: discRect(centre: power, radius: 10 * u)),
                        with: .color(.black.opacity(0.20)), lineWidth: max(0.6, 0.8 * u))
+        // Previous / next buttons. The touch overlay maps taps on these centres (and on the
+        // power lamp) to the system media commands.
+        drawTransportButton(
+            context: &context,
+            centre: CGPoint(x: plinth.maxX - 224 * u, y: plinth.maxY - 42 * u),
+            pointsLeft: true,
+            u: u
+        )
+        drawTransportButton(
+            context: &context,
+            centre: CGPoint(x: plinth.maxX - 184 * u, y: plinth.maxY - 42 * u),
+            pointsLeft: false,
+            u: u
+        )
         context.fill(
             Path(ellipseIn: CGRect(
                 x: plinth.minX + 28 * u,
@@ -901,6 +924,33 @@ private struct VinylDeckCanvas: View {
                 .foregroundStyle(Color.black.opacity(0.34))
         )
         context.draw(wordmark, at: CGPoint(x: plinth.minX + 78 * u, y: plinth.maxY - 24 * u))
+    }
+
+    /// A small round skip button: a triangle and a stop bar, in the plinth's ink.
+    private func drawTransportButton(
+        context: inout GraphicsContext,
+        centre: CGPoint,
+        pointsLeft: Bool,
+        u: CGFloat
+    ) {
+        let radius = 10 * u
+        context.fill(Path(ellipseIn: discRect(centre: centre, radius: radius)),
+                     with: .color(palette.metal))
+        context.stroke(Path(ellipseIn: discRect(centre: centre, radius: radius)),
+                       with: .color(.black.opacity(0.20)), lineWidth: max(0.6, 0.8 * u))
+        let ink = Color.black.opacity(0.58)
+        let direction: CGFloat = pointsLeft ? -1 : 1
+        var triangle = Path()
+        triangle.move(to: CGPoint(x: centre.x - 3.2 * u * direction, y: centre.y - 3.4 * u))
+        triangle.addLine(to: CGPoint(x: centre.x - 3.2 * u * direction, y: centre.y + 3.4 * u))
+        triangle.addLine(to: CGPoint(x: centre.x + 2.4 * u * direction, y: centre.y))
+        triangle.closeSubpath()
+        context.fill(triangle, with: .color(ink))
+        let barX = centre.x + 3.4 * u * direction
+        context.fill(
+            Path(CGRect(x: barX - 0.8 * u, y: centre.y - 3.4 * u, width: 1.6 * u, height: 6.8 * u)),
+            with: .color(ink)
+        )
     }
 
     private func discRect(centre: CGPoint, radius: CGFloat) -> CGRect {

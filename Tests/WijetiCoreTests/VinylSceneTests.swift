@@ -348,7 +348,9 @@ final class VinylSceneTests: XCTestCase {
     func testTheDeckPollsFasterWhilePlayingAndSlowerWhenQuietOrCovered() {
         XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: true, covered: false), 2, accuracy: 0.001)
         XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: false, covered: false), 6, accuracy: 0.001)
-        XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: true, covered: true), 15, accuracy: 0.001)
+        // A covered deck does not read the media source at all; the guard read catches up.
+        XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: true, covered: true), 0, accuracy: 0.001)
+        XCTAssertEqual(VinylPollPolicy.mediaInterval(isPlaying: false, covered: true), 0, accuracy: 0.001)
 
         XCTAssertEqual(VinylPollPolicy.guardInterval(reasons: []), 2, accuracy: 0.001)
         XCTAssertEqual(VinylPollPolicy.guardInterval(reasons: [.hidden]), 15, accuracy: 0.001)
@@ -372,6 +374,69 @@ final class VinylSceneTests: XCTestCase {
         XCTAssertEqual(VinylScratch.armFraction(cued: 0, grooveFraction: 1), 1, accuracy: 0.001)
         XCTAssertEqual(VinylScratch.armFraction(cued: 1, grooveFraction: 1), 0, accuracy: 0.001)
         XCTAssertEqual(VinylScratch.armFraction(cued: 0.5, grooveFraction: 1), 0.5, accuracy: 0.001)
+    }
+
+    // MARK: Per-display coverage
+
+    func testTheGuardReadsTheDecksOwnDisplayNotTheBusiestOne() {
+        let conditions = MachineConditions(
+            coverage: 0.95,
+            displayCoverage: ["desk": 0.10, "laptop": 0.95]
+        )
+        let guards = PlaybackGuards(pauseWhenCovered: true, coverageThreshold: 0.6)
+        XCTAssertEqual(PlaybackGuard.reasons(guards: guards, conditions: conditions, displayID: "desk"), [])
+        XCTAssertEqual(PlaybackGuard.reasons(guards: guards, conditions: conditions, displayID: "laptop"), [.hidden])
+        // No display named, or an unknown one: the worst coverage is still the answer.
+        XCTAssertEqual(PlaybackGuard.reasons(guards: guards, conditions: conditions), [.hidden])
+        XCTAssertEqual(PlaybackGuard.reasons(guards: guards, conditions: conditions, displayID: "gone"), [.hidden])
+        // Reasons that are not about coverage apply to every display.
+        var hot = conditions
+        hot.thermalPressure = true
+        XCTAssertEqual(
+            PlaybackGuard.reasons(guards: guards, conditions: hot, displayID: "desk"),
+            [.thermalPressure]
+        )
+    }
+
+    // MARK: Scratch coast
+
+    func testAReleasedScratchCoastsThenReturnsToThePlaybackPosition() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 500)
+        var rotor = VinylScratchRotor()
+        rotor.begin(at: t0)
+        for step in 0..<10 {
+            rotor.drag(delta: 9, dt: 0.05)
+        }
+        XCTAssertEqual(rotor.offset(at: t0.addingTimeInterval(0.5)), 90, accuracy: 0.001)
+        let speed = rotor.velocity
+        XCTAssertGreaterThan(speed, 100)
+        XCTAssertLessThanOrEqual(speed, VinylScratchRotor.maxVelocity)
+
+        rotor.release(at: t0.addingTimeInterval(0.5))
+        XCTAssertFalse(rotor.isDragging)
+        // Just after release it is still moving forward, faster than the finger left it.
+        let justAfter = rotor.offset(at: t0.addingTimeInterval(0.55))
+        XCTAssertGreaterThan(justAfter, 90)
+        // A moment later it has come back to the playback position.
+        let settled = rotor.offset(at: t0.addingTimeInterval(0.5 + 20 * VinylScratchRotor.returnTime))
+        XCTAssertEqual(settled, 0, accuracy: 0.001)
+
+        // A new drag starts from wherever the coast is now, not from the old base.
+        let now = t0.addingTimeInterval(0.6)
+        let before = rotor.offset(at: now)
+        rotor.begin(at: now)
+        XCTAssertEqual(rotor.offset(at: now), before, accuracy: 0.001)
+        XCTAssertTrue(rotor.isDragging)
+    }
+
+    // MARK: Spaces and full-screen apps
+
+    func testTheDeckLivesOnTheDesktopAndStaysOutOfFullScreenApps() {
+        XCTAssertTrue(VinylSurfaceBehavior.joinsAllSpaces)
+        XCTAssertTrue(VinylSurfaceBehavior.staysFixedInMissionControl)
+        XCTAssertFalse(VinylSurfaceBehavior.floatsOverFullScreenApps)
+        XCTAssertFalse(VinylSurfaceBehavior.takesFocusFromOtherApps)
+        XCTAssertTrue(VinylSurfaceBehavior.roomPassesClicksThrough)
     }
 
     func testVinylDoesNotTouchOtherRoles() {

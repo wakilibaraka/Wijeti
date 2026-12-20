@@ -11,6 +11,30 @@ import WijetiCore
 enum DesktopGuardSampler {
     /// The worst coverage across the displays, 0…1.
     static func sampleCoverage() -> Double {
+        let byDisplay = sampleCoverageByDisplay()
+        if byDisplay.isEmpty { return 0 }
+        return byDisplay.values.max() ?? 0
+    }
+
+    /// Coverage for each connected display, keyed by its UUID, so a surface on one screen reads
+    /// only its own coverage. The calculator already drops windows that do not touch a display,
+    /// so every display is measured against the same window list.
+    static func sampleCoverageByDisplay() -> [String: Double] {
+        let windows = occludingWindows()
+        let ignored = Set(DesktopVideoUserDefaultsStrings.ignoredApps.map { $0.lowercased() })
+        var byDisplay: [String: Double] = [:]
+        for screen in NSScreen.screens {
+            guard let uuid = WallpaperEngine.displayUUID(for: screen) else { continue }
+            let report = OcclusionCalculator.report(
+                display: screen.frame, windows: windows, ignored: ignored
+            )
+            byDisplay[uuid] = report.coverage
+        }
+        return byDisplay
+    }
+
+    /// Every on-screen normal window that could cover a display, in Cocoa (bottom-left) frames.
+    private static func occludingWindows() -> [OccludingWindow] {
         let mainHeight = NSScreen.screens.first?.frame.maxY ?? 0
         let info = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
@@ -31,11 +55,7 @@ enum DesktopGuardSampler {
                                    width: rect.width, height: rect.height)
             windows.append(OccludingWindow(frame: converted, bundleID: bundleID, ownerName: owner))
         }
-        let ignored = Set(DesktopVideoUserDefaultsStrings.ignoredApps.map { $0.lowercased() })
-        let reports = NSScreen.screens.map { screen in
-            OcclusionCalculator.report(display: screen.frame, windows: windows, ignored: ignored)
-        }
-        return OcclusionCalculator.worstCoverage(reports)
+        return windows
     }
 
     static var isUnderThermalPressure: Bool {
@@ -48,12 +68,15 @@ enum DesktopGuardSampler {
     }
 
     static func conditions() -> MachineConditions {
-        MachineConditions(
+        let byDisplay = sampleCoverageByDisplay()
+        let worst = byDisplay.isEmpty ? sampleCoverage() : (byDisplay.values.max() ?? 0)
+        return MachineConditions(
             onBattery: onBatteryPower(),
             lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
             thermalPressure: isUnderThermalPressure,
             cameraInUse: CameraActivity.isCameraInUse,
-            coverage: sampleCoverage()
+            coverage: worst,
+            displayCoverage: byDisplay
         )
     }
 }

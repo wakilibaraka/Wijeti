@@ -147,8 +147,10 @@ public enum VinylPollPolicy {
     /// Covered by windows: nothing is visible, so only look now and then.
     public static let coveredInterval: TimeInterval = 15.0
 
+    /// Media read interval. Zero means no timer: a covered deck does not read the media source
+    /// at all, and reads once more when coverage clears (see `guardInterval`).
     public static func mediaInterval(isPlaying: Bool, covered: Bool) -> TimeInterval {
-        if covered { return coveredInterval }
+        if covered { return 0 }
         return isPlaying ? activeInterval : quietMediaInterval
     }
 
@@ -186,5 +188,57 @@ public enum VinylScratch {
     public static func armFraction(cued: Double, grooveFraction: Double) -> Double {
         let lifted = grooveFraction * (1 - min(max(cued, 0), 1))
         return lifted
+    }
+}
+
+/// The degrees a scratch adds to the platter, with a short coast after release.
+///
+/// While the finger is down, `drag` moves the offset directly. On release the record keeps some
+/// of its speed and then eases back to the playback position, so the label does not stay
+/// permanently out of step with the song and the deck feels like a record, not a slider.
+///
+/// offset(t) = (base + velocity · t) · e^(−t / τ), which equals `base` at release, coasts
+/// forward for a moment, and returns to zero as t grows.
+public struct VinylScratchRotor: Equatable, Sendable {
+    /// Time constant for the return to the playback position.
+    public static let returnTime: Double = 1.2
+    /// Fastest coast allowed, in degrees per second, so a wild flick does not spin the label.
+    public static let maxVelocity: Double = 360
+
+    public private(set) var base: Double = 0
+    public private(set) var velocity: Double = 0
+    public private(set) var releasedAt: Date?
+
+    public init() {}
+
+    public var isDragging: Bool { releasedAt == nil }
+
+    /// Starts a drag: any coast in progress ends where it is now.
+    public mutating func begin(at date: Date) {
+        base = offset(at: date)
+        velocity = 0
+        releasedAt = nil
+    }
+
+    /// Moves the scratch while the finger is down. `delta` is the change since the last call,
+    /// and `dt` the time since the last call, used to estimate release speed.
+    public mutating func drag(delta: Double, dt: TimeInterval) {
+        base += delta
+        if dt > 0.001 {
+            let instant = delta / dt
+            // A smooth estimate, so one jittery event does not become the release speed.
+            velocity = min(max(velocity * 0.5 + instant * 0.5, -Self.maxVelocity), Self.maxVelocity)
+        }
+    }
+
+    public mutating func release(at date: Date) {
+        releasedAt = date
+    }
+
+    /// The offset right now, in degrees.
+    public func offset(at date: Date) -> Double {
+        guard let releasedAt else { return base }
+        let t = max(0, date.timeIntervalSince(releasedAt))
+        return (base + velocity * t) * exp(-t / Self.returnTime)
     }
 }

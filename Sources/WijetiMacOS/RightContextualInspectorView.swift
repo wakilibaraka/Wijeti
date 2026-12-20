@@ -353,7 +353,7 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
     private var vinylPanel: some View {
         let scene = desktop.vinyl.scene
         return VStack(alignment: .leading, spacing: 10) {
-            inspectorRow("Scene") {
+            inspectorRow(WijetiL10n.localized(.vinylPanelScene)) {
                 Picker("Vinyl scene", selection: Binding(
                     get: { scene.variant },
                     set: { variant in desktop.updateVinyl { $0.scene.variant = variant } }
@@ -367,23 +367,23 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 .frame(width: 148)
             }
 
-            BentoToggleRow(title: "Hide Background", isOn: Binding(
+            BentoToggleRow(title: WijetiL10n.localized(.vinylPanelHideBackground), isOn: Binding(
                 get: { scene.hideBackground || scene.variant == .turntableOnly },
                 set: { on in desktop.updateVinyl { $0.scene.hideBackground = on } }
             ))
 
-            BentoToggleRow(title: "Album Stand", isOn: Binding(
+            BentoToggleRow(title: WijetiL10n.localized(.vinylPanelAlbumStand), isOn: Binding(
                 get: { scene.showAlbumStand },
                 set: { on in desktop.updateVinyl { $0.scene.showAlbumStand = on } }
             ))
 
-            BentoToggleRow(title: "Now Playing Label", isOn: Binding(
+            BentoToggleRow(title: WijetiL10n.localized(.vinylPanelNowPlayingLabel), isOn: Binding(
                 get: { scene.showNowPlayingStrip },
                 set: { on in desktop.updateVinyl { $0.scene.showNowPlayingStrip = on } }
             ))
 
             BentoSliderRow(
-                title: "Scale",
+                title: WijetiL10n.localized(.vinylPanelScale),
                 valueText: String(format: "%.2f×", scene.clampedScale),
                 value: Binding(
                     get: { scene.turntableScale },
@@ -394,13 +394,13 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
             )
 
             if desktop.connectedDisplays.count > 1 {
-                inspectorRow("Display") {
+                inspectorRow(WijetiL10n.localized(.vinylPanelDisplay)) {
                     Picker("Vinyl display", selection: Binding(
                         get: { scene.displayMode },
                         set: { mode in desktop.updateVinyl { $0.scene.displayMode = mode } }
                     )) {
                         ForEach(VinylDisplayMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
+                            Text(vinylDisplayTitle(mode)).tag(mode)
                         }
                     }
                     .labelsHidden()
@@ -410,7 +410,7 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 if scene.displayMode == .chosen {
                     let displays = desktop.connectedDisplays
                     let current = scene.chosenDisplayID ?? displays.first?.uuid ?? ""
-                    inspectorRow("On") {
+                    inspectorRow(WijetiL10n.localized(.vinylPanelOnDisplay)) {
                         Picker("Vinyl display", selection: Binding(
                             get: { current },
                             set: { id in desktop.updateVinyl { $0.scene.chosenDisplayID = id } }
@@ -426,19 +426,19 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 }
             }
 
-            BentoToggleRow(title: "Touch the deck (scratch, cue arm)", isOn: Binding(
+            BentoToggleRow(title: WijetiL10n.localized(.vinylPanelTouch), isOn: Binding(
                 get: { scene.allowsTouch },
                 set: { on in desktop.updateVinyl { $0.scene.allowsTouch = on } }
             ))
 
             Divider().overlay(AppColor.bentoHairline(isDark: isDark))
 
-            BentoToggleRow(title: "Vinyl Turntable", isOn: Binding(
+            BentoToggleRow(title: WijetiL10n.localized(.vinylPanelTitle), isOn: Binding(
                 get: { desktop.vinyl.isEnabled },
                 set: { on in desktop.setVinylEnabled(on) }
             ))
 
-            Text(String(format: "%.2f rpm · artwork from Music and Spotify", scene.clampedRPM))
+            Text(WijetiL10n.localized(.vinylPanelRpmNote, ["rpm": String(format: "%.2f", scene.clampedRPM)]))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
@@ -453,19 +453,19 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
     @ViewBuilder
     private var vinylGuards: some View {
         let guards = desktop.vinyl.guards
-        Text("Auto-pause")
+        Text(WijetiL10n.localized(.vinylPanelAutoPause))
             .font(.caption.weight(.semibold))
-        Text("Stops the deck while the desktop is covered, or while the Mac needs the cycles. It resumes as soon as the condition clears.")
+        Text(WijetiL10n.localized(.vinylPanelAutoPauseNote))
             .font(.caption2)
             .foregroundStyle(.secondary)
 
-        BentoToggleRow(title: "Pause when covered", isOn: Binding(
+        BentoToggleRow(title: WijetiL10n.localized(.vinylPanelPauseWhenCovered), isOn: Binding(
             get: { desktop.vinyl.guards.pauseWhenCovered },
             set: { on in desktop.updateVinyl { $0.guards.pauseWhenCovered = on } }
         ))
         if guards.pauseWhenCovered {
             BentoSliderRow(
-                title: "Covered",
+                title: WijetiL10n.localized(.vinylPanelCovered),
                 valueText: "\(Int((guards.clampedThreshold * 100).rounded()))%",
                 value: Binding(
                     get: { guards.clampedThreshold },
@@ -475,19 +475,19 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
                 step: 0.05
             )
         }
-        BentoToggleRow(title: "Pause on battery", isOn: Binding(
+        BentoToggleRow(title: WijetiL10n.localized(.vinylPanelPauseOnBattery), isOn: Binding(
             get: { desktop.vinyl.guards.pauseOnBattery },
             set: { on in desktop.updateVinyl { $0.guards.pauseOnBattery = on } }
         ))
-        BentoToggleRow(title: "Pause in Low Power Mode", isOn: Binding(
+        BentoToggleRow(title: WijetiL10n.localized(.vinylPanelPauseLowPower), isOn: Binding(
             get: { desktop.vinyl.guards.pauseInLowPowerMode },
             set: { on in desktop.updateVinyl { $0.guards.pauseInLowPowerMode = on } }
         ))
-        BentoToggleRow(title: "Pause under thermal pressure", isOn: Binding(
+        BentoToggleRow(title: WijetiL10n.localized(.vinylPanelPauseThermal), isOn: Binding(
             get: { desktop.vinyl.guards.pauseUnderThermalPressure },
             set: { on in desktop.updateVinyl { $0.guards.pauseUnderThermalPressure = on } }
         ))
-        BentoToggleRow(title: "Pause while the camera is in use", isOn: Binding(
+        BentoToggleRow(title: WijetiL10n.localized(.vinylPanelPauseCamera), isOn: Binding(
             get: { desktop.vinyl.guards.pauseWhileCameraInUse },
             set: { on in desktop.updateVinyl { $0.guards.pauseWhileCameraInUse = on } }
         ))
@@ -495,14 +495,32 @@ struct RightContextualInspectorView<PreviewContent: View, WidgetActionsContent: 
         if desktop.vinyl.isEnabled {
             let reasons = desktop.vinylPauseReasons
             if reasons.isEmpty {
-                Text("Deck free. " + String(format: "%.0f%% of the busiest display is covered.", desktop.vinylCoverage * 100))
+                Text(WijetiL10n.localized(.vinylPanelDeckFree, ["percent": String(format: "%.0f", desktop.vinylCoverage * 100)]))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Deck paused: " + reasons.map(\.title).joined(separator: ", "))
+                Text(WijetiL10n.localized(.vinylPanelDeckPaused, ["reasons": reasons.map(vinylReasonTitle).joined(separator: ", ")]))
                     .font(.caption2)
                     .foregroundStyle(AppTone.warning.color)
             }
+        }
+    }
+
+    private func vinylDisplayTitle(_ mode: VinylDisplayMode) -> String {
+        switch mode {
+        case .main: return WijetiL10n.localized(.vinylPanelDisplayMain)
+        case .all: return WijetiL10n.localized(.vinylPanelDisplayAll)
+        case .chosen: return WijetiL10n.localized(.vinylPanelDisplayChosen)
+        }
+    }
+
+    private func vinylReasonTitle(_ reason: PauseReason) -> String {
+        switch reason {
+        case .hidden: return WijetiL10n.localized(.vinylPauseReasonHidden)
+        case .battery: return WijetiL10n.localized(.vinylPauseReasonBattery)
+        case .lowPowerMode: return WijetiL10n.localized(.vinylPauseReasonLowPower)
+        case .thermalPressure: return WijetiL10n.localized(.vinylPauseReasonThermal)
+        case .camera: return WijetiL10n.localized(.vinylPauseReasonCamera)
         }
     }
 
