@@ -6,6 +6,8 @@ import Foundation
 /// the review-locale QA diagnostic can cross-check coverage.
 enum WijetiLocalizedStrings {
     enum Key: String, CaseIterable {
+        case shareInlineWidgets = "Share clock and day progress with KatiKati"
+
         // MARK: Tray menu
         case trayMenuTitle = "Wijeti"
         case trayOpen = "Open Wijeti"

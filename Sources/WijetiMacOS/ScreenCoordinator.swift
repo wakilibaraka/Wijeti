@@ -1654,7 +1654,8 @@ public final class ScreenCoordinator {
             overlap: placement.overlap.rawValue
         )
         let screens = NSScreen.screens
-        let sharesInline = (defaults.object(forKey: InlineWidgetKind.sharingKey) as? Bool) ?? true
+        // Opt-in: the Settings toggle defaults to off, so an unset key must not share inline widgets.
+        let sharesInline = defaults.bool(forKey: InlineWidgetKind.sharingKey)
         var publications: [WidgetPublication] = []
         for (key, entry) in nativeCanvases.sorted(by: { $0.key < $1.key }) {
             guard let screenID = Int(key.split(separator: "-").first ?? ""),

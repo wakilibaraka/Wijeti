@@ -23,6 +23,16 @@ final class WijetiBridgeTests: XCTestCase {
 
     // MARK: Round trips
 
+    func testInlineWidgetCapabilityRoundTripsAndOldOrUnknownEntriesAreIgnored() throws {
+        let decoder = JSONDecoder()
+        let data = Data(#"{"id":"old","title":"Old","hidden":false,"screens":[],"inBackground":false}"#.utf8)
+        XCTAssertNil(try decoder.decode(WidgetPublication.self, from: data).inlineKind)
+        var widget = WidgetPublication(id: "a", inlineKind: .dayProgress)
+        XCTAssertEqual(try decoder.decode(WidgetPublication.self, from: JSONEncoder().encode(widget)).inlineKind, .dayProgress)
+        widget.inlineRenderer = "future"
+        XCTAssertNil(try decoder.decode(WidgetPublication.self, from: JSONEncoder().encode(widget)).inlineKind)
+    }
+
     func testKatiKatiStateRoundTrips() throws {
         let state = KatiKatiBridgeState(
             peer: peer(41, BridgeContract.katiKatiBundleID),
