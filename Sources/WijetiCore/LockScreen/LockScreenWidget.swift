@@ -5,6 +5,7 @@ import Foundation
 /// The kinds live in `WijetiCore` rather than the AppKit layer so presets, the settings file and
 /// the studio can be described and tested without a screen.
 public enum LockScreenWidget: String, Codable, CaseIterable, Identifiable, Sendable {
+    case clock
     case calendar
     case weather
     case music
@@ -12,10 +13,13 @@ public enum LockScreenWidget: String, Codable, CaseIterable, Identifiable, Senda
     case nextEvent
     case glances
 
+    public static let defaultCards: [Self] = allCases.filter { $0 != .clock }
+
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
+        case .clock: return "Clock"
         case .calendar: return "Calendar"
         case .weather: return "Weather"
         case .music: return "Now playing"
@@ -27,6 +31,7 @@ public enum LockScreenWidget: String, Codable, CaseIterable, Identifiable, Senda
 
     public var detail: String {
         switch self {
+        case .clock: return "Local time, updated every minute."
         case .calendar: return "The date plus the next events and holidays, up to three."
         case .weather: return "Temperature and place, as KatiKati reports them."
         case .music: return "Title and artist of what is playing."
@@ -39,6 +44,7 @@ public enum LockScreenWidget: String, Codable, CaseIterable, Identifiable, Senda
     /// SF Symbol the studio lists the card under.
     public var symbol: String {
         switch self {
+        case .clock: return "clock"
         case .calendar: return "calendar"
         case .weather: return "cloud.sun.fill"
         case .music: return "music.note"

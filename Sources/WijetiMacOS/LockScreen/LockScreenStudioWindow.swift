@@ -116,7 +116,7 @@ final class LockScreenStudioModel: ObservableObject {
     }
 
     func reset() {
-        settings.widgets = LockScreenWidget.allCases
+        settings.widgets = LockScreenWidget.defaultCards
         settings.layout = LockScreenLayout()
         commit()
     }

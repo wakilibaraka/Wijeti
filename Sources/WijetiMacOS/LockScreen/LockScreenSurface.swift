@@ -164,7 +164,7 @@ private struct StackSizeKey: PreferenceKey {
     }
 }
 
-/// Cards only: no clock, no full-screen dim. This composites over the real lock UI, so anything
+/// Cards only, with no full-screen dim. This composites over the real lock UI, so anything
 /// else would cover what the user needs to read or type.
 struct LockScreenCardStack: View {
     let snapshot: LockScreenSnapshot
@@ -203,6 +203,22 @@ struct LockScreenCardStack: View {
     @ViewBuilder
     private func cardView(for widget: LockScreenWidget) -> some View {
         switch widget {
+        case .clock:
+            card(style: style(for: .clock)) {
+                TimelineView(.everyMinute) { context in
+                    if case let .clock(time, date) = NativeWidgetModel.content(
+                        for: .digitalClock, data: NativeWidgetData(), at: context.date
+                    ) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(time)
+                                .font(.system(size: 34, weight: .light, design: .rounded))
+                                .monospacedDigit()
+                            Text(date)
+                                .font(.caption)
+                        }
+                    }
+                }
+            }
         case .calendar:
             calendarCard
         case .weather:

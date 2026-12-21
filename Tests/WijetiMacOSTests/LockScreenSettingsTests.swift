@@ -9,11 +9,30 @@ final class LockScreenSettingsTests: XCTestCase {
     }
 
     /// Every file written before the cards were selectable means "show them all" — not "show none".
+    func testClockIsOptInAndSurvivesSettingsRoundTrip() throws {
+        XCTAssertFalse(LockScreenSettings().shows(.clock))
+        let settings = LockScreenSettings(enabled: true, widgets: [.clock])
+        let decoded = try JSONDecoder().decode(LockScreenSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertTrue(decoded.shows(.clock))
+
+        // Shared clock formatter produces the same time/date strings for desktop and lock screen.
+        let sample = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = NativeWidgetModel.content(for: .digitalClock, data: NativeWidgetData(), at: sample, use24Hour: true)
+        let second = NativeWidgetModel.content(for: .digitalClock, data: NativeWidgetData(), at: sample, use24Hour: true)
+        XCTAssertEqual(first, second)
+        if case let .clock(time, date) = first {
+            XCTAssertFalse(time.isEmpty)
+            XCTAssertFalse(date.isEmpty)
+        } else {
+            XCTFail("expected clock content")
+        }
+    }
+
     func testFileWithoutCardsShowsThemAll() throws {
         let settings = try decode(#"{"enabled":true,"detail":"titles"}"#)
         XCTAssertTrue(settings.enabled)
         XCTAssertEqual(settings.detail, .titles)
-        XCTAssertEqual(settings.widgets, LockScreenWidget.allCases)
+        XCTAssertEqual(settings.widgets, LockScreenWidget.defaultCards)
         XCTAssertTrue(settings.shows(.calendar))
     }
 

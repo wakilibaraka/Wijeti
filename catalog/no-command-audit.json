@@ -1,13 +1,13 @@
 {
   "generatedAt": "2026-12-03T13:02:27.562Z",
   "sourceCommit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b",
-  "totalWidgets": 555,
-  "noCommand": 179,
+  "totalWidgets": 549,
+  "noCommand": 177,
   "verdicts": {
     "explicit-empty": 44,
     "no-command-key": 38,
     "function-command": 44,
-    "unreadable-source": 48,
+    "unreadable-source": 46,
     "unresolved-expression": 5
   },
   "entries": [
@@ -30,7 +30,7 @@
     },
     {
       "id": "uebersicht-aerial",
-      "name": "Aerial - Apple TV Screensavers for \u00dcbersicht",
+      "name": "Aerial - Apple TV Screensavers for Übersicht",
       "entry": "aerial.jsx",
       "entryType": "jsx",
       "commandKind": "none",
@@ -304,7 +304,7 @@
       "verdict": "function-command",
       "filesScanned": 1,
       "evidence": [
-        "capsules-connexions.widget/openports.jsx:265: command = dispatch => { if (enCours) return; // la collecte pr\u00e9c\u00e9dente n'est pas finie (r\u00e9seau lent) : on attend enCours = true; r"
+        "capsules-connexions.widget/openports.jsx:265: command = dispatch => { if (enCours) return; // la collecte précédente n'est pas finie (réseau lent) : on attend enCours = true; r"
       ],
       "refresh": null,
       "anchor": "top-left",
@@ -378,7 +378,7 @@
     },
     {
       "id": "widget-styl",
-      "name": "Chiffre d'affaires \u2014 Stark",
+      "name": "Chiffre d'affaires — Stark",
       "entry": "index.jsx",
       "entryType": "jsx",
       "commandKind": "none",
@@ -666,7 +666,7 @@
     },
     {
       "id": "uebersicht-fetch",
-      "name": "Fetch for \u00dcbersicht",
+      "name": "Fetch for Übersicht",
       "entry": "fetch.widget/fetch.jsx",
       "entryType": "jsx",
       "commandKind": "function",
@@ -864,7 +864,7 @@
     },
     {
       "id": "ubersicht_google_calendar",
-      "name": "Google Calendar widget for \u00dcbersicht",
+      "name": "Google Calendar widget for Übersicht",
       "entry": null,
       "entryType": "unknown",
       "commandKind": "none",
@@ -1519,7 +1519,7 @@
       "verdict": "function-command",
       "filesScanned": 1,
       "evidence": [
-        "Weather.jsx:104: command = (dispatch) => { geolocation.getCurrentPosition( (geo) => { console.log('\ud83d\ude80 ~ command ~ geo', geo) const { country, state"
+        "Weather.jsx:104: command = (dispatch) => { geolocation.getCurrentPosition( (geo) => { console.log('🚀 ~ command ~ geo', geo) const { country, state"
       ],
       "refresh": "1800000 ms",
       "anchor": "bottom-right",
@@ -2293,7 +2293,7 @@
     },
     {
       "id": "ubersicht-time-remaining",
-      "name": "Time Remaining \ud83d\udc80",
+      "name": "Time Remaining 💀",
       "entry": "TimeRemaining.jsx",
       "entryType": "jsx",
       "commandKind": "function",
@@ -2405,7 +2405,7 @@
     },
     {
       "id": "video-widget",
-      "name": "\u00dcbersicht Video Widget",
+      "name": "Übersicht Video Widget",
       "entry": "ubersicht-video-widget.widget/ubersicht-video-widget.coffee",
       "entryType": "coffee",
       "commandKind": "none",
@@ -2420,7 +2420,7 @@
     },
     {
       "id": "youtube-video",
-      "name": "\u00dcbersicht YouTube Video Widget",
+      "name": "Übersicht YouTube Video Widget",
       "entry": "ubersicht-youtube-video.widget/ubersicht-youtube-video.coffee",
       "entryType": "coffee",
       "commandKind": "none",

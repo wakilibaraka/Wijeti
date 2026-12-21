@@ -183,9 +183,14 @@ time and `release.sh` builds both.
 ```sh
 git clone https://github.com/wakilibaraka/Wijeti.git && cd Wijeti
 ./Scripts/build-runtime.sh                 # once: assembles server/release (Node + widget engine)
-ARCH=arm64 ./Scripts/build-app.sh          # or ARCH=x86_64 → build/<arch>/Wijeti.app
-cp -R build/arm64/Wijeti.app /Applications/
+ARCH=arm64 ./Scripts/install-local.sh      # or ARCH=x86_64 → signed install to /Applications
 ```
+
+After the signed replacement is verified, `install-local.sh` runs KatiKati's shared duplicate
+check (`Scripts/check_local_app_bundles.swift`). It keeps one signed copy each of Wijeti and
+KatiKati in `/Applications` and moves inactive duplicates to the Trash. A duplicate signed with a
+different certificate, and any running copy, is left in place and reported. Set `KATIKATI_REPO`
+if the KatiKati checkout is not at `~/Desktop/KatiKati` or beside this repository. The check does not change app data, settings, or macOS permissions.
 
 `build-app.sh` ad-hoc signs by default and keeps `com.apple.security.cs.disable-library-validation`
 (without it the bundled Node aborts loading `fsevents.node` with a Team-ID mismatch). Set

@@ -312,8 +312,8 @@ public final class HostApp {
         }
         if imported.wallpaperEnabled || imported.wallpaperMode != nil || imported.wallpaperFolder != nil {
             wallpaper.update { settings in
-                if let raw = imported.wallpaperMode, let mode = WallpaperMode(rawValue: raw) {
-                    settings.mode = mode
+                if imported.wallpaperEnabled {
+                    settings.mode = WallpaperMode(rawValue: imported.wallpaperMode ?? "") ?? .both
                 }
                 if let folder = imported.wallpaperFolder { settings.folderPath = folder }
                 if let terrain = imported.wallpaperTerrain { settings.terrain = terrain }

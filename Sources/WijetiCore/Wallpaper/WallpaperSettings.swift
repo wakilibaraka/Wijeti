@@ -113,6 +113,13 @@ public final class WallpaperSettingsStore {
 /// `.released` forward.
 public struct WallpaperCapture: Codable, Equatable, Sendable {
     public var originalURLsByDisplayUUID: [String: String]
+    public private(set) var sceneDisplayOrder: [String]?
+
+    /// Keeps the slot of an unplugged display available when it reconnects.
+    public mutating func registerSceneDisplays(_ displayUUIDs: [String]) {
+        let known = sceneDisplayOrder ?? []
+        sceneDisplayOrder = known + Set(displayUUIDs).subtracting(known).sorted()
+    }
 
     public init(originalURLsByDisplayUUID: [String: String] = [:]) {
         self.originalURLsByDisplayUUID = originalURLsByDisplayUUID
@@ -125,6 +132,12 @@ public struct WallpaperCapture: Codable, Equatable, Sendable {
     public mutating func capture(displayUUID: String, url: String) {
         guard originalURLsByDisplayUUID[displayUUID] == nil else { return }
         originalURLsByDisplayUUID[displayUUID] = url
+    }
+
+    /// Releases a display's captured original after it has been restored or handed back to a
+    /// user-chosen picture, while keeping `sceneDisplayOrder` intact across reconnects.
+    public mutating func releaseOriginal(forDisplayUUID uuid: String) {
+        originalURLsByDisplayUUID.removeValue(forKey: uuid)
     }
 
     /// Takes the hand-off's URLs verbatim. Returns the displays it learned about.
@@ -189,6 +202,11 @@ public final class WallpaperCaptureStore {
         let ext = originalURL.pathExtension.isEmpty ? "img" : originalURL.pathExtension
         let stem = url.deletingPathExtension().lastPathComponent
         return backupDirectoryURL.appendingPathComponent("\(stem)-\(safeUUID).\(ext)")
+    }
+
+    public func removeBackup(forDisplayUUID uuid: String, originalURL: URL) {
+        let backup = backupURL(forDisplayUUID: uuid, originalURL: originalURL)
+        try? FileManager.default.removeItem(at: backup)
     }
 
     private func backupOriginalIfNeeded(displayUUID: String, urlString: String) {

@@ -1,19 +1,19 @@
 {
-  "minWidgets": 555,
-  "minKatikati": 6,
-  "minHosted": 6,
+  "minWidgets": 549,
+  "minKatikati": 0,
+  "minHosted": 0,
   "minOfficial": 197,
-  "minThumbnails": 515,
+  "minThumbnails": 509,
   "categoryMinimums": {
     "Clock & Calendar": 113,
-    "System & Telemetry": 91,
+    "System & Telemetry": 89,
     "Weather": 50,
     "Now Playing & Media": 61,
     "Network & IP": 33,
-    "Productivity & Tasks": 79,
+    "Productivity & Tasks": 76,
     "Finance & Crypto": 32,
     "Developer & Git": 33,
-    "Minimal & Quotes": 21,
+    "Minimal & Quotes": 20,
     "Other": 41
   }
 }

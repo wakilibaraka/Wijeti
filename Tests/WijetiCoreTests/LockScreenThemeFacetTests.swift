@@ -12,7 +12,7 @@ final class LockScreenThemeFacetTests: XCTestCase {
 
     func testFacetDefaultsWhenKeysAreMissing() throws {
         let facet = try decodeFacet("{}")
-        XCTAssertEqual(facet.widgets, LockScreenWidget.allCases)
+        XCTAssertEqual(facet.widgets, LockScreenWidget.defaultCards)
         XCTAssertEqual(facet.cardStyle, .frosted)
         XCTAssertTrue(facet.cardStyles.isEmpty)
         // A missing key never swaps the desktop picture on its own; this agrees with

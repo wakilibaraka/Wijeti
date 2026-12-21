@@ -30,3 +30,15 @@ metadata and preview assets only.
 
 4. Run `bun Scripts/validate-catalog.mjs --check` and commit the manifest, file
    and preview together.
+
+## Still photo folders
+
+In Wallpaper → Still, choose and review a folder of JPEGs. Use `dawn.jpg`,
+`day.jpg`, `golden.jpg`, `dusk.jpg`, `night.jpg`, and `default.jpg`.
+The review shows the exported dimensions. Record the source, license, credit,
+and original pixel dimensions alongside the photos so an upscale can be traced
+back to its master. Use image-only masters with clean skies and foregrounds.
+Clocks, dates, weather and music belong in Wijeti's widget layers.
+
+KatiKati's experimental Aesthetic JPGs are visual references. Their exports
+contain baked-in UI. Leave them outside Wijeti's built-in packs.

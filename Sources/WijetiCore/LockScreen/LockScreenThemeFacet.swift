@@ -58,7 +58,7 @@ public struct LockScreenThemeFacet: Codable, Equatable, Sendable {
     public var archetype: LockSceneArchetype?
 
     public init(
-        widgets: [LockScreenWidget] = LockScreenWidget.allCases,
+        widgets: [LockScreenWidget] = LockScreenWidget.defaultCards,
         layout: LockScreenLayout = LockScreenLayout(),
         cardStyle: LockScreenCardStyle = .frosted,
         cardStyles: [String: LockScreenCardStyle] = [:],
@@ -95,7 +95,7 @@ public struct LockScreenThemeFacet: Codable, Equatable, Sendable {
                 .compactMap(LockScreenWidget.init(rawValue:))
                 .filter { seen.insert($0).inserted }
         } else {
-            widgets = LockScreenWidget.allCases
+            widgets = LockScreenWidget.defaultCards
         }
         layout = (try c.decodeIfPresent(LockScreenLayout.self, forKey: .layout) ?? LockScreenLayout())
             .clamped()

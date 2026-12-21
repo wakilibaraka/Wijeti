@@ -20,8 +20,8 @@ enum TerrainWallpaperRenderer {
     /// name: same pixels, new URL, so a forced re-apply is not silently ignored.
     static func materialize(environment: WallpaperEnvironment, atmosphere: SkyAtmosphere, key: String,
                             size: CGSize, generation: Int, latitude: Double? = nil, longitude: Double? = nil,
-                            date: Date = Date()) -> URL? {
-        guard let dir = directory() else { return nil }
+                            date: Date = Date(), outputDirectory: URL? = nil) -> URL? {
+        guard let dir = outputDirectory ?? directory() else { return nil }
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         let coordinateKey = "\(Int((latitude ?? 0) * 1000))-\(Int((longitude ?? 0) * 1000))"
         let base = "\(key)-\(width)x\(height)-\(coordinateKey)-\(WallpaperFrameSignature.of(environment, atmosphere))"
@@ -34,7 +34,6 @@ enum TerrainWallpaperRenderer {
             CGImageDestinationAddImage(dest, image, nil)
             guard CGImageDestinationFinalize(dest) else { return nil }
         }
-        cleanLegacyOnce()
         guard generation > 0 else { return source }
         let copy = dir.appendingPathComponent("\(base)-g\(generation).png")
         if !FileManager.default.fileExists(atPath: copy.path) {
@@ -56,19 +55,6 @@ enum TerrainWallpaperRenderer {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? now
             if modified < cutoff { try? FileManager.default.removeItem(at: url) }
         }
-    }
-
-    /// The pre-DW-7 renders are retired once, after a frame exists in the new cache, and only when they carry
-    /// this renderer's own names — the Sky pack beside them is the user's simple wallpapers.
-    private static let legacyLock = NSLock()
-    private static var didCleanLegacy = false
-    private static func cleanLegacyOnce() {
-        let shouldClean = legacyLock.withLock {
-            guard !didCleanLegacy else { return false }
-            didCleanLegacy = true
-            return true
-        }
-        _ = shouldClean
     }
 
     static func render(environment: WallpaperEnvironment, atmosphere: SkyAtmosphere,

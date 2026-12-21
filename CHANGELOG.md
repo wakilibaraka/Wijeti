@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Still wallpaper previews each display's scene before activation and remembers display assignments
+  across reconnects. Wijeti waits for a running KatiKati to release the wallpaper, saves restore
+  assets before painting, and respects desktop pictures changed outside the session.
+- The lock-screen studio has an opt-in Clock card. The still-photo folder review shows exported
+  image dimensions before applying a pack.
+
 Interactive desktop layout editing, follow-ups.
 
 - Edit Desktop Layout (⌘E): select a widget for eight resize handles and a toolbar (lock, scale,

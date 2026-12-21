@@ -2,8 +2,9 @@
 /**
  * Sync the community widget catalog.
  *
- *   bun Scripts/sync-community-widgets.mjs           # sync (cached, resumable)
- *   bun Scripts/sync-community-widgets.mjs --check   # validate catalog on disk
+ *   bun Scripts/sync-community-widgets.mjs             # sync (cached, resumable)
+ *   bun Scripts/sync-community-widgets.mjs --check     # validate catalog on disk
+ *   bun Scripts/sync-community-widgets.mjs --reconcile # rebuild derived metadata from widgets.json
  *
  * Sources:
  *   1. tracesof.net/uebersicht-widgets/widgets.json  (the published gallery feed)
@@ -1308,6 +1309,108 @@ async function sync() {
   report(catalog);
 }
 
+/// Rebuilds index, audit, and source counters from the existing widgets.json without touching
+/// the network or the widget list. Used after a deliberate local catalog edit.
+async function reconcile() {
+  const widgetsPath = path.join(OUT_DIR, 'widgets.json');
+  if (!(await exists(widgetsPath))) {
+    console.error('no catalog/widgets.json — run the sync first');
+    process.exitCode = 1;
+    return;
+  }
+  let catalog;
+  try {
+    catalog = JSON.parse(await fs.readFile(widgetsPath, 'utf8'));
+  } catch (err) {
+    console.error(`catalog/widgets.json: ${err.message}`);
+    process.exitCode = 1;
+    return;
+  }
+  const widgets = Array.isArray(catalog.widgets) ? catalog.widgets : [];
+  const source = catalog.source || {};
+  const categoryCounts = widgets.reduce((acc, w) => { acc[w.category] = (acc[w.category] || 0) + 1; return acc; }, {});
+  const hostedCount = widgets.filter(w => w.hosted).length;
+  const katikatiCount = widgets.filter(w => w.collection === 'katikati').length;
+  const officialRepoCount = widgets.filter(w => w.inOfficialRepo).length;
+  const thumbs = widgets.filter(w => w.screenshot).length;
+
+  catalog.source = {
+    ...source,
+    totalCount: widgets.length,
+    feedCount: widgets.filter(w => !w.hosted && !w.inOfficialRepo && !w.inOfficialTree).length,
+    officialSubmoduleCount: officialRepoCount,
+    officialRepoCount: widgets.filter(w => w.inOfficialRepo || w.inOfficialTree).length,
+    hostedCount,
+    thumbsDownloaded: thumbs,
+  };
+
+  const auditPath = path.join(OUT_DIR, 'no-command-audit.json');
+  let existingAudit = null;
+  if (await exists(auditPath)) {
+    try { existingAudit = JSON.parse(await fs.readFile(auditPath, 'utf8')); } catch { existingAudit = null; }
+  }
+  const auditById = new Map((existingAudit?.entries || []).map(e => [e.id, e]));
+  const noCommand = widgets.filter(w => !w.command);
+  const auditEntries = noCommand.map(w => auditById.get(w.id) || {
+    id: w.id,
+    name: w.name,
+    entry: w.entry,
+    entryType: w.entryType,
+    commandKind: w.commandKind,
+    verdict: 'unreadable-source',
+    filesScanned: 0,
+    evidence: [],
+    refresh: w.refresh,
+    anchor: w.anchorLabel,
+    license: w.license,
+    repoUrl: w.repoUrl,
+    downloadUrl: w.downloadUrl,
+  });
+  const verdicts = auditEntries.reduce((acc, e) => { acc[e.verdict] = (acc[e.verdict] || 0) + 1; return acc; }, {});
+  const audit = {
+    generatedAt: existingAudit?.generatedAt || source.generatedAt || new Date().toISOString(),
+    sourceCommit: source.commit || existingAudit?.sourceCommit || null,
+    totalWidgets: widgets.length,
+    noCommand: noCommand.length,
+    verdicts,
+    entries: auditEntries,
+  };
+
+  const indexPath = path.join(OUT_DIR, 'index.json');
+  let existingIndex = null;
+  if (await exists(indexPath)) {
+    try { existingIndex = JSON.parse(await fs.readFile(indexPath, 'utf8')); } catch { existingIndex = null; }
+  }
+  const index = {
+    version: existingIndex?.version ?? 1,
+    generatedAt: existingIndex?.generatedAt || source.generatedAt || new Date().toISOString(),
+    sourceCommit: existingIndex?.sourceCommit || source.commit || null,
+    counts: {
+      widgets: widgets.length,
+      katikati: katikatiCount,
+      official: officialRepoCount,
+      hosted: hostedCount,
+      thumbnails: thumbs,
+    },
+    categories: CATEGORY_ORDER.map(name => ({ name, count: categoryCounts[name] || 0 })).filter(c => c.count),
+    collections: Array.isArray(existingIndex?.collections)
+      ? existingIndex.collections.map(c => ({ ...c, count: widgets.filter(w => w.collection === c.id).length }))
+      : [],
+    paths: existingIndex?.paths || {
+      widgets: 'catalog/widgets.json',
+      wallpapers: 'catalog/wallpapers.json',
+      thumbs: 'media/thumbs/',
+    },
+    baseUrl: existingIndex?.baseUrl || `${RAW_BASE}/`,
+    source: existingIndex?.source || { feed: FEED_URL, repo: SOURCE_REPO, commit: source.commit },
+  };
+
+  await fs.writeFile(widgetsPath, JSON.stringify(catalog, null, 2));
+  await fs.writeFile(indexPath, JSON.stringify(index, null, 2));
+  await fs.writeFile(auditPath, JSON.stringify(audit, null, 2));
+  console.log(`reconciled catalog · ${widgets.length} widgets (${katikatiCount} KatiKati, ${hostedCount} hosted) · ${thumbs} thumbnails · ${noCommand.length} audit entries`);
+}
+
 async function check() {
   const file = path.join(OUT_DIR, 'widgets.json');
   if (!(await exists(file))) {
@@ -1394,4 +1497,5 @@ function report(catalog) {
 }
 
 if (process.argv.includes('--check')) await check();
+else if (process.argv.includes('--reconcile')) await reconcile();
 else await sync();

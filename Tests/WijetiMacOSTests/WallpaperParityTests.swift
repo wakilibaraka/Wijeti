@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import WijetiCore
 @testable import WijetiMacOS
@@ -49,6 +50,48 @@ final class WallpaperParityTests: XCTestCase {
                                                    width: 320, height: 200, date: date)
         XCTAssertEqual(image?.width, 320)
         XCTAssertEqual(image?.height, 200)
+    }
+
+    func testSceneSlotsSurviveDisplayReorderingAndRestart() throws {
+        var capture = WallpaperCapture()
+        capture.registerSceneDisplays(["B", "A"])
+        capture.registerSceneDisplays(["0-new", "B"])
+        let reloaded = try JSONDecoder().decode(WallpaperCapture.self, from: JSONEncoder().encode(capture))
+        XCTAssertEqual(reloaded.sceneDisplayOrder, ["A", "B", "0-new"])
+    }
+
+    func testNatureFramesAreDistinctInAnIsolatedCache() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let atmosphere = SkyAtmosphere.plan(phase: .golden, sky: .clear, date: date, seed: 1)
+        let scenes = [WallpaperScene.forest, .river, .mountain, .hill, .plain, .grass, .flower]
+        let frames = try scenes.map { scene in
+            let environment = TerrainMimicCatalog.environment(scene: scene, phase: .golden, sky: .clear)
+            let url = try XCTUnwrap(TerrainWallpaperRenderer.materialize(
+                environment: environment, atmosphere: atmosphere, key: scene.rawValue,
+                size: CGSize(width: 320, height: 200), generation: 0, date: date, outputDirectory: directory
+            ))
+            return try Data(contentsOf: url)
+        }
+        XCTAssertEqual(Set(frames).count, scenes.count)
+    }
+
+    @MainActor
+    func testAnimationOverlaySwitchOnConnectedDisplays() throws {
+        _ = NSApplication.shared
+        XCTAssertFalse(NSScreen.screens.isEmpty)
+        let overlay = WallpaperOverlay()
+        defer { overlay.hide() }
+        let atmosphere = SkyAtmosphere.plan(phase: .day, sky: .cloudy,
+                                            date: Date(timeIntervalSince1970: 1_700_000_000), seed: 1)
+        overlay.update(atmosphere: atmosphere, active: true)
+        XCTAssertEqual(overlay.visibleWindowCount, NSScreen.screens.count)
+        overlay.update(atmosphere: atmosphere, active: false)
+        XCTAssertEqual(overlay.visibleWindowCount, 0)
+        overlay.update(atmosphere: atmosphere, active: true)
+        XCTAssertEqual(overlay.visibleWindowCount, NSScreen.screens.count)
     }
 
     func testWallpaperSettingsRoundTripMoodAndTerrain() throws {

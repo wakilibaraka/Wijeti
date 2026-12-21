@@ -43,6 +43,8 @@ swift build -c release --arch arm64
 ARCH=arm64 ./Scripts/build-app.sh
 # Then launch:
 open build/arm64/Wijeti.app
+# Signed local install to /Applications, then the shared duplicate check:
+ARCH=arm64 ./Scripts/install-local.sh
 ```
 
 ## Catalog & localization checks

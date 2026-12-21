@@ -26,7 +26,7 @@ public struct LockScreenSettings: Codable, Equatable, Sendable {
     public init(
         enabled: Bool = false,
         detail: LockScreenDetail = .busyOnly,
-        widgets: [LockScreenWidget] = LockScreenWidget.allCases,
+        widgets: [LockScreenWidget] = LockScreenWidget.defaultCards,
         layout: LockScreenLayout = LockScreenLayout(),
         cardStyle: LockScreenCardStyle = .frosted,
         cardStyles: [String: LockScreenCardStyle] = [:],
@@ -88,7 +88,7 @@ public struct LockScreenSettings: Codable, Equatable, Sendable {
                 .filter { seen.insert($0).inserted }
         } else {
             // Files written before the cards were selectable had all of them.
-            widgets = LockScreenWidget.allCases
+            widgets = LockScreenWidget.defaultCards
         }
         // Clamped on the way in: a hand-edited file must not park the cards off-screen.
         layout = (try container.decodeIfPresent(LockScreenLayout.self, forKey: .layout) ?? LockScreenLayout())

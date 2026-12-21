@@ -185,4 +185,32 @@ final class WallpaperPlanTests: XCTestCase {
         XCTAssertEqual(store.load(), capture)
         XCTAssertEqual(store.load().urls(forDisplayUUID: "A1")?.lastPathComponent, "one.jpg")
     }
+
+    func testReleaseOriginalAllowsRecapturingWithoutLosingSceneOrder() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("wallpaper-release-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let first = directory.appendingPathComponent("first.jpg")
+        let second = directory.appendingPathComponent("second.jpg")
+        try Data("first".utf8).write(to: first)
+        try Data("second".utf8).write(to: second)
+
+        let store = WallpaperCaptureStore(url: directory.appendingPathComponent("Capture.json"))
+        var capture = WallpaperCapture()
+        capture.registerSceneDisplays(["A1", "B2"])
+        capture.capture(displayUUID: "A1", url: first.absoluteString)
+        try store.save(capture)
+
+        store.removeBackup(forDisplayUUID: "A1", originalURL: first)
+        capture.releaseOriginal(forDisplayUUID: "A1")
+        XCTAssertEqual(capture.sceneDisplayOrder, ["A1", "B2"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.backupURL(forDisplayUUID: "A1", originalURL: first).path))
+
+        capture.capture(displayUUID: "A1", url: second.absoluteString)
+        try store.save(capture)
+        let backup = store.backupURL(forDisplayUUID: "A1", originalURL: second)
+        XCTAssertEqual(try Data(contentsOf: backup), Data("second".utf8))
+    }
 }

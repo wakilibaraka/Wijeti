@@ -3,11 +3,11 @@
   "generatedAt": "2026-12-03T13:02:27.569Z",
   "sourceCommit": "8dd6cbec71a13f569c3ef8ed5d56089b2312ee1b",
   "counts": {
-    "widgets": 555,
-    "katikati": 6,
+    "widgets": 549,
+    "katikati": 0,
     "official": 197,
-    "hosted": 6,
-    "thumbnails": 515
+    "hosted": 0,
+    "thumbnails": 509
   },
   "categories": [
     {
@@ -16,7 +16,7 @@
     },
     {
       "name": "System & Telemetry",
-      "count": 91
+      "count": 89
     },
     {
       "name": "Weather",
@@ -32,7 +32,7 @@
     },
     {
       "name": "Productivity & Tasks",
-      "count": 79
+      "count": 76
     },
     {
       "name": "Finance & Crypto",
@@ -44,7 +44,7 @@
     },
     {
       "name": "Minimal & Quotes",
-      "count": 21
+      "count": 20
     },
     {
       "name": "Other",

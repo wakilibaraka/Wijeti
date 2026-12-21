@@ -29,6 +29,7 @@ public final class WallpaperEngine {
     private var publishGeneration = 0
     private var isRunning = false
     private var lastPaintedFile: String?
+    private var paintedPictures: [String: URL] = [:]
     private var externalPainted = false
     private var lastAtmosphere: SkyAtmosphere?
 
@@ -61,7 +62,8 @@ public final class WallpaperEngine {
         // Only restore what this session changed. With mode off (the default) or a pack that
         // never yielded a picture, nothing was painted; restoring here would replace the
         // user's current desktop picture with the system fallback on every quit.
-        if lastPaintedFile != nil { restoreNow() }
+        restorePaintedPictures()
+        MainActor.assumeIsolated { WallpaperOverlay.shared.hide() }
         publishClaim(claimed: false)
     }
 
@@ -107,15 +109,48 @@ public final class WallpaperEngine {
     /// else the verified backup copy, and finally the system picture. Never leaves a silent
     /// partial restore: failures are logged and exposed through `lastRestoreMessage`.
     public func restoreNow() {
+        restorePictures(onlyPainted: false)
+    }
+
+    private func restorePaintedPictures() {
+        restorePictures(onlyPainted: true)
+    }
+
+    private func restorePictures(onlyPainted: Bool) {
         var messages: [String] = []
+        var captureChanged = false
         for target in targets() {
+            let painted = paintedPictures.removeValue(forKey: target.uuid)
+            if onlyPainted {
+                guard let painted else { continue }
+                let current = NSWorkspace.shared.desktopImageURL(for: target.screen)?.standardizedFileURL
+                if painted.standardizedFileURL != current {
+                    // User manually changed this display's wallpaper outside Wijeti; release the
+                    // stale capture so a future activation captures their new choice instead.
+                    if let prior = capture.urls(forDisplayUUID: target.uuid) {
+                        captureStore.removeBackup(forDisplayUUID: target.uuid, originalURL: prior)
+                        capture.releaseOriginal(forDisplayUUID: target.uuid)
+                        captureChanged = true
+                    }
+                    continue
+                }
+            }
             let display = target.screen.localizedName
             if let url = captureStore.resolvedURL(forDisplayUUID: target.uuid, in: capture) {
-                if !setDesktopPicture(url, on: target.screen) {
+                if setDesktopPicture(url, on: target.screen) {
+                    if let prior = capture.urls(forDisplayUUID: target.uuid) {
+                        captureStore.removeBackup(forDisplayUUID: target.uuid, originalURL: prior)
+                    }
+                    capture.releaseOriginal(forDisplayUUID: target.uuid)
+                    captureChanged = true
+                } else {
+                    paintedPictures[target.uuid] = painted
                     messages.append("Could not restore the original picture on \(display).")
                 }
             } else if let fallback = WallpaperCaptureStore.existingSystemFallbackURL() {
                 if setDesktopPicture(fallback, on: target.screen) {
+                    capture.releaseOriginal(forDisplayUUID: target.uuid)
+                    captureChanged = true
                     messages.append("Original picture for \(display) is missing; restored the system fallback.")
                 } else {
                     messages.append("Original picture for \(display) is missing and the fallback could not be applied.")
@@ -124,6 +159,7 @@ public final class WallpaperEngine {
                 messages.append("Original picture for \(display) is missing and no fallback picture is available.")
             }
         }
+        if captureChanged { try? captureStore.save(capture) }
         lastRestoreMessage = messages.isEmpty ? nil : messages.joined(separator: " ")
         if let lastRestoreMessage { NSLog("wallpaper: %@", lastRestoreMessage) }
         lastPaintedFile = nil
@@ -135,11 +171,13 @@ public final class WallpaperEngine {
     public func apply(reason: String) {
         guard isRunning else { return }
         guard settings.mode.isActive else {
-            if lastPaintedFile != nil { restoreNow() }
+            if !paintedPictures.isEmpty { restorePaintedPictures() }
+            MainActor.assumeIsolated { WallpaperOverlay.shared.hide() }
             publishClaim(claimed: false)
             return
         }
         let state = bridge.katiKatiState
+        guard canPaint(with: state) else { return }
         let now = Date()
 
         if let handoff = state?.wallpaperHandoff, capture.adopt(from: handoff).isEmpty == false {
@@ -152,6 +190,7 @@ public final class WallpaperEngine {
             ?? WeatherCondition(published: bridge.sharedData.weather?.condition) ?? .cloudy
         let phase = settings.phaseOverride ?? currentPhase(at: now)
         let targets = targets()
+        lastAtmosphere = nil
         let procedural = proceduralPictures(condition: condition, phase: phase, now: now, targets: targets)
         var fileName = ""
         var primary: URL?
@@ -173,15 +212,13 @@ public final class WallpaperEngine {
         externalPainted = false
         lastRestoreMessage = nil
 
+        guard captureOriginals(for: targets) else { return }
+        var painted = false
         for (index, target) in targets.enumerated() {
-            let picture = procedural.map { $0[index % $0.count] } ?? primary
-            // The first capture wins; `capture` refuses to overwrite a recorded original.
-            if let current = NSWorkspace.shared.desktopImageURL(for: target.screen) {
-                capture.capture(displayUUID: target.uuid, url: current.absoluteString)
-            }
-            setDesktopPicture(picture, on: target.screen)
+            let picture = procedural?[index] ?? primary
+            if paint(picture, on: target) { painted = true }
         }
-        try? captureStore.save(capture)
+        guard painted else { return }
 
         if fileName != lastPaintedFile {
             lastPaintedFile = fileName
@@ -200,20 +237,17 @@ public final class WallpaperEngine {
 
     private func proceduralPictures(condition: WeatherCondition, phase: WallpaperPhase, now: Date,
                                     targets: [DisplayTarget]) -> [URL]? {
-        guard settings.mood != nil || settings.terrain != nil else { return nil }
+        guard settings.folderURL == nil, !targets.isEmpty else { return nil }
+        capture.registerSceneDisplays(targets.map(\.uuid))
         let mood = WallpaperMood(rawValue: settings.mood ?? "auto") ?? .auto
         let solarPhase = SolarPhase(rawValue: phase.rawValue) ?? .day
         let resolved = mood.resolve(weather: WallpaperSky(condition), phase: solarPhase)
-        let terrain = WallpaperTerrain(rawValue: settings.terrain ?? "auto") ?? .auto
-        let scenes = TerrainMimicCatalog.scenes(for: terrain,
-                                               latitude: settings.latitude,
-                                               cityName: bridge.sharedData.weather?.place ?? "",
-                                               displayCount: max(targets.count, 1))
+        let scenes = sceneAssignments(in: capture, targets: targets)
         let atmosphere = SkyAtmosphere.plan(phase: resolved.phase, sky: resolved.sky, date: now, seed: 0,
                                             latitude: settings.latitude, longitude: settings.longitude)
         lastAtmosphere = atmosphere
-        let urls = targets.enumerated().compactMap { index, target -> URL? in
-            let scene = scenes[index % scenes.count]
+        let urls = targets.compactMap { target -> URL? in
+            guard let scene = scenes[target.uuid] else { return nil }
             let environment = TerrainMimicCatalog.environment(scene: scene, phase: resolved.phase, sky: resolved.sky)
             return TerrainWallpaperRenderer.materialize(
                 environment: environment, atmosphere: atmosphere, key: scene.rawValue,
@@ -222,6 +256,79 @@ public final class WallpaperEngine {
             )
         }
         return urls.count == targets.count ? urls : nil
+    }
+
+    func previewAssignments(for mode: WallpaperMode) -> String {
+        let displays = targets()
+        if settings.folderURL != nil {
+            let condition = settings.conditionOverride
+                ?? WeatherCondition(published: bridge.sharedData.weather?.condition) ?? .cloudy
+            let picture = pack().fileName(for: mode, phase: settings.phaseOverride ?? currentPhase,
+                                          condition: condition) ?? "No matching picture"
+            return displays.map { "\($0.screen.localizedName): \(picture)" }.joined(separator: "\n")
+        }
+        var preview = capture
+        preview.registerSceneDisplays(displays.map(\.uuid))
+        let assignments = sceneAssignments(in: preview, targets: displays)
+        return displays.compactMap { target in
+            assignments[target.uuid].map { "\(target.screen.localizedName): \($0.rawValue.capitalized)" }
+        }.joined(separator: "\n")
+    }
+
+    private func sceneAssignments(in capture: WallpaperCapture, targets: [DisplayTarget]) -> [String: WallpaperScene] {
+        let order = capture.sceneDisplayOrder ?? targets.map(\.uuid).sorted()
+        let terrain = WallpaperTerrain(rawValue: settings.terrain ?? "auto") ?? .auto
+        let scenes = TerrainMimicCatalog.scenes(for: terrain,
+                                               latitude: settings.latitude,
+                                               cityName: bridge.sharedData.weather?.place ?? "",
+                                               displayCount: order.count)
+        return Dictionary(zip(order, scenes), uniquingKeysWith: { first, _ in first })
+    }
+
+    private func canPaint(with state: KatiKatiBridgeState?) -> Bool {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: BridgeContract.katiKatiBundleID).isEmpty
+        else { return true }
+        if let state, state.delegates(.wallpaper),
+           state.wallpaperHandoff.phase == .released || state.wallpaperHandoff.phase == .ownedByWijeti {
+            return true
+        }
+        MainActor.assumeIsolated { WallpaperOverlay.shared.hide() }
+        publishClaim(claimed: false)
+        lastRestoreMessage = "Waiting for KatiKati to release the wallpaper."
+        notifyChange()
+        return false
+    }
+
+    private func captureOriginals(for targets: [DisplayTarget]) -> Bool {
+        guard !targets.isEmpty else { return false }
+        for target in targets {
+            if let current = NSWorkspace.shared.desktopImageURL(for: target.screen) {
+                capture.capture(displayUUID: target.uuid, url: current.absoluteString)
+            }
+        }
+        do {
+            try captureStore.save(capture)
+            guard targets.allSatisfy({ target in
+                guard let original = capture.urls(forDisplayUUID: target.uuid) else { return false }
+                let backup = captureStore.backupURL(forDisplayUUID: target.uuid, originalURL: original)
+                return FileManager.default.isReadableFile(atPath: backup.path)
+            }) else {
+                lastRestoreMessage = "Could not capture an original picture for every display."
+                notifyChange()
+                return false
+            }
+            return true
+        } catch {
+            lastRestoreMessage = "Could not save the original desktop pictures."
+            notifyChange()
+            return false
+        }
+    }
+
+    private func paint(_ picture: URL, on target: DisplayTarget) -> Bool {
+        guard setDesktopPicture(picture, on: target.screen) else { return false }
+        paintedPictures[target.uuid] = picture
+        return true
     }
 
     /// Adopts the user's original pictures from KatiKati's one-time defaults import, so the first
@@ -234,16 +341,17 @@ public final class WallpaperEngine {
     /// Paints an external picture (music wallpaper) over the desktop and publishes the claim.
     @discardableResult
     public func applyExternalPicture(_ url: URL, mode: String) -> Bool {
-        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        guard FileManager.default.fileExists(atPath: url.path),
+              canPaint(with: bridge.katiKatiState) else { return false }
+        let targets = targets()
+        guard captureOriginals(for: targets) else { return false }
+        var painted = false
+        for target in targets {
+            if paint(url, on: target) { painted = true }
+        }
+        guard painted else { return false }
         externalPainted = true
         lastPaintedFile = url.path
-        for target in targets() {
-            if let current = NSWorkspace.shared.desktopImageURL(for: target.screen) {
-                capture.capture(displayUUID: target.uuid, url: current.absoluteString)
-            }
-            setDesktopPicture(url, on: target.screen)
-        }
-        try? captureStore.save(capture)
         lastRestoreMessage = nil
         publishClaim(claimed: true, paintedFile: url.path, mode: mode)
         return true
@@ -254,7 +362,7 @@ public final class WallpaperEngine {
         guard externalPainted else { return }
         externalPainted = false
         lastPaintedFile = nil
-        if settings.mode.isActive, isRunning { apply(reason: "music") } else { restoreNow() }
+        if settings.mode.isActive, isRunning { apply(reason: "music") } else { restorePaintedPictures() }
     }
 
     @discardableResult
@@ -465,6 +573,13 @@ public final class WallpaperEngine {
                 self?.apply(reason: "system")
             })
         }
+        workspaceObservers.append(center.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == BridgeContract.katiKatiBundleID else { return }
+            self?.apply(reason: "KatiKati quit")
+        })
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in

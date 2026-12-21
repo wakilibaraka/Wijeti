@@ -8,6 +8,7 @@ final class WallpaperOverlay {
 
     private var windows: [NSWindow] = []
     private var isShowing = false
+    var visibleWindowCount: Int { windows.filter(\.isVisible).count }
     private var drawnPlan: SkyAtmosphere?
     private static let sprite: CGImage? = makeSprite()
 
@@ -19,6 +20,7 @@ final class WallpaperOverlay {
             window.orderOut(nil)
         }
         isShowing = false
+        drawnPlan = nil
     }
 
     func update(atmosphere: SkyAtmosphere, active: Bool) {
@@ -27,6 +29,7 @@ final class WallpaperOverlay {
             windows.forEach { $0.orderOut(nil) }
             windows = NSScreen.screens.map { makeWindow(for: $0) }
             isShowing = false
+            drawnPlan = nil
         }
         for (index, window) in windows.enumerated() where index < NSScreen.screens.count {
             window.setFrame(NSScreen.screens[index].frame, display: false)
