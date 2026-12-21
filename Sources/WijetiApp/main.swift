@@ -461,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let self else { return }
                     self.host.coordinator.frameReport { text in
                         try? (text + "\n").write(to: report, atomically: true, encoding: .utf8)
-                        NSLog("frame poll: %{public}@", text.replacingOccurrences(of: "\n", with: " | "))
+                        NSLog("frame poll: %@", text.replacingOccurrences(of: "\n", with: " | "))
                     }
                 }
             }
@@ -473,7 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let self else { return }
                     let line = self.host.coordinator.smokeDrag(by: CGSize(width: -160, height: -120))
                     try? line.write(to: report, atomically: true, encoding: .utf8)
-                    NSLog("drag smoke: %{public}@", line)
+                    NSLog("drag smoke: %@", line)
                 }
             }
         }

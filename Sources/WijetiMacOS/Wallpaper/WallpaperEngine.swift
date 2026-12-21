@@ -58,7 +58,10 @@ public final class WallpaperEngine {
         timer?.invalidate()
         timer = nil
         removeObservers()
-        restoreNow()
+        // Only restore what this session changed. With mode off (the default) or a pack that
+        // never yielded a picture, nothing was painted; restoring here would replace the
+        // user's current desktop picture with the system fallback on every quit.
+        if lastPaintedFile != nil { restoreNow() }
         publishClaim(claimed: false)
     }
 

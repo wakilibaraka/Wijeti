@@ -978,7 +978,7 @@ public final class ScreenCoordinator {
                     MainActor.assumeIsolated {
                         guard let self, self.webFramePollGeneration == generation else { return }
                         // CSS frames are top-left of the page; bands are Cocoa bottom-left.
-                        NSLog("web frames: %{public}d widget(s) on screen %{public}d %{public}@",
+                        NSLog("web frames: %d widget(s) on screen %d %@",
                               frames.count, index + 1, layer.rawValue)
                         self.warnedWebFrames[key] = frames.map { id, rect in
                             (id: id,

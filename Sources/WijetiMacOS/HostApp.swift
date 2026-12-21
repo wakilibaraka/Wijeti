@@ -114,7 +114,12 @@ public final class HostApp {
         coordinator = ScreenCoordinator(
             argvPath: platform.serverExecutable.path,
             authToken: serverAuthToken,
-            openExternal: { platform.openExternal($0) }
+            openExternal: { platform.openExternal($0) },
+            // Keep the layout beside the other settings so an isolated `--settings` run does
+            // not read or overwrite the user's real `widget-layout.json`.
+            layoutStore: WidgetLayoutStore(
+                url: settingsDirectory.appendingPathComponent("widget-layout.json")
+            )
         )
         // Drops are staged next to the settings, not inside the widget folder: a widget's own
         // source directory stays exactly what the user installed.
