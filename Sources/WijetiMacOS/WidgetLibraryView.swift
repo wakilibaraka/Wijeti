@@ -839,8 +839,10 @@ struct WidgetLibraryView: View {
     // MARK: - Installed / Bundled Legacy Browser (Used when viewing Installed or Category or fallback)
 
     private struct LibraryItem: Identifiable {
+        /// Selection key (the preset id or the widget folder).
         let key: String
-        var id: String { key }
+        /// Server widget id keeps rows unique when one folder installs several widgets.
+        var id: String { widget?.id ?? key }
         let title: String
         let subtitle: String
         let category: String
@@ -862,8 +864,10 @@ struct WidgetLibraryView: View {
                     let preset = widget.folder.flatMap { model.preset(forKey: $0) }
                     // Community-installed widgets carry a raw folder name and no preset; borrow the
                     // catalog name and description instead of showing "Your widget".
+                    let folderStem = widget.folder.map { ($0 as NSString).deletingPathExtension } ?? ""
                     let community = model.communityCatalog.widgets.first {
                         $0.id.caseInsensitiveCompare(widget.id) == .orderedSame
+                            || $0.id.caseInsensitiveCompare(folderStem) == .orderedSame
                             || $0.name.caseInsensitiveCompare(widget.title) == .orderedSame
                     }
                     return LibraryItem(
