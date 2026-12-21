@@ -375,7 +375,7 @@ struct WidgetLibraryView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                TextField("Search 555+ widgets…", text: $model.search)
+                TextField(searchPlaceholder, text: $model.search)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                     .focused($searchFocused)
@@ -443,8 +443,13 @@ struct WidgetLibraryView: View {
         case .dynamicCreator: return "Dynamic Studio"
         case .allWidgets, .category: return "Widgets"
         case .installedWidgets: return "Installed"
-        case .settings: return "Permissions"
+        case .settings: return "Settings"
         }
+    }
+
+    private var searchPlaceholder: String {
+        let count = model.communityCatalog.widgets.count
+        return count > 0 ? "Search \(count) widgets…" : "Search widgets…"
     }
 
     private var globalSearchPopover: some View {
@@ -855,10 +860,16 @@ struct WidgetLibraryView: View {
                 .filter { needle.isEmpty || $0.title.lowercased().contains(needle) }
                 .map { widget in
                     let preset = widget.folder.flatMap { model.preset(forKey: $0) }
+                    // Community-installed widgets carry a raw folder name and no preset; borrow the
+                    // catalog name and description instead of showing "Your widget".
+                    let community = model.communityCatalog.widgets.first {
+                        $0.id.caseInsensitiveCompare(widget.id) == .orderedSame
+                            || $0.name.caseInsensitiveCompare(widget.title) == .orderedSame
+                    }
                     return LibraryItem(
                         key: widget.folder ?? widget.id,
-                        title: widget.title,
-                        subtitle: preset?.description ?? "Your widget",
+                        title: community?.name ?? widget.title,
+                        subtitle: preset?.description ?? community?.description ?? "Your widget",
                         category: preset?.category ?? widget.category ?? "Other",
                         preset: preset,
                         widget: widget

@@ -1,3 +1,4 @@
+import ImageIO
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -25,6 +26,7 @@ final class DesktopVideoTelemetry: ObservableObject {
 final class DesktopPictureModel: ObservableObject {
     @Published private(set) var mode: WallpaperMode
     @Published private(set) var folder: String
+    @Published private(set) var terrain: WallpaperTerrain = .auto
     /// The folder name, the picture the mode resolves to, and the phase driving it — read from
     /// the engine, so the pane never claims a picture the engine would not paint.
     @Published private(set) var summary: String
@@ -32,8 +34,8 @@ final class DesktopPictureModel: ObservableObject {
     @Published private(set) var restoreMessage = ""
     @Published private(set) var lockScreenEnabled: Bool
     @Published private(set) var lockScreenDetail: LockScreenDetail
-    /// The cards the lock surface draws, in `LockScreenWidget.allCases` order.
-    @Published private(set) var lockScreenWidgets: [LockScreenWidget] = LockScreenWidget.allCases
+    /// The cards the lock surface draws, in `LockScreenWidget.defaultCards` order.
+    @Published private(set) var lockScreenWidgets: [LockScreenWidget] = LockScreenWidget.defaultCards
 
     // Live video
     @Published private(set) var video: DesktopVideoSettings
@@ -156,6 +158,17 @@ final class DesktopPictureModel: ObservableObject {
     // MARK: Still scenes
 
     func setMode(_ mode: WallpaperMode) {
+        if mode.isActive && self.mode == .off {
+            let alert = NSAlert()
+            alert.messageText = "Apply wallpaper to these displays?"
+            alert.informativeText = host.wallpaper.previewAssignments(for: mode)
+            alert.addButton(withTitle: "Apply Wallpaper")
+            alert.addButton(withTitle: "Cancel")
+            // NSAlert does not bind Escape to Cancel for an accessory app; bind both keys explicitly.
+            alert.buttons.first?.keyEquivalent = "\r"
+            alert.buttons.last?.keyEquivalent = "\u{1b}"
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
         if mode.isActive {
             host.deactivateOtherWallpaperEngines(except: .still)
         }
@@ -165,18 +178,46 @@ final class DesktopPictureModel: ObservableObject {
         refreshDepth()
     }
 
+    func setTerrain(_ terrain: WallpaperTerrain) {
+        host.wallpaper.update { $0.terrain = terrain.rawValue }
+        refresh()
+    }
+
     /// Asks for a folder of pictures. Cancelling keeps whatever was configured.
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Use Folder"
+        panel.prompt = "Review Folder"
         panel.message = "Choose a folder of pictures. Wijeti looks for dawn.jpg, day.jpg, golden.jpg, dusk.jpg, night.jpg and default.jpg."
         if let current = host.wallpaper.settings.folderURL {
             panel.directoryURL = current
         }
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        let files = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+        let pictures = files.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { file -> String? in
+            guard file.pathExtension.lowercased() == "jpg",
+                  let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+                  let width = properties[kCGImagePropertyPixelWidth as String],
+                  let height = properties[kCGImagePropertyPixelHeight as String] else { return nil }
+            return "\(file.lastPathComponent) · \(width) × \(height)"
+        }
+        let alert = NSAlert()
+        alert.messageText = pictures.isEmpty ? "No JPEG wallpapers found" : "Use this wallpaper folder?"
+        if pictures.isEmpty {
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            return
+        }
+        alert.informativeText = "Choose pictures you have permission to use. Check that the images are free of embedded clocks and widgets.\n\n"
+            + pictures.prefix(12).joined(separator: "\n")
+        alert.addButton(withTitle: "Use Folder")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.keyEquivalent = "\r"
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         host.wallpaper.setFolder(url)
         refresh()
     }
@@ -224,6 +265,7 @@ final class DesktopPictureModel: ObservableObject {
         let settings = host.wallpaper.settings
         mode = settings.mode
         folder = settings.folderPath ?? ""
+        terrain = WallpaperTerrain(rawValue: settings.terrain ?? "") ?? .auto
         restoreMessage = host.wallpaper.lastRestoreMessage ?? ""
         lockScreenEnabled = host.lockScreen.settings.enabled
         lockScreenDetail = host.lockScreen.settings.detail
@@ -233,7 +275,7 @@ final class DesktopPictureModel: ObservableObject {
             return
         }
         guard settings.folderURL != nil else {
-            summary = "Choose a folder of pictures to follow."
+            summary = host.wallpaper.previewAssignments(for: settings.mode)
             return
         }
         let pictures = host.wallpaper.packPictures.count
@@ -1320,8 +1362,24 @@ struct DesktopPicturePane: View {
             .bentoCardSurface(radius: 13)
 
             VStack(alignment: .leading, spacing: 10) {
+                if model.folder.isEmpty {
+                    Picker("Environment", selection: Binding(
+                        get: { model.terrain },
+                        set: { model.setTerrain($0) }
+                    )) {
+                        ForEach(WallpaperTerrain.allCases, id: \.self) { terrain in
+                            Text(terrain.rawValue.capitalized).tag(terrain)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
                 Text(model.summary)
                     .font(.callout.weight(.medium))
+                if !model.restoreMessage.isEmpty {
+                    Text(model.restoreMessage)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                     ForEach(["Dawn", "Day", "Golden", "Dusk", "Night"], id: \.self) { phase in
                         VStack(alignment: .leading, spacing: 6) {

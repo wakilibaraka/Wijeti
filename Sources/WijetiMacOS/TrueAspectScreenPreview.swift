@@ -587,7 +587,7 @@ struct DisplaysTopologyStageView: View {
                             monitor(layout.items, mon, layout: layout)
                         }
                     }
-                    .frame(width: layout.fittedUnionSize.width, height: layout.fittedUnionSize.height + 24)
+                    .frame(width: layout.fittedUnionSize.width, height: layout.fittedUnionSize.height)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
@@ -687,19 +687,29 @@ struct DisplaysTopologyStageView: View {
                         lineWidth: isDropTarget || selected ? 2 : 1.5
                     )
             )
-            Text("\(mon.name) (\(Int(mon.logicalSize.width))×\(Int(mon.logicalSize.height)))")
-                .font(.caption2)
-                .foregroundStyle(selected ? AppColor.skyAccent : .secondary)
-                .lineLimit(1)
-
-            if isReal, isDepthActive {
-                Text(sceneName(for: mon.id))
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+            // Captions sit inside the monitor: DisplayTopologyLayout packs preview rects with no
+            // gap, so captions placed below the monitor drew over the display underneath.
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 4) {
+                    Text("\(mon.name) (\(Int(mon.logicalSize.width))×\(Int(mon.logicalSize.height)))")
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(1)
+                    if isReal, isDepthActive {
+                        Text(sceneName(for: mon.id))
+                            .font(.system(size: 9))
+                            .lineLimit(1)
+                    }
+                }
+                .foregroundStyle(.white)
+                .truncationMode(.middle)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(Color.black.opacity(0.62), in: Capsule())
+                .padding(6)
+                .allowsHitTesting(false)
             }
         }
-        .position(x: mon.previewRect.midX, y: mon.previewRect.midY + 6)
+        .position(x: mon.previewRect.midX, y: mon.previewRect.midY)
         .onTapGesture {
             // Only a real display can be selected; the placeholder must not become the target of
             // edits it cannot receive.
