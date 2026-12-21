@@ -60,6 +60,25 @@ public enum ThemeBundleError: LocalizedError, Equatable {
 }
 
 public enum ThemeBundle {
+    /// Finds the unpacked bundle root after `WidgetArchive.extract`.
+    ///
+    /// `ThemeBundleArchiver` puts `wijeti-theme.json` at the archive root, so the scratch
+    /// directory itself is the root even though the extractor returns its contents. A hand-made
+    /// archive may wrap the bundle in one folder instead; that folder is returned.
+    public static func bundleRoot(scratch: URL, extracted: [URL]) -> URL? {
+        let manager = FileManager.default
+        func hasManifest(_ directory: URL) -> Bool {
+            var isDirectory: ObjCBool = false
+            guard manager.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else { return false }
+            return manager.fileExists(
+                atPath: directory.appendingPathComponent(ThemeBundleManifest.fileName).path
+            )
+        }
+        if hasManifest(scratch) { return scratch }
+        return extracted.first(where: hasManifest)
+    }
+
     /// Reads and validates the manifest from an unpacked bundle directory.
     public static func readManifest(from directory: URL) throws -> ThemeBundleManifest {
         let url = directory.appendingPathComponent(ThemeBundleManifest.fileName)

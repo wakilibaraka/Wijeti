@@ -1753,13 +1753,10 @@ public final class WidgetLibraryModel: ObservableObject {
                 .appendingPathComponent("wijeti-theme-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             do {
-                let roots = try WidgetArchive().extract(url, into: scratch)
-                let manifestURL = roots.first {
-                    FileManager.default.fileExists(
-                        atPath: $0.appendingPathComponent(ThemeBundleManifest.fileName).path
-                    )
-                } ?? roots.first
-                guard let root = manifestURL else { throw ThemeBundleError.missingManifest }
+                let extracted = try WidgetArchive().extract(url, into: scratch)
+                guard let root = ThemeBundle.bundleRoot(scratch: scratch, extracted: extracted) else {
+                    throw ThemeBundleError.missingManifest
+                }
                 let manifest = try ThemeBundle.readManifest(from: root)
 
                 let folders = manifest.widgets

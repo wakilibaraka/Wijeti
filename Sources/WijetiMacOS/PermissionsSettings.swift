@@ -376,6 +376,10 @@ enum PermissionResetter {
         alert.informativeText = WijetiL10n.localized(.permissionsFixStaleDescription)
         alert.addButton(withTitle: WijetiL10n.localized(.permissionsFixStaleReset))
         alert.addButton(withTitle: WijetiL10n.localized(.genericCancel))
+        // NSAlert does not bind Escape to Cancel for an accessory app; a destructive TCC reset
+        // needs a reliable way out without running `tccutil`.
+        alert.buttons.first?.keyEquivalent = "\r"
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         resetStalePermissions(probe: probe, onComplete: onComplete)
     }

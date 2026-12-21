@@ -85,6 +85,10 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         statusItem = item
 
         let menu = NSMenu()
+        // Items that refreshVideoMenuOnMain disables (Pause Wallpaper, video Next Scene, Playback
+        // Speed) must stay disabled while live wallpaper is off; with the default autoenables,
+        // AppKit re-enables any item whose target responds to its action.
+        menu.autoenablesItems = false
         // Power actions first: a right-click should reach the things worth doing in one second.
         let playback = makeMenuItem("Turn Scene On", #selector(toggleActivePlayback))
         menu.addItem(playback)
@@ -134,6 +138,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         // Active widgets submenu
         let activeWidgets = NSMenuItem(title: "Active Widgets", action: nil, keyEquivalent: "")
         activeWidgetsSubmenu = NSMenu()
+        activeWidgetsSubmenu?.autoenablesItems = false
         activeWidgets.submenu = activeWidgetsSubmenu
         menu.addItem(activeWidgets)
         activeWidgetsMenuItem = activeWidgets
@@ -153,6 +158,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         videoNextItem = videoNext
         let videoSpeed = NSMenuItem(title: "Playback Speed", action: nil, keyEquivalent: "")
         let speedMenu = NSMenu()
+        speedMenu.autoenablesItems = false
         for rate in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0] {
             let item = NSMenuItem(title: rate == 1 ? "Normal (1×)" : "\(rate)×",
                                   action: #selector(setVideoRate(_:)), keyEquivalent: "")
@@ -646,6 +652,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let placement = WidgetPlacementPreferences.load()
         let root = NSMenuItem(title: "Desktop Widgets", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
+        submenu.autoenablesItems = false
 
         let warn = makeMenuItem("Warn when a widget may be covered", #selector(toggleOverlapWarning))
         warn.state = placement.warnOnOverlap ? .on : .off
@@ -666,6 +673,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         return MainActor.assumeIsolated {
             let root = NSMenuItem(title: "Vinyl Scene", action: nil, keyEquivalent: "")
             let submenu = NSMenu()
+            submenu.autoenablesItems = false
             let off = NSMenuItem(title: "Off", action: #selector(disableVinyl), keyEquivalent: "")
             off.target = self
             off.state = host.vinylTurntable.isEnabled ? .off : .on

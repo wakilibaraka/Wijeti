@@ -84,6 +84,44 @@ final class ThemeBundleTests: XCTestCase {
         XCTAssertEqual(read.author, "Baraka")
     }
 
+    /// The app's own export puts the manifest at the archive root alongside widget folders.
+    /// `WidgetArchive.extract` returns those entries, not the scratch folder, so the importer
+    /// must resolve the bundle root through `ThemeBundle.bundleRoot`.
+    func testBundleRootFindsRootLevelManifestWithWidgets() throws {
+        let widgetDirectory = scratch.appendingPathComponent("widgets")
+        let widget = widgetDirectory.appendingPathComponent("WeatherNow.widget")
+        try FileManager.default.createDirectory(at: widget, withIntermediateDirectories: true)
+        try "// widget".write(to: widget.appendingPathComponent("index.jsx"), atomically: true, encoding: .utf8)
+
+        let bundle = scratch.appendingPathComponent("bundle")
+        try ThemeBundle.write(manifest(), widgetsFrom: widgetDirectory, to: bundle)
+        let zip = scratch.appendingPathComponent("Alpine.wijeti")
+        try ThemeBundleArchiver().archive(directory: bundle, to: zip)
+
+        let unpacked = scratch.appendingPathComponent("unpacked")
+        let extracted = try WidgetArchive().extract(zip, into: unpacked)
+        let root = try XCTUnwrap(ThemeBundle.bundleRoot(scratch: unpacked, extracted: extracted))
+        XCTAssertEqual(root.standardizedFileURL, unpacked.standardizedFileURL)
+        let read = try ThemeBundle.readManifest(from: root)
+        XCTAssertEqual(read.widgets, ["WeatherNow.widget"])
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: root.appendingPathComponent("WeatherNow.widget/index.jsx").path
+        ))
+    }
+
+    func testBundleRootFindsManifestInsideWrappedFolder() throws {
+        let bundle = scratch.appendingPathComponent("bundle")
+        try ThemeBundle.write(manifest(widgets: []), widgetsFrom: nil, to: bundle)
+        let zip = scratch.appendingPathComponent("wrapped.wijeti")
+        try ThemeBundleArchiver().archive(directory: scratch, to: zip)
+
+        let unpacked = scratch.appendingPathComponent("unpacked-wrapped")
+        let extracted = try WidgetArchive().extract(zip, into: unpacked)
+        let root = try XCTUnwrap(ThemeBundle.bundleRoot(scratch: unpacked, extracted: extracted))
+        XCTAssertEqual(root.lastPathComponent, "bundle")
+        XCTAssertNoThrow(try ThemeBundle.readManifest(from: root))
+    }
+
     func testURLRouterRoundTripsTheNewActions() {
         for action: WijetiAction in [
             .scene(id: "midnight-focus"),
