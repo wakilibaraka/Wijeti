@@ -1,0 +1,22 @@
+Wijeti preset verification — 2026-12-22T23:42:11Z
+17 bundled presets
+
+GettingStarted.jsx: OK — (empty)
+liquid-glass-calendar.widget: OK — native preview: calendar title=Liquid Glass Calendar city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+DigitalClock.widget: OK — native preview: digitalClock title=Digital Clock city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+WeatherNow.widget: OK — native preview: weather title=Weather city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+BatteryAndCpuRam.widget: OK — native preview: battery title=Battery, CPU & RAM city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+DiskLoad.widget: OK — native preview: diskLoad title=Disk & Load city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+NowPlaying.widget: OK — native preview: nowPlaying title=Now Playing city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+SongLyrics.widget: OK — native preview: lyrics title=Song Lyrics city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+CryptoTicker.widget: OK — native preview: crypto title=Crypto Ticker city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+DayProgress.widget: OK — native preview: dayProgress title=Day & Week Progress city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+QuoteOfTheDay.widget: OK — native preview: quote title=Quote of the Day city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+Magic8Ball.widget: OK — native preview: magic8Ball title=Magic 8-Ball city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+FlipClock.widget: OK — native preview: flipClock title=Flip Clock city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+PhotoFrame.widget: OK — native preview: photo title=Photo Frame city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+SystemTelemetry.widget: OK — native preview: systemTelemetry title=System Telemetry city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+NetworkSpeed.widget: OK — native preview: networkSpeed title=Network Speed city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+GPULoad.widget: OK — native preview: gpu title=GPU Load city=41.83, 12.50 track=🔥 Elevation Worship (but it's lofi) // Can You Imagine? full album // instrumental worship
+
+Summary: 17/17 OK

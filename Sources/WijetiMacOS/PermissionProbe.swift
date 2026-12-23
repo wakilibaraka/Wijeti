@@ -209,6 +209,11 @@ public final class PermissionProbe: NSObject, ObservableObject, CLLocationManage
 
     /// Shows the system prompt where one exists; otherwise opens the right Settings pane.
     public func request(_ spec: PermissionSpec) {
+        // An isolated run must not raise prompts or change TCC choices for the real app.
+        if AppDefaults.isIsolated {
+            NSLog("permissions: isolated run, skipped request for %@", spec.id)
+            return
+        }
         let current = status(for: spec)
 
         if let target = spec.automationTarget {

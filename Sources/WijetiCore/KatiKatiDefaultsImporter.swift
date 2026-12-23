@@ -43,9 +43,11 @@ public enum KatiKatiDefaultsImporter {
 
     /// Returns the imported values once, then writes the completion flag. Returns nil on later runs.
     public static func runIfNeeded(
-        wijetiDefaults: UserDefaults = .standard,
+        wijetiDefaults: UserDefaults = AppDefaults.current,
         katiKatiDefaults: UserDefaults? = UserDefaults(suiteName: katiKatiDomain)
     ) -> KatiKatiImportedDefaults? {
+        // An isolated run must not read or adopt the user's real KatiKati preferences.
+        guard !AppDefaults.isIsolated else { return nil }
         guard !wijetiDefaults.bool(forKey: completedKey) else { return nil }
         guard let source = katiKatiDefaults else {
             wijetiDefaults.set(true, forKey: completedKey)

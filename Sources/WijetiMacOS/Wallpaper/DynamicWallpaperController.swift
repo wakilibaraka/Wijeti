@@ -51,7 +51,7 @@ public final class DynamicWallpaperController {
     public func start() {
         cleanFadeFiles()
         installObservers()
-        guard let raw = UserDefaults.standard.string(forKey: Self.activePackKey),
+        guard let raw = AppDefaults.current.string(forKey: Self.activePackKey),
               let id = UUID(uuidString: raw),
               let pack = store.load(id: id)
         else { return }
@@ -69,7 +69,7 @@ public final class DynamicWallpaperController {
     public func apply(_ pack: DynamicWallpaperPack) throws -> DynamicWallpaperPack {
         onWillActivate?()
         let stored = try store.save(pack)
-        UserDefaults.standard.set(stored.id.uuidString, forKey: Self.activePackKey)
+        AppDefaults.current.set(stored.id.uuidString, forKey: Self.activePackKey)
         // A saved capture may already hold the user's real desktop; re-capturing while a dynamic
         // frame is on screen would restore Wijeti's own frame later.
         begin(stored, captureOriginals: capture.isEmpty)
@@ -92,7 +92,7 @@ public final class DynamicWallpaperController {
             capture = WallpaperCapture()
             try? captureStore.save(capture)
             activePack = nil
-            UserDefaults.standard.removeObject(forKey: Self.activePackKey)
+            AppDefaults.current.removeObject(forKey: Self.activePackKey)
             releaseWallpaperClaim()
         } else {
             restoreMessage = nil

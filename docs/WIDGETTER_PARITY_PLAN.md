@@ -172,6 +172,25 @@ With WT-06 landed the packaged walk covers 23 presets; `NetworkSpeed-widget.png`
 and the desktop canvas capture shows the same card reading live bytes (`8.8 KB/s` down,
 `6.6 KB/s` up while the preview walk was running).
 
+### New native cards packaged walk (2026-12-22)
+
+Built `build/arm64/Wijeti.app` (v0.2.1-beta.1 build 5) and ran both packaged checks with
+`--settings` and `--widgets` pointed at throwaway folders on random ports.
+
+- **Preset walk:** `--verify-presets` walked the bundled catalog (17 presets at this revision) and
+  wrote `Summary: 17/17 OK` to `preset-walk-report.txt`. The five new cards' PNGs are saved as
+  `preset-flip-clock.png`, `preset-photo-frame.png`, `preset-system-telemetry.png`,
+  `preset-gpu-load.png` and `preset-network-speed.png`. `--preview-preset` previews render the
+  cards themselves, so these PNGs are the preview pane's own snapshots.
+- **Desktop canvas:** `--snapshot-dir … --snapshot-delay 6 --exit-after-snapshot` with
+  FlipClock, PhotoFrame (configured from a local JPEG), SystemTelemetry, GPULoad and NetworkSpeed
+  installed captured `native-five-new-cards.png` (3312×2068, 2×). The canvas shows live values:
+  GPU 48%, Network 5.8 KB/s down / 6.2 KB/s up, System Telemetry RAM 83%, CPU 92% (tick delta),
+  SSD 22 GB free (important-usage availability), network row, Thermal Fair, and no dead fan row
+  or top-app rows clipped. The 2 s publish loop updates CPU after the first baseline tick.
+
+No new defects were found in the built app for these five cards.
+
 5. **A live Network card could stay on "Measuring…" forever.** The rate sampler reset its counter
    baseline on every read, so a library preview walking the catalog (same process, same clock)
    kept re-baselining the desktop card's sampler. A read inside the minimum interval now answers

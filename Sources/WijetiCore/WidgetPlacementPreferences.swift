@@ -39,7 +39,7 @@ public struct WidgetPlacementPreferences: Equatable, Sendable {
 
     /// Unknown or missing values fall back to the safe pair, so a hand-edited defaults file can
     /// never leave widgets behind the dock.
-    public static func load(defaults: UserDefaults = .standard) -> WidgetPlacementPreferences {
+    public static func load(defaults: UserDefaults = AppDefaults.current) -> WidgetPlacementPreferences {
         WidgetPlacementPreferences(
             overlap: defaults.string(forKey: overlapKey)
                 .flatMap(WidgetOverlap.init(rawValue:)) ?? .spread,
@@ -51,7 +51,7 @@ public struct WidgetPlacementPreferences: Equatable, Sendable {
         )
     }
 
-    public func save(defaults: UserDefaults = .standard) {
+    public func save(defaults: UserDefaults = AppDefaults.current) {
         defaults.set(overlap.rawValue, forKey: Self.overlapKey)
         defaults.set(warnOnOverlap, forKey: Self.warnOnOverlapKey)
         defaults.set(autoArrange, forKey: Self.autoArrangeKey)

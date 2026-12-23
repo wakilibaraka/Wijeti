@@ -155,6 +155,10 @@
 "overlayWeather" = "Weather";
 "permissionsAccessibility" = "Accessibility";
 "permissionsAllow" = "Allow";
+"permissionsAllowNamed" = "允許{permission}";
+"permissionsUsedBy" = "使用此權限的小工具：{names}";
+"desktopWarningUndo" = "復原";
+"desktopArrangeDone" = "已排列小工具。";
 "permissionsAutomation" = "Automation";
 "permissionsCamera" = "Camera";
 "permissionsContacts" = "Contacts";
@@ -364,3 +368,42 @@
 
 // Inline widgets shared with KatiKati
 "shareInlineWidgets" = "與 KatiKati 分享時鐘和今日進度";
+
+// Widget instance inspector
+"widgetInspectorDesktopWidget" = "桌面小工具";
+"widgetInspectorAccent" = "強調色";
+"widgetInspectorObsidian" = "黑曜石";
+"widgetInspectorSky" = "天空";
+"widgetInspectorMint" = "薄荷綠";
+"widgetInspectorEmber" = "餘燼";
+"widgetInspectorFont" = "字型";
+"widgetInspectorPreset" = "預設";
+"widgetInspectorRounded" = "圓體";
+"widgetInspectorMonospaced" = "等寬";
+"widgetInspectorSerif" = "襯線";
+"widgetInspectorOpacity" = "不透明度";
+"widgetInspectorSurface" = "表面";
+"widgetInspectorSurfaceBorderless" = "無邊框";
+"widgetInspectorSurfaceFrosted" = "磨砂";
+"widgetInspectorVisible" = "可見";
+"widgetInspectorAlwaysOnTop" = "永遠置頂";
+"widgetInspectorReplace" = "取代";
+"widgetInspectorSaveAsNew" = "另存為新項目";
+"widgetInspectorDuplicate" = "複製";
+"widgetInspectorTimeFormat" = "時間格式";
+"widgetInspector12Hour" = "12 小時制";
+"widgetInspector24Hour" = "24 小時制";
+"widgetInspectorCity" = "城市";
+"widgetInspectorChoosePhoto" = "選擇照片或檔案夾…";
+"widgetInspectorRefreshEvery" = "每 {seconds} 秒重新整理";
+"widgetInspectorTelemetryRows" = "列";
+"widgetInspectorTelemetryRowsNote" = "此 Mac 無法讀取的列會保持隱藏。";
+"widgetInspectorCriticalAlert" = "嚴重時通知";
+"widgetInspectorCriticalAfter" = "{minutes} 分鐘後";
+"telemetryRowRAM" = "RAM";
+"telemetryRowCPU" = "CPU";
+"telemetryRowStorage" = "儲存空間";
+"telemetryRowNetwork" = "網路";
+"telemetryRowThermal" = "溫度";
+"telemetryRowFan" = "風扇";
+"telemetryRowTopApps" = "主要 App";

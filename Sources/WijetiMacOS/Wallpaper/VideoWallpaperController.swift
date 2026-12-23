@@ -60,7 +60,7 @@ final class VideoWallpaperController {
         self.cache = cache
         self.paintsSurfaces = paintsSurfaces
         settings = store.load()
-        overrideActive = UserDefaults.standard.bool(forKey: Self.overrideKey)
+        overrideActive = AppDefaults.current.bool(forKey: Self.overrideKey)
     }
 
     // MARK: - Lifecycle
@@ -161,7 +161,7 @@ final class VideoWallpaperController {
         } else {
             isPaused = true
         }
-        UserDefaults.standard.set(overrideActive, forKey: Self.overrideKey)
+        AppDefaults.current.set(overrideActive, forKey: Self.overrideKey)
         applyPlaybackState(animated: false)
         notifyChange()
     }
@@ -169,7 +169,7 @@ final class VideoWallpaperController {
     /// "Play anyway": ignores the guards for this session.
     func overrideGuards() {
         overrideActive.toggle()
-        UserDefaults.standard.set(overrideActive, forKey: Self.overrideKey)
+        AppDefaults.current.set(overrideActive, forKey: Self.overrideKey)
         if overrideActive { isPaused = false }
         applyPlaybackState(animated: false)
         notifyChange()
@@ -429,7 +429,7 @@ final class VideoWallpaperController {
 enum DesktopVideoUserDefaultsStrings {
     static let ignoredAppsKey = "wallpaper.video.ignoredApps"
     static var ignoredApps: [String] {
-        UserDefaults.standard.stringArray(forKey: ignoredAppsKey) ?? []
+        AppDefaults.current.stringArray(forKey: ignoredAppsKey) ?? []
     }
 }
 

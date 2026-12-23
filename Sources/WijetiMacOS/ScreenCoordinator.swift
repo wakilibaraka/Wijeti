@@ -69,6 +69,8 @@ public final class ScreenCoordinator {
     private var pendingWebFramePolls = 0
     /// Per-display geometry authored in Edit Desktop Layout.
     private let layoutStore: WidgetLayoutStore
+    /// One-step undo for the last Auto-Arrange pass.
+    private var arrangeUndo: WidgetArrangementUndo?
     private var editors: [String: WidgetLayoutEditorController] = [:]
     private var editorHUD: WidgetLayoutEditorHUDController?
     private var appActivationObserver: NSObjectProtocol?
@@ -139,7 +141,7 @@ public final class ScreenCoordinator {
     public var isEditingLayout: Bool { editingLayout }
 
     public init(argvPath: String, authToken: String? = nil, openExternal: @escaping (URL) -> Void,
-                defaults: UserDefaults = .standard,
+                defaults: UserDefaults = AppDefaults.current,
                 layoutStore: WidgetLayoutStore = WidgetLayoutStore()) {
         self.argvPath = argvPath
         self.authToken = authToken
@@ -656,20 +658,53 @@ public final class ScreenCoordinator {
     public func autoArrange() {
         captureWebFrames { [weak self] in
             MainActor.assumeIsolated {
-                self?.solveLayouts()
-                self?.warnAboutOverlaps()
+                guard let self else { return }
+                let changed = self.solveLayouts()
+                self.warnAboutOverlaps()
+                guard changed else { return }
+                WarningToastPresenter.show(
+                    WijetiL10n.localized(.desktopArrangeDone),
+                    symbol: "rectangle.3.group",
+                    seconds: 8,
+                    undoTitle: WijetiL10n.localized(.desktopWarningUndo),
+                    dismissTitle: WijetiL10n.localized(.desktopWarningDismiss),
+                    onUndo: { [weak self] in self?.undoAutoArrange() }
+                )
             }
         }
+    }
+
+    /// Restores the frames captured before the last solve. One step only.
+    @MainActor
+    public func undoAutoArrange() {
+        guard let undo = arrangeUndo, !undo.isEmpty else { return }
+        arrangeUndo = nil
+        _ = layoutStore.restore(undo)
+        for (key, canvas) in nativeCanvases {
+            guard let screenIndex = Int(key.split(separator: "-").first ?? ""),
+                  screenIndex >= 1, screenIndex <= NSScreen.screens.count else { continue }
+            let uuid = ScreenIdentity.uuid(for: NSScreen.screens[screenIndex - 1])
+            canvas.controller.setGeometries(
+                geometries(for: canvas.controller.placements.map(\.id), display: uuid)
+            )
+        }
+        lastWebGeometrySignature = ""
+        applyStoredWebGeometries()
+        refreshEditors()
+        lastOverlapSignature = ""
+        NSLog("layout: auto-arrange undone (%d widget(s))", undo.entries.count)
     }
 
     /// Runs the rail solver per display and persists the result.
     ///
     /// Native cards pick the geometry up through `setGeometries`; web cards through the same
     /// stored-geometry path the layout editor uses. Locked widgets and widgets that already fit
-    /// keep their frames.
+    /// keep their frames. Returns true when at least one frame was changed.
+    @discardableResult
     @MainActor
-    private func solveLayouts() {
-        guard let state = lastState else { return }
+    private func solveLayouts() -> Bool {
+        guard let state = lastState else { return false }
+        var undoEntries: [WidgetArrangementUndo.Entry] = []
         for (index, screen) in NSScreen.screens.enumerated() {
             let area = workArea(for: screen)
             let local = CGRect(origin: .zero, size: area.size)
@@ -732,6 +767,10 @@ public final class ScreenCoordinator {
                    abs(stored.height - frame.height) < 0.5 {
                     continue
                 }
+                let previous = layoutStore.document.displays[uuid]?.widgets[id]
+                undoEntries.append(WidgetArrangementUndo.Entry(
+                    widgetID: id, display: uuid, displayFrame: screen.frame, geometry: previous
+                ))
                 var geometry = stored ?? WidgetGeometry(frame: frame)
                 geometry.x = frame.minX
                 geometry.y = frame.minY
@@ -752,8 +791,12 @@ public final class ScreenCoordinator {
                 )
             }
         }
+        if !undoEntries.isEmpty {
+            arrangeUndo = WidgetArrangementUndo(entries: undoEntries)
+        }
         lastWebGeometrySignature = ""
         applyStoredWebGeometries()
+        return !undoEntries.isEmpty
     }
 
     /// Points out overlapping widgets, once per shape of overlap.

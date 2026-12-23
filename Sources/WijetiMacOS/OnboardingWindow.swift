@@ -70,7 +70,7 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     @MainActor
     public func show(force: Bool = false) {
-        wasFirstRun = !UserDefaults.standard.bool(forKey: Self.didCompleteKey)
+        wasFirstRun = !AppDefaults.current.bool(forKey: Self.didCompleteKey)
         guard force || allowsCompletedOnboarding || wasFirstRun else { return }
 
         let permissionProbe = probe ?? PermissionProbe()
@@ -78,7 +78,7 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
         permissionProbe.refresh()
 
         if window == nil {
-            let storedMode = UserDefaults.standard.string(forKey: Self.modeKey)
+            let storedMode = AppDefaults.current.string(forKey: Self.modeKey)
                 .flatMap(OnboardingMode.init(rawValue:)) ?? .both
             let content = OnboardingView(
                 probe: permissionProbe,
@@ -131,7 +131,7 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
     /// app quits underneath the open window.
     @MainActor
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
-        UserDefaults.standard.set(true, forKey: Self.didCompleteKey)
+        AppDefaults.current.set(true, forKey: Self.didCompleteKey)
         reportFinish()
         return true
     }
@@ -152,8 +152,8 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     @MainActor
     private func finish(mode: OnboardingMode, arrangement: DisplayArrangement, openLibrary: Bool) {
-        UserDefaults.standard.set(true, forKey: Self.didCompleteKey)
-        UserDefaults.standard.set(mode.rawValue, forKey: Self.modeKey)
+        AppDefaults.current.set(true, forKey: Self.didCompleteKey)
+        AppDefaults.current.set(mode.rawValue, forKey: Self.modeKey)
 
         host.videoWallpaper.update { $0.arrangement = arrangement }
         switch mode {

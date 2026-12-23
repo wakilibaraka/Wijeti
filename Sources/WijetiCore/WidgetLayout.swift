@@ -308,6 +308,28 @@ public final class WidgetLayoutStore {
         return save()
     }
 
+    /// Restores only one display's entry, leaving the fallback profile untouched. Used by the
+    /// Auto-Arrange undo so a widget that had no display geometry returns to its default.
+    @discardableResult
+    public func restore(
+        _ geometry: WidgetGeometry?,
+        for widgetID: String,
+        display: String,
+        displayFrame: CGRect
+    ) -> Bool {
+        let hasDisplayLayout = document.displays[display] != nil
+        guard geometry != nil || hasDisplayLayout else { return true }
+        var layout = document.displays[display] ?? WidgetDisplayLayout(displayFrame: displayFrame)
+        layout.displayFrame = displayFrame
+        if let geometry {
+            layout.widgets[widgetID] = geometry
+        } else {
+            layout.widgets.removeValue(forKey: widgetID)
+        }
+        document.displays[display] = layout
+        return save()
+    }
+
     @discardableResult
     public func reanchor(to frames: [String: CGRect],
                          minimumSizes: [String: CGSize] = [:]) -> Bool {

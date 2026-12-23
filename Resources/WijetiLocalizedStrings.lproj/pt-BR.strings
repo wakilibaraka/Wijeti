@@ -155,6 +155,10 @@
 "overlayWeather" = "Weather";
 "permissionsAccessibility" = "Accessibility";
 "permissionsAllow" = "Allow";
+"permissionsAllowNamed" = "Permitir {permission}";
+"permissionsUsedBy" = "Usado por: {names}";
+"desktopWarningUndo" = "Desfazer";
+"desktopArrangeDone" = "Widgets organizados.";
 "permissionsAutomation" = "Automation";
 "permissionsCamera" = "Camera";
 "permissionsContacts" = "Contacts";
@@ -364,3 +368,42 @@
 
 // Inline widgets shared with KatiKati
 "shareInlineWidgets" = "Compartilhar o relógio e o progresso do dia com o KatiKati";
+
+// Widget instance inspector
+"widgetInspectorDesktopWidget" = "Widget da área de trabalho";
+"widgetInspectorAccent" = "Destaque";
+"widgetInspectorObsidian" = "Obsidiana";
+"widgetInspectorSky" = "Céu";
+"widgetInspectorMint" = "Menta";
+"widgetInspectorEmber" = "Brasa";
+"widgetInspectorFont" = "Fonte";
+"widgetInspectorPreset" = "Predefinição";
+"widgetInspectorRounded" = "Arredondada";
+"widgetInspectorMonospaced" = "Monoespaçada";
+"widgetInspectorSerif" = "Serifada";
+"widgetInspectorOpacity" = "Opacidade";
+"widgetInspectorSurface" = "Superfície";
+"widgetInspectorSurfaceBorderless" = "Sem borda";
+"widgetInspectorSurfaceFrosted" = "Fosco";
+"widgetInspectorVisible" = "Visível";
+"widgetInspectorAlwaysOnTop" = "Sempre na parte superior";
+"widgetInspectorReplace" = "Substituir";
+"widgetInspectorSaveAsNew" = "Salvar como novo";
+"widgetInspectorDuplicate" = "Duplicar";
+"widgetInspectorTimeFormat" = "Formato de hora";
+"widgetInspector12Hour" = "12 horas";
+"widgetInspector24Hour" = "24 horas";
+"widgetInspectorCity" = "Cidade";
+"widgetInspectorChoosePhoto" = "Escolher foto ou pasta…";
+"widgetInspectorRefreshEvery" = "Atualizar a cada {seconds} s";
+"widgetInspectorTelemetryRows" = "Linhas";
+"widgetInspectorTelemetryRowsNote" = "Linhas sem leitura neste Mac ficam ocultas.";
+"widgetInspectorCriticalAlert" = "Alertar em estado crítico";
+"widgetInspectorCriticalAfter" = "Após {minutes} min";
+"telemetryRowRAM" = "RAM";
+"telemetryRowCPU" = "CPU";
+"telemetryRowStorage" = "Armazenamento";
+"telemetryRowNetwork" = "Rede";
+"telemetryRowThermal" = "Térmica";
+"telemetryRowFan" = "Ventoinha";
+"telemetryRowTopApps" = "Apps principais";

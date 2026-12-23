@@ -44,7 +44,7 @@ public final class DataSourceSettings: ObservableObject {
 
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = AppDefaults.current) {
         self.defaults = defaults
         openMeteoLatitude = defaults.string(forKey: Key.openMeteoLatitude) ?? ""
         openMeteoLongitude = defaults.string(forKey: Key.openMeteoLongitude) ?? ""
@@ -87,6 +87,8 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyKilometer
         if manager.authorizationStatus == .notDetermined {
+            // An isolated run must not raise a TCC prompt for the real app.
+            guard !AppDefaults.isIsolated else { return nil }
             manager.requestWhenInUseAuthorization()
             // Wait for the user's answer instead of giving up on the first run.
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -147,6 +149,7 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
 struct PermissionsView: View {
     @ObservedObject var probe: PermissionProbe
     @ObservedObject var sources: DataSourceSettings
+    var permissionUsage: [String: [String]] = [:]
     @State private var query = ""
 
     var body: some View {
@@ -288,6 +291,12 @@ struct PermissionsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let users = permissionUsage[spec.id], !users.isEmpty {
+                    Text(WijetiL10n.localized(.permissionsUsedBy, ["names": users.joined(separator: ", ")]))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer(minLength: 8)
@@ -367,20 +376,38 @@ enum PermissionResetter {
         NSWorkspace.shared.open(url)
     }
 
+    /// Builds the confirmation alert with Cancel as the default button: a destructive reset
+    /// must need a deliberate click on Reset, never a stray Return.
+    static func makeResetAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = WijetiL10n.localized(.permissionsFixStaleTitle)
+        alert.informativeText = WijetiL10n.localized(.permissionsFixStaleDescription)
+        alert.addButton(withTitle: WijetiL10n.localized(.genericCancel))
+        alert.addButton(withTitle: WijetiL10n.localized(.permissionsFixStaleReset))
+        alert.buttons.first?.keyEquivalent = "\r"
+        alert.buttons.last?.keyEquivalent = ""
+        return alert
+    }
+
     static func confirmAndResetStalePermissions(
         probe: PermissionProbe,
         onComplete: ((String) -> Void)? = nil
     ) {
-        let alert = NSAlert()
-        alert.messageText = WijetiL10n.localized(.permissionsFixStaleTitle)
-        alert.informativeText = WijetiL10n.localized(.permissionsFixStaleDescription)
-        alert.addButton(withTitle: WijetiL10n.localized(.permissionsFixStaleReset))
-        alert.addButton(withTitle: WijetiL10n.localized(.genericCancel))
-        // NSAlert does not bind Escape to Cancel for an accessory app; a destructive TCC reset
-        // needs a reliable way out without running `tccutil`.
-        alert.buttons.first?.keyEquivalent = "\r"
-        alert.buttons.last?.keyEquivalent = "\u{1b}"
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let alert = makeResetAlert()
+        // NSAlert does not bind Escape to Cancel for an accessory app, and the alert has no
+        // cancel button cell. A local monitor aborts the modal loop on Escape so Cancel works
+        // from both Return and Escape.
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 {
+                NSApp.abortModal()
+                return nil
+            }
+            return event
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+        // Cancel is the first button, so only the second button may start the reset.
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
         resetStalePermissions(probe: probe, onComplete: onComplete)
     }
 
@@ -388,6 +415,12 @@ enum PermissionResetter {
         probe: PermissionProbe,
         onComplete: ((String) -> Void)? = nil
     ) {
+        guard !AppDefaults.isIsolated else {
+            NSLog("permissions: isolated run, skipped stale-permission reset")
+            onComplete?("Isolated run — macOS permissions were not changed.")
+            probe.refresh()
+            return
+        }
         let bundleID = Bundle.main.bundleIdentifier ?? "com.wijeti.Wijeti"
         for service in ["Accessibility", "ScreenCapture"] {
             let process = Process()

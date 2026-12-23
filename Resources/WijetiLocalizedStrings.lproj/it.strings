@@ -155,6 +155,10 @@
 "overlayWeather" = "Meteo";
 "permissionsAccessibility" = "Accessibilità";
 "permissionsAllow" = "Allow";
+"permissionsAllowNamed" = "Consenti {permission}";
+"permissionsUsedBy" = "Usato da: {names}";
+"desktopWarningUndo" = "Annulla";
+"desktopArrangeDone" = "Widget disposti.";
 "permissionsAutomation" = "Automazione";
 "permissionsCamera" = "Camera";
 "permissionsContacts" = "Contatti";
@@ -364,3 +368,42 @@
 
 // Inline widgets shared with KatiKati
 "shareInlineWidgets" = "Condividi l’orologio e l’avanzamento della giornata con KatiKati";
+
+// Widget instance inspector
+"widgetInspectorDesktopWidget" = "Widget desktop";
+"widgetInspectorAccent" = "Accento";
+"widgetInspectorObsidian" = "Ossidiana";
+"widgetInspectorSky" = "Cielo";
+"widgetInspectorMint" = "Menta";
+"widgetInspectorEmber" = "Brace";
+"widgetInspectorFont" = "Carattere";
+"widgetInspectorPreset" = "Predefinito";
+"widgetInspectorRounded" = "Arrotondato";
+"widgetInspectorMonospaced" = "Monospazio";
+"widgetInspectorSerif" = "Serif";
+"widgetInspectorOpacity" = "Opacità";
+"widgetInspectorSurface" = "Superficie";
+"widgetInspectorSurfaceBorderless" = "Senza bordo";
+"widgetInspectorSurfaceFrosted" = "Smerigliato";
+"widgetInspectorVisible" = "Visibile";
+"widgetInspectorAlwaysOnTop" = "Sempre in primo piano";
+"widgetInspectorReplace" = "Sostituisci";
+"widgetInspectorSaveAsNew" = "Salva come nuovo";
+"widgetInspectorDuplicate" = "Duplica";
+"widgetInspectorTimeFormat" = "Formato ora";
+"widgetInspector12Hour" = "12 ore";
+"widgetInspector24Hour" = "24 ore";
+"widgetInspectorCity" = "Città";
+"widgetInspectorChoosePhoto" = "Scegli foto o cartella…";
+"widgetInspectorRefreshEvery" = "Aggiorna ogni {seconds} s";
+"widgetInspectorTelemetryRows" = "Righe";
+"widgetInspectorTelemetryRowsNote" = "Le righe senza lettura su questo Mac restano nascoste.";
+"widgetInspectorCriticalAlert" = "Avvisa in stato critico";
+"widgetInspectorCriticalAfter" = "Dopo {minutes} min";
+"telemetryRowRAM" = "RAM";
+"telemetryRowCPU" = "CPU";
+"telemetryRowStorage" = "Archiviazione";
+"telemetryRowNetwork" = "Rete";
+"telemetryRowThermal" = "Termica";
+"telemetryRowFan" = "Ventola";
+"telemetryRowTopApps" = "App principali";

@@ -1,4 +1,5 @@
 import SwiftUI
+import WijetiCore
 
 /// Review-locale holder at AppState level.
 ///
@@ -33,11 +34,11 @@ enum WijetiLocalePreferences {
     private static let key = "wijeti.reviewLocaleIdentifier"
 
     static func store(_ locale: Locale?) {
-        UserDefaults.standard.set(locale.map(\.identifier), forKey: key)
+        AppDefaults.current.set(locale.map(\.identifier), forKey: key)
     }
 
     static func load() -> Locale? {
-        guard let identifier = UserDefaults.standard.string(forKey: key) else { return nil }
+        guard let identifier = AppDefaults.current.string(forKey: key) else { return nil }
         let locale = Locale(identifier: identifier)
         return locale
     }

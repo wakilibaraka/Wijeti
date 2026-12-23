@@ -24,6 +24,11 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
     private var videoNextItem: NSMenuItem?
     private var videoSpeedItem: NSMenuItem?
     private var videoReasonItem: NSMenuItem?
+    private var activeNextItem: NSMenuItem?
+    private var overlapWarningItem: NSMenuItem?
+    private var dockStatusItem: NSMenuItem?
+    private var vinylOffItem: NSMenuItem?
+    private var vinylVariantItems: [NSMenuItem] = []
     // Menu bar presentation
     private var statusMenu: NSMenu?
     private var calmMenuItem: NSMenuItem?
@@ -93,7 +98,9 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let playback = makeMenuItem("Turn Scene On", #selector(toggleActivePlayback))
         menu.addItem(playback)
         activePlaybackItem = playback
-        menu.addItem(makeMenuItem("Next Scene", #selector(nextActiveScene)))
+        let next = makeMenuItem("Next Scene", #selector(nextActiveScene))
+        menu.addItem(next)
+        activeNextItem = next
         let calm = makeMenuItem("Calm Desktop", #selector(toggleCalmDesktop))
         menu.addItem(calm)
         calmMenuItem = calm
@@ -153,7 +160,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let videoPause = makeMenuItem("Pause Wallpaper", #selector(toggleVideoPause))
         menu.addItem(videoPause)
         videoPauseItem = videoPause
-        let videoNext = makeMenuItem("Next Scene", #selector(nextVideoScene))
+        let videoNext = makeMenuItem("Next Video Scene", #selector(nextVideoScene))
         menu.addItem(videoNext)
         videoNextItem = videoNext
         let videoSpeed = NSMenuItem(title: "Playback Speed", action: nil, keyEquivalent: "")
@@ -182,7 +189,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         menu.addItem(makeMenuItem("Show All Widgets", #selector(showAllWidgets)))
         menu.addItem(makeMenuItem("Hide All Widgets", #selector(hideAllWidgets)))
         menu.addItem(.separator())
-        let preferences = makeMenuItem("Preferences…", #selector(showPreferences))
+        let preferences = makeMenuItem("Settings…", #selector(showPreferences))
         preferences.keyEquivalent = ","
         menu.addItem(preferences)
         if MainActor.assumeIsolated({ UpdateController.shared.isAvailable }) {
@@ -472,11 +479,19 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         videoReasonItem?.title = reason ?? ""
         videoReasonItem?.isHidden = reason == nil
 
+        // The checkmark already says whether these are on; the title stays stable so the
+        // item does not change width under the pointer.
         calmMenuItem?.state = host.isCalmDesktop ? .on : .off
-        calmMenuItem?.title = host.isCalmDesktop ? "Calm Desktop (On)" : "Calm Desktop"
+        calmMenuItem?.title = "Calm Desktop"
         interactiveMenuItem?.state = host.areWidgetsInteractive ? .on : .off
-        interactiveMenuItem?.title = host.areWidgetsInteractive
-            ? "Interactive Widgets (On)" : "Interactive Widgets"
+        interactiveMenuItem?.title = "Interactive Widgets"
+        // Top-level Next only acts on an active engine: next video clip, or next Depth phase.
+        activeNextItem?.isEnabled = video.settings.isEnabled
+            ? video.playlistCount > 1
+            : host.depthWallpaper.isEnabled
+        overlapWarningItem?.state = WidgetPlacementPreferences.load().warnOnOverlap ? .on : .off
+        dockStatusItem?.title = host.coordinator.dockStatus
+        refreshVinylSceneStates()
     }
 
     @objc private func toggleCalmDesktop() {
@@ -536,9 +551,9 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
 
     @objc private func nextActiveScene() {
         MainActor.assumeIsolated {
-            if video.settings.isEnabled, video.playlistCount > 1 {
-                video.next()
-            } else {
+            if video.settings.isEnabled {
+                if video.playlistCount > 1 { video.next() }
+            } else if host.depthWallpaper.isEnabled {
                 let phases = DepthPhaseKind.allCases
                 let current = host.depthWallpaper.settings.phaseOverride
                 let index = current.flatMap { phases.firstIndex(of: $0) } ?? -1
@@ -657,11 +672,13 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         let warn = makeMenuItem("Warn when a widget may be covered", #selector(toggleOverlapWarning))
         warn.state = placement.warnOnOverlap ? .on : .off
         submenu.addItem(warn)
+        overlapWarningItem = warn
 
         submenu.addItem(.separator())
         let status = NSMenuItem(title: host.coordinator.dockStatus, action: nil, keyEquivalent: "")
         status.isEnabled = false
         submenu.addItem(status)
+        dockStatusItem = status
 
         root.submenu = submenu
         return root
@@ -678,7 +695,9 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
             off.target = self
             off.state = host.vinylTurntable.isEnabled ? .off : .on
             submenu.addItem(off)
+            vinylOffItem = off
             submenu.addItem(.separator())
+            vinylVariantItems = []
             let active = host.vinylTurntable.isEnabled
                 ? host.vinylTurntable.settings.scene.variant
                 : nil
@@ -688,6 +707,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
                 item.tag = index
                 item.state = variant == active ? .on : .off
                 submenu.addItem(item)
+                vinylVariantItems.append(item)
             }
             root.submenu = submenu
             return root
@@ -703,11 +723,25 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
                 settings.scene.variant = variants[sender.tag]
                 settings.isEnabled = true
             }
+            refreshVinylSceneStates()
         }
     }
 
     @objc private func disableVinyl() {
-        MainActor.assumeIsolated { host.vinylTurntable.setEnabled(false) }
+        MainActor.assumeIsolated {
+            host.vinylTurntable.setEnabled(false)
+            refreshVinylSceneStates()
+        }
+    }
+
+    /// Keeps the Vinyl Scene submenu checkmarks in step with the active room.
+    @MainActor private func refreshVinylSceneStates() {
+        let enabled = host.vinylTurntable.isEnabled
+        let active = enabled ? host.vinylTurntable.settings.scene.variant : nil
+        vinylOffItem?.state = enabled ? .off : .on
+        for (index, item) in vinylVariantItems.enumerated() where index < VinylSceneVariant.allCases.count {
+            item.state = VinylSceneVariant.allCases[index] == active ? .on : .off
+        }
     }
 
     @objc private func openLockStudio() {
@@ -726,6 +760,7 @@ public final class TrayMenuController: NSObject, NSMenuDelegate {
         var placement = WidgetPlacementPreferences.load()
         placement.warnOnOverlap.toggle()
         placement.save()
+        overlapWarningItem?.state = placement.warnOnOverlap ? .on : .off
     }
 
     @objc private func openLibrary() { onOpenLibrary?() }

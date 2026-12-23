@@ -70,7 +70,7 @@ final class NativeFeeds {
     }
 
     private func localLocationSignature() -> String {
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.current
         let city = defaults.string(forKey: "dataSource.openMeteo.city") ?? ""
         let lat = defaults.string(forKey: "dataSource.openMeteo.latitude") ?? ""
         let lon = defaults.string(forKey: "dataSource.openMeteo.longitude") ?? ""
@@ -78,7 +78,7 @@ final class NativeFeeds {
     }
 
     private func localWeatherLocation() -> WeatherPreferenceSync? {
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.current
         guard let latRaw = defaults.string(forKey: "dataSource.openMeteo.latitude"),
               let lonRaw = defaults.string(forKey: "dataSource.openMeteo.longitude"),
               let latitude = Double(latRaw), let longitude = Double(lonRaw),
@@ -168,7 +168,7 @@ final class NativeFeeds {
            let latitude = prefs.latitude, let longitude = prefs.longitude {
             return WeatherEndpoint(latitude: latitude, longitude: longitude, place: prefs.cityName)
         }
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.current
         guard let latRaw = defaults.string(forKey: "dataSource.openMeteo.latitude"),
               let lonRaw = defaults.string(forKey: "dataSource.openMeteo.longitude"),
               let latitude = Double(latRaw), let longitude = Double(lonRaw)

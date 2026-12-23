@@ -185,6 +185,17 @@ final class NativeWidgetTests: XCTestCase {
         XCTAssertFalse(NativeWidgetKind.requestsGPU([]))
     }
 
+    /// Full telemetry is the expensive read, so only the card that displays it may request it.
+    func testOnlyTheSystemTelemetryCardRequestsTheFullTelemetryRead() {
+        XCTAssertTrue(NativeWidgetKind.systemTelemetry.samplesTelemetry)
+        XCTAssertTrue(NativeWidgetKind.requestsTelemetry([.weather, .systemTelemetry]))
+        XCTAssertFalse(NativeWidgetKind.requestsTelemetry([.weather, .gpu, .networkSpeed, .battery]))
+        XCTAssertFalse(NativeWidgetKind.requestsTelemetry([]))
+        XCTAssertTrue(NativeWidgetKind.requestsNetworkRate([.networkSpeed]))
+        XCTAssertTrue(NativeWidgetKind.requestsNetworkRate([.systemTelemetry]))
+        XCTAssertFalse(NativeWidgetKind.requestsNetworkRate([.weather, .gpu]))
+    }
+
     // MARK: - Network speed
 
     func testNetworkCardPrintsBothDirections() {

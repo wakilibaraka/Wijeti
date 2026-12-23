@@ -29,6 +29,28 @@ final class OverlayHUDTests: XCTestCase {
         XCTAssertEqual(OverlayModuleView.network(OverlayHUDData()), "—")
     }
 
+    func testCPUAndRAMModulesPrintMeasuredValues() {
+        XCTAssertEqual(OverlayModuleView.cpu(OverlayHUDData(cpuLoad: 0.31)), "CPU 31%")
+        XCTAssertEqual(OverlayModuleView.ram(OverlayHUDData(ramUsedFraction: 0.42)), "RAM 42%")
+        XCTAssertEqual(OverlayModuleView.cpu(OverlayHUDData()), "—")
+        XCTAssertEqual(OverlayModuleView.ram(OverlayHUDData(ramUsedFraction: .nan)), "—")
+    }
+
+    func testThermalModuleUsesPressureTitleOrAnEmDash() {
+        XCTAssertEqual(OverlayModuleView.thermal(OverlayHUDData(thermalPressure: .serious)), "Thermal Serious")
+        XCTAssertEqual(OverlayModuleView.thermal(OverlayHUDData()), "—")
+        XCTAssertEqual(OverlayModuleView.thermal(OverlayHUDData(thermalPressure: .unknown)), "—")
+    }
+
+    func testHUDModuleCatalogIncludesCPURAMAndThermal() {
+        XCTAssertTrue(OverlayModuleKind.allCases.contains(.cpu))
+        XCTAssertTrue(OverlayModuleKind.allCases.contains(.ram))
+        XCTAssertTrue(OverlayModuleKind.allCases.contains(.thermal))
+        XCTAssertEqual(OverlayModuleKind.cpu.title, "CPU")
+        XCTAssertEqual(OverlayModuleKind.ram.title, "RAM")
+        XCTAssertEqual(OverlayModuleKind.thermal.title, "Thermal")
+    }
+
     func testTheHUDLeavesTheDriverAloneWithoutAGPUModule() throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("wijeti-hud-\(UUID().uuidString)", isDirectory: true)
@@ -45,6 +67,38 @@ final class OverlayHUDTests: XCTestCase {
         controller.refreshData()
         XCTAssertNil(controller.data.gpuUtilization, "no GPU module is on the HUD, so nothing may be sampled")
         XCTAssertEqual(OverlayModuleView.gpu(controller.data), "—")
+        XCTAssertNil(controller.data.cpuLoad, "no CPU module is on the HUD, so nothing may be sampled")
+        XCTAssertNil(controller.data.ramUsedFraction, "no RAM module is on the HUD, so nothing may be sampled")
+        XCTAssertEqual(controller.data.thermalPressure, .unknown)
+    }
+
+    func testEnabledCPURAMAndThermalModulesShareOneSampler() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("wijeti-hud-metrics-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Overlay.json")
+        let store = OverlayLayoutStore(url: url)
+        try store.save(OverlayLayout(
+            isEnabled: true,
+            modules: [
+                OverlayModule(kind: .cpu, zone: .topLeft),
+                OverlayModule(kind: .ram, zone: .topRight),
+                OverlayModule(kind: .thermal, zone: .bottomRight),
+            ]
+        ))
+        let controller = OverlayController(store: store)
+        controller.refreshData()
+        XCTAssertNotNil(controller.data.ramUsedFraction)
+        XCTAssertNotEqual(controller.data.thermalPressure, .unknown)
+        // The first CPU sample establishes the tick baseline; the second gives the rate.
+        controller.refreshData()
+        if let load = controller.data.cpuLoad {
+            XCTAssertTrue((0...1).contains(load))
+            XCTAssertEqual(OverlayModuleView.cpu(controller.data), "CPU \(TelemetryFormat.percent(load))")
+        }
+        XCTAssertEqual(OverlayModuleView.ram(controller.data), "RAM \(TelemetryFormat.percent(controller.data.ramUsedFraction))")
+        XCTAssertNotEqual(OverlayModuleView.thermal(controller.data), "—")
     }
 
     func testAnEnabledGPUModuleFillsTheHUDLine() throws {

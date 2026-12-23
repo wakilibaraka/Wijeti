@@ -58,4 +58,31 @@ final class PermissionCatalogTests: XCTestCase {
         XCTAssertTrue(music.matches("  "))
         XCTAssertFalse(music.matches("zzzz"))
     }
+
+    func testPermissionUsageListsNativeWidgets() {
+        let usage = WidgetPermissionUsage.usedBy([
+            WidgetPermissionCandidate(id: "weather", title: "Weather", nativeKind: .weather),
+            WidgetPermissionCandidate(id: "calendar", title: "Liquid Glass Calendar", nativeKind: .calendar),
+            WidgetPermissionCandidate(id: "photo", title: "Photo Frame", nativeKind: .photo),
+            WidgetPermissionCandidate(id: "now", title: "Now Playing", nativeKind: .nowPlaying),
+        ])
+        XCTAssertEqual(usage["location"], ["Weather"])
+        XCTAssertEqual(usage["calendars"], ["Liquid Glass Calendar"])
+        XCTAssertEqual(usage["filesFolders"], ["Photo Frame"])
+        XCTAssertEqual(usage["automation.com.apple.Music"], ["Now Playing"])
+        XCTAssertEqual(usage["automation.com.spotify.client"], ["Now Playing"])
+    }
+
+    func testPermissionUsageScansImportedWidgetSource() {
+        let usage = WidgetPermissionUsage.usedBy([
+            WidgetPermissionCandidate(
+                id: "custom", title: "Desk Notes",
+                source: "EKEventStore(); tell application \"Music\""
+            ),
+            WidgetPermissionCandidate(id: "plain", title: "Clock", source: "return <div/>"),
+        ])
+        XCTAssertEqual(usage["calendars"], ["Desk Notes"])
+        XCTAssertEqual(usage["automation.com.apple.Music"], ["Desk Notes"])
+        XCTAssertNil(usage["location"])
+    }
 }

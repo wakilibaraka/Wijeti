@@ -45,15 +45,35 @@ BUILT="$ROOT/build/$ARCH/Wijeti.app"
 
 STAGE="$(mktemp -d "$(dirname "$DEST")/.wijeti-install.XXXXXXXX")"
 PREVIOUS="$STAGE/Wijeti.previous"
+INSTALL_OK=0
 cleanup_install() {
   if [[ -d "$PREVIOUS" && ! -e "$DEST" ]]; then
     mv "$PREVIOUS" "$DEST" || echo "Previous app remains available at $PREVIOUS" >&2
   fi
-  if [[ -d "$PREVIOUS" ]]; then
-    echo "Previous app kept at $PREVIOUS"
+  if [[ "$INSTALL_OK" == "1" ]]; then
+    # The verified replacement is installed; do not leave a backup copy in /Applications.
+    rm -rf "$STAGE"
+  elif [[ -d "$PREVIOUS" ]]; then
+    echo "Previous app kept at $PREVIOUS" >&2
   else
     rm -rf "$STAGE"
   fi
+}
+
+# Remove staging folders left by older runs of this script. Only folders that hold nothing
+# but an inactive Wijeti.previous copy are touched.
+prune_stale_stages() {
+  local base dir
+  base="$(dirname "$DEST")"
+  for dir in "$base"/.wijeti-install.*; do
+    [[ -d "$dir" ]] || continue
+    [[ "$dir" == "$STAGE" ]] && continue
+    [[ -d "$dir/Wijeti.previous" ]] || continue
+    if /bin/ps -axww -o command= | grep -F "$dir/" | grep -qv grep; then
+      continue
+    fi
+    rm -rf "$dir"
+  done
 }
 trap cleanup_install EXIT
 trap 'exit 1' INT TERM HUP
@@ -122,10 +142,31 @@ BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$DEST/Contents/Inf
 echo "==> Installed: $VER ($BUILD)"
 codesign --verify --strict "$DEST"
 echo "    Signature check passed"
+INSTALL_OK=1
+prune_stale_stages
+
+# Compile the shared duplicate check once and reuse the binary until its source changes;
+# `swift <file>` recompiles KatiKati's tests on every install and takes minutes.
+CHECK_BIN="${TMPDIR:-/tmp}/wijeti-check-local-app-bundles"
+CHECK_HASH="$(shasum -a 256 "$CHECK" | awk '{print $1}')"
+if [[ ! -x "$CHECK_BIN" || "$(cat "$CHECK_BIN.hash" 2>/dev/null)" != "$CHECK_HASH" ]]; then
+  echo "==> Compiling shared duplicate check (cached afterwards)…"
+  rm -f "$CHECK_BIN.tmp"
+  if /usr/bin/swiftc -O "$CHECK" -o "$CHECK_BIN.tmp" 2>/dev/null; then
+    mv "$CHECK_BIN.tmp" "$CHECK_BIN"
+    printf '%s' "$CHECK_HASH" > "$CHECK_BIN.hash"
+  else
+    rm -f "$CHECK_BIN.tmp"
+  fi
+fi
 
 # Run only after the signed replacement is installed. Launch even if cleanup needs attention.
 CLEANUP_STATUS=0
-/usr/bin/swift "$CHECK" || CLEANUP_STATUS=$?
+if [[ -x "$CHECK_BIN" ]]; then
+  "$CHECK_BIN" || CLEANUP_STATUS=$?
+else
+  /usr/bin/swift "$CHECK" || CLEANUP_STATUS=$?
+fi
 echo "==> Launching ${DEST}…"
 open "$DEST"
 exit "$CLEANUP_STATUS"

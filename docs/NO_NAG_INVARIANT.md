@@ -14,7 +14,8 @@ and `Scripts/check-no-nag.sh` fails the build when it is broken.
 
 What it permits: the first-run onboarding (once, on a fresh install), a window the user opened,
 a sheet the user's own action produced, a toast that answers something the user just changed, and
-system permission prompts that follow a click on **Allow** in Settings → Permissions.
+system permission prompts that follow a click on **Allow** in Settings → Permissions, or a click on
+  the small Allow button on a widget that needs that permission.
 
 ## Presenter inventory
 
@@ -35,6 +36,7 @@ Every surface that can appear, and the only path that may show it:
 | Warning toast | `Sources/WijetiMacOS/WarningToast.swift` | A placement change the user just made (dock overlap, stacking) |
 | Desktop surfaces | `DesktopWindow`, `MusicDockWindow`, `OverlayController`, wallpaper surfaces | Passive: they never take key focus and never open on their own |
 | Sparkle update prompt | `Sources/WijetiMacOS/UpdateController.swift` | **Check for Updates**, or the user's own "check automatically" toggle |
+| Critical telemetry alert | `Sources/WijetiMacOS/System/TelemetryAlertNotifier.swift` | The user's own **Alert when critical** toggle in a System Telemetry widget's inspector; off by default |
 
 ## How the guard works
 

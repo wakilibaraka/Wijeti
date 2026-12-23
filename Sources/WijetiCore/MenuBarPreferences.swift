@@ -107,7 +107,7 @@ public struct MenuBarPreferences: Equatable, Sendable {
         self.temperatureUnit = temperatureUnit
     }
 
-    public static func load(defaults: UserDefaults = .standard) -> MenuBarPreferences {
+    public static func load(defaults: UserDefaults = AppDefaults.current) -> MenuBarPreferences {
         MenuBarPreferences(
             mode: defaults.string(forKey: modeKey)
                 .flatMap(MenuBarDisplayMode.init(rawValue:)) ?? .adaptive,
@@ -122,7 +122,7 @@ public struct MenuBarPreferences: Equatable, Sendable {
         )
     }
 
-    public func save(defaults: UserDefaults = .standard) {
+    public func save(defaults: UserDefaults = AppDefaults.current) {
         defaults.set(mode.rawValue, forKey: Self.modeKey)
         defaults.set(calmDesktop, forKey: Self.calmKey)
         defaults.set(activeScenePresetID, forKey: Self.activeSceneKey)

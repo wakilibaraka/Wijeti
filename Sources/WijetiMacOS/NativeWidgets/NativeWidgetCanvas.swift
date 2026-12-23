@@ -13,13 +13,23 @@ public struct NativeWidgetCardView: View {
     let style: NativeWidgetStyle
     let fontChoice: String?
     let isBorderless: Bool
+    let telemetryRows: [TelemetryRow]?
+    let ramHistory: [Double]
+    let permissionActionTitle: String?
+    let onPermissionRequest: (() -> Void)?
 
-    public init(kind: NativeWidgetKind, content: NativeWidgetContent, style: NativeWidgetStyle, fontChoice: String? = nil, isBorderless: Bool = false) {
+    public init(kind: NativeWidgetKind, content: NativeWidgetContent, style: NativeWidgetStyle, fontChoice: String? = nil, isBorderless: Bool = false,
+                telemetryRows: [TelemetryRow]? = nil, ramHistory: [Double] = [],
+                permissionActionTitle: String? = nil, onPermissionRequest: (() -> Void)? = nil) {
         self.kind = kind
         self.content = content
         self.style = style
         self.fontChoice = fontChoice
         self.isBorderless = isBorderless
+        self.telemetryRows = telemetryRows
+        self.ramHistory = ramHistory
+        self.permissionActionTitle = permissionActionTitle
+        self.onPermissionRequest = onPermissionRequest
     }
 
     private func font(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
@@ -58,6 +68,22 @@ public struct NativeWidgetCardView: View {
             .overlay(
                 shape.strokeBorder(accent.opacity(isBorderless ? 0 : (fillsCard ? 0.12 : 0.22)), lineWidth: 1)
             )
+            .overlay(alignment: .bottomTrailing) {
+                if let permissionActionTitle, let onPermissionRequest {
+                    Button(action: onPermissionRequest) {
+                        Text(permissionActionTitle)
+                            .font(font(size: 9, weight: .semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(accent.opacity(0.9)))
+                            .foregroundStyle(style.isDark ? Color.black.opacity(0.85) : Color.white)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(6)
+                    .accessibilityLabel(permissionActionTitle)
+                }
+            }
     }
 
     @ViewBuilder
@@ -198,7 +224,8 @@ public struct NativeWidgetCardView: View {
             telemetryCard(
                 ram: ram, ramFraction: ramFraction, ramLevel: ramLevel, topApps: topApps,
                 cpu: cpu, disk: disk, diskUsedFraction: diskUsedFraction, diskLevel: diskLevel,
-                network: network, thermal: thermal, thermalLevel: thermalLevel, fan: fan
+                network: network, thermal: thermal, thermalLevel: thermalLevel, fan: fan,
+                telemetryRows: telemetryRows, history: ramHistory
             )
         case let .gpu(utilization, fraction, level, caption):
             gpuCard(utilization: utilization, fraction: fraction, level: level, caption: caption)
@@ -234,7 +261,9 @@ public struct NativeWidgetCardView: View {
     @ViewBuilder
     private func photoFrame(path: String?, caption: String) -> some View {
         ZStack(alignment: .bottomLeading) {
-            if let path, let image = NSImage(contentsOfFile: path) {
+            if let path, let image = PhotoFrameProvider.image(
+                forPath: path, maxPixelSize: CGSize(width: 640, height: 440)
+            ) {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
@@ -282,16 +311,36 @@ public struct NativeWidgetCardView: View {
         ram: String, ramFraction: Double, ramLevel: WidgetStressLevel,
         topApps: [String], cpu: String,
         disk: String, diskUsedFraction: Double, diskLevel: WidgetStressLevel,
-        network: String, thermal: String, thermalLevel: WidgetStressLevel, fan: String?
+        network: String, thermal: String, thermalLevel: WidgetStressLevel, fan: String?,
+        telemetryRows: [TelemetryRow]?, history: [Double]
     ) -> some View {
         let worst = worstLevel(ramLevel, diskLevel, thermalLevel)
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+        let available = TelemetryRow.availableRows(
+            hasRAM: true,
+            hasTopApps: !topApps.isEmpty,
+            hasCPU: true,
+            hasDisk: true,
+            hasNetwork: network != TelemetryFormat.network(down: nil, up: nil),
+            hasThermal: thermal != TelemetryPlaceholder.missing,
+            hasFan: fan != nil
+        )
+        let rows = Set(TelemetryRow.visibleRows(configured: telemetryRows, available: available))
+        let sparkCaption = TelemetryHistorySummary.caption(history: history)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
                 Text("SYSTEM")
                     .font(font(size: 9, weight: .semibold))
                     .tracking(0.6)
                     .foregroundStyle(secondary)
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
+                if let sparkCaption {
+                    telemetrySparkline(history: history, tint: tint(for: ramLevel))
+                    Text(sparkCaption)
+                        .font(font(size: 8.5, weight: .medium))
+                        .foregroundStyle(secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
                 if worst != .normal {
                     Circle()
                         .fill(tint(for: worst))
@@ -299,45 +348,79 @@ public struct NativeWidgetCardView: View {
                 }
             }
 
-            telemetryRow(label: "RAM", value: ram, level: ramLevel)
-            ProgressView(value: ramFraction)
-                .tint(tint(for: ramLevel))
-                .frame(height: 3)
-
-            ForEach(topApps, id: \.self) { app in
-                Text(app)
-                    .font(font(size: 9.5))
-                    .foregroundStyle(secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            if rows.contains(.ram) {
+                telemetryRow(label: "RAM", value: ram, level: ramLevel)
+                ProgressView(value: ramFraction)
+                    .tint(tint(for: ramLevel))
+                    .frame(height: 3)
             }
-
-            Divider().overlay(accent.opacity(0.15))
-
-            HStack(spacing: 12) {
-                telemetryRow(label: "CPU", value: cpu, level: .normal)
-                telemetryRow(label: "SSD", value: disk, level: diskLevel)
-            }
-            ProgressView(value: diskUsedFraction)
-                .tint(tint(for: diskLevel))
-                .frame(height: 3)
-
-            Text(network)
-                .font(font(size: 9.5, design: .monospaced))
-                .foregroundStyle(secondary)
-                .lineLimit(1)
-
-            HStack(spacing: 8) {
-                telemetryRow(label: "Thermal", value: thermal, level: thermalLevel)
-                Spacer(minLength: 4)
-                if let fan {
-                    Text(fan)
+            if rows.contains(.topApps) {
+                ForEach(topApps, id: \.self) { app in
+                    Text(app)
                         .font(font(size: 9.5))
                         .foregroundStyle(secondary)
-                        .monospacedDigit()
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+
+            if rows.contains(.cpu) || rows.contains(.disk) {
+                Divider().overlay(accent.opacity(0.15))
+                HStack(spacing: 12) {
+                    if rows.contains(.cpu) {
+                        telemetryRow(label: "CPU", value: cpu, level: .normal)
+                    }
+                    if rows.contains(.disk) {
+                        telemetryRow(label: "SSD", value: disk, level: diskLevel)
+                    }
+                }
+            }
+            if rows.contains(.disk) {
+                ProgressView(value: diskUsedFraction)
+                    .tint(tint(for: diskLevel))
+                    .frame(height: 3)
+            }
+            if rows.contains(.network) {
+                Text(network)
+                    .font(font(size: 9.5, design: .monospaced))
+                    .foregroundStyle(secondary)
+                    .lineLimit(1)
+            }
+            if rows.contains(.thermal) || rows.contains(.fan) {
+                HStack(spacing: 8) {
+                    if rows.contains(.thermal) {
+                        telemetryRow(label: "Thermal", value: thermal, level: thermalLevel)
+                    }
+                    Spacer(minLength: 4)
+                    if rows.contains(.fan), let fan {
+                        Text(fan)
+                            .font(font(size: 9.5))
+                            .foregroundStyle(secondary)
+                            .monospacedDigit()
+                    }
                 }
             }
         }
+    }
+
+    /// A tiny trend line for the RAM history, drawn in the header so the card keeps its height.
+    private func telemetrySparkline(history: [Double], tint: Color) -> some View {
+        let values = Array(history.suffix(60))
+        return GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let stepX = values.count > 1 ? width / CGFloat(values.count - 1) : width
+            Path { path in
+                for (index, value) in values.enumerated() {
+                    let x = CGFloat(index) * stepX
+                    let y = height - CGFloat(min(max(value, 0), 1)) * height
+                    if index == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                    else { path.addLine(to: CGPoint(x: x, y: y)) }
+                }
+            }
+            .stroke(tint.opacity(0.85), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 42, height: 11)
     }
 
     /// The GPU card: one big number, a sweep when it is moving, and the reason there is no
@@ -446,6 +529,9 @@ public final class NativeWidgetCanvasModel: ObservableObject {
     @Published var data: NativeWidgetData
     @Published var date: Date
     @Published var geometries: [String: WidgetGeometry]
+    /// Placement id → "Allow Calendars" (or similar) for cards missing a permission.
+    @Published var permissionTitles: [String: String] = [:]
+    var onPermissionRequest: ((String) -> Void)?
 
     public init(placements: [NativeWidgetPlacement] = [], data: NativeWidgetData = NativeWidgetData(),
                 date: Date = Date(), geometries: [String: WidgetGeometry] = [:]) {
@@ -531,7 +617,13 @@ public struct NativeWidgetCanvasView: View {
             } else {
                 NativeWidgetCardView(kind: placement.kind, content: content, style: style,
                                      fontChoice: instance?.style?.font,
-                                     isBorderless: instance?.style?.surface == .borderless)
+                                     isBorderless: instance?.style?.surface == .borderless,
+                                     telemetryRows: instance?.telemetryRows,
+                                     ramHistory: data.ramHistory,
+                                     permissionActionTitle: model.permissionTitles[placement.id],
+                                     onPermissionRequest: model.permissionTitles[placement.id] == nil ? nil : {
+                                         model.onPermissionRequest?(placement.id)
+                                     })
             }
         }
     }
@@ -575,7 +667,8 @@ private struct InstanceWeatherCard: View {
     }
 }
 
-/// Owns one canvas surface: an `NSHostingView` plus the bridge read and the 1 s redraw.
+/// Owns one canvas surface: an `NSHostingView` plus the bridge read, gated sampling and a
+/// publish-only-when-changed redraw.
 @MainActor
 public final class NativeWidgetCanvasController {
     public let view: NSView
@@ -600,6 +693,32 @@ public final class NativeWidgetCanvasController {
     private let hosting: NSHostingView<NativeWidgetCanvasView>
     private var data: NativeWidgetData
     private var date: Date
+    private let permissionProbe: PermissionProbe
+    private let dataSources = DataSourceSettings()
+    private var permissionSpecsByPlacement: [String: String] = [:]
+    private var requestedPermissionIDs: Set<String> = []
+    private var didRefreshPermissions = false
+    private var locationFillInFlight = false
+    /// Each canvas owns its samplers: CPU and network rates are deltas, and two displays sharing
+    /// a baseline would read each other's interval as zero.
+    private let telemetryProvider = SystemTelemetryProvider()
+    private let fallbackCPU = CPUSampler()
+    private var lastSampleAt: Date?
+    private var ramHistory = TelemetryMinuteHistory()
+    private var alertTrackers: [String: TelemetryCriticalAlertTracker] = [:]
+    private var lastPublishedState: PublishedState?
+    /// Number of times observable canvas state was published; tests read this to prove an
+    /// unchanged tick does not redraw the cards.
+    private(set) var publishCount = 0
+
+    private struct PublishedState: Equatable {
+        var placements: [NativeWidgetPlacement]
+        var data: NativeWidgetData
+        var geometries: [String: WidgetGeometry]
+        var minute: Int
+        var photos: [String: String]
+    }
+
     private(set) var sourceWidgetIDs: Set<String> = []
     private(set) public var instances: [WidgetInstance] = []
     public var kinds: [NativeWidgetKind] { instances.map(\.kind) }
@@ -627,9 +746,14 @@ public final class NativeWidgetCanvasController {
         return result
     }
 
-    public init(bridge: BridgeHost = BridgeHost(), date: Date = Date()) {
+    public init(
+        bridge: BridgeHost = BridgeHost(),
+        date: Date = Date(),
+        permissionProbe: PermissionProbe? = nil
+    ) {
         self.bridge = bridge
         self.date = date
+        self.permissionProbe = permissionProbe ?? PermissionProbe()
         let initial = NativeWidgetData.from(shared: bridge.sharedData)
         self.data = initial
         model.data = initial
@@ -637,6 +761,9 @@ public final class NativeWidgetCanvasController {
         hosting = NSHostingView(rootView: NativeWidgetCanvasView(model: model))
         hosting.autoresizingMask = [.width, .height]
         view = hosting
+        model.onPermissionRequest = { [weak self] placementID in
+            self?.requestPermission(forPlacement: placementID)
+        }
     }
 
     public func present(
@@ -646,7 +773,8 @@ public final class NativeWidgetCanvasController {
         overlap: WidgetOverlap = .spread,
         geometries: [String: WidgetGeometry] = [:],
         avoiding avoidance: NativeWidgetExclusion? = nil,
-        avoidingZones zones: [CGRect] = []
+        avoidingZones zones: [CGRect] = [],
+        now: Date = Date()
     ) {
         self.instances = instances
         self.sourceWidgetIDs = sourceWidgetIDs
@@ -666,20 +794,40 @@ public final class NativeWidgetCanvasController {
                 placement.instance = instance
                 return placement
             }
-        date = Date()
-        data = Self.liveData(from: bridge, includeGPU: needsGPU,
-                             mediaAdapterAvailable: mediaAdapterAvailable)
-        refresh()
+        date = now
+        lastSampleAt = now
+        sampleData(now: now)
+        lastPublishedState = nil
+        refresh(force: true, now: now)
+        if !didRefreshPermissions {
+            didRefreshPermissions = true
+            permissionProbe.refresh()
+        }
+        refreshPermissionActions()
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        let newTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.date = Date()
-                self.data = Self.liveData(from: self.bridge, includeGPU: self.needsGPU,
-                                          mediaAdapterAvailable: self.mediaAdapterAvailable)
-                self.refresh()
+                self.tick(now: Date())
             }
         }
+        newTimer.tolerance = 0.2
+        RunLoop.main.add(newTimer, forMode: .common)
+        timer = newTimer
+    }
+
+    /// One heartbeat. Telemetry and bridge data are sampled at most every 2 s; clock and photo
+    /// changes still publish on the tick they happen because the snapshot comparison sees them.
+    func tick(now: Date) {
+        let sampleDue = lastSampleAt.map { now.timeIntervalSince($0) >= 1.9 } ?? true
+        if sampleDue {
+            lastSampleAt = now
+            sampleData(now: now)
+            updateCriticalAlerts(now: now)
+        }
+        date = now
+        refresh(force: false, now: now)
+        refreshPermissionActions()
     }
 
     /// The line the livecheck greps for: it names the native path and the values it drew.
@@ -694,31 +842,179 @@ public final class NativeWidgetCanvasController {
 
     public func setGeometries(_ geometries: [String: WidgetGeometry]) {
         self.geometries = geometries
-        refresh()
+        refresh(force: false, now: Date())
     }
 
-    private func refresh() {
-        // The hosting view is built once; only the observable state changes, so a tick no longer
-        // tears down and re-creates every card (and its blur material) each second.
-        model.placements = placements.filter { $0.instance?.isFloatingAboveWindows != true }
-        model.data = data
-        model.date = date
-        model.geometries = geometries
-        updateFloatingWindow()
+    /// Samples only what the cards on this canvas need. Without a System Telemetry card the full
+    /// read (process list, disk lookup, SMC fan, RAM/CPU/thermal) is skipped entirely; GPU and
+    /// Network Speed each ask only for their own cheap read.
+    private func sampleData(now: Date) {
+        let kinds = self.kinds
+        let needsTelemetry = NativeWidgetKind.requestsTelemetry(kinds)
+        let needsNetwork = NativeWidgetKind.requestsNetworkRate(kinds)
+        let needsGPU = self.needsGPU
+        let needsHostMetrics = kinds.contains(.battery) || kinds.contains(.diskLoad)
+        let needsBattery = kinds.contains(.battery)
+        let needsPhoto = kinds.contains(.photo)
+
+        let telem: SystemTelemetryReading?
+        if needsTelemetry {
+            telem = telemetryProvider.read(now: now, includeGPU: needsGPU, includeTelemetry: true)
+        } else if needsGPU || needsNetwork {
+            telem = telemetryProvider.read(
+                now: now, includeGPU: needsGPU, includeTelemetry: false, includeNetwork: needsNetwork
+            )
+        } else {
+            telem = nil
+        }
+
+        let shared: SharedData? = bridge.sharedData
+        var newData = NativeWidgetData.from(
+            shared: shared,
+            nextEvent: shared?.calendarEvents.first,
+            batteryLevel: needsBattery ? Self.batteryLevel() : nil,
+            cpuLoad: needsHostMetrics ? fallbackCPU.utilization() : nil,
+            diskFreeGigabytes: needsHostMetrics ? Self.diskFreeGigabytes() : nil,
+            telemetry: telem,
+            photo: needsPhoto ? PhotoFrameProvider.resolve(at: now) : nil,
+            mediaAdapterAvailable: mediaAdapterAvailable
+        )
+        if needsTelemetry {
+            ramHistory.record(telem?.ramUsedFraction, at: now)
+            newData.ramHistory = ramHistory.values
+        }
+        data = newData
     }
 
-    func updateFloatingWindow() {
+    private func resolvedPhotos(at date: Date) -> [String: String] {
+        var result: [String: String] = [:]
+        for placement in placements where placement.kind == .photo {
+            let source = placement.instance?.photoSource ?? PhotoFrameProvider.configuredSource()
+            let interval = placement.instance?.refreshInterval ?? PhotoFrameProvider.slideshowInterval
+            if let photo = PhotoFrameProvider.resolve(
+                source: source, at: date, interval: min(120, max(1, interval))
+            ) {
+                result[placement.id] = photo.path
+            }
+        }
+        return result
+    }
+
+    private static func minuteIndex(_ date: Date) -> Int {
+        Int(floor(date.timeIntervalSince1970 / 60))
+    }
+
+    private func refresh(force: Bool, now: Date) {
+        // The hosting view is built once; only a snapshot that differs from the last publish
+        // touches observable state, so an unchanged tick no longer re-lays every card.
+        let visiblePlacements = placements.filter { $0.instance?.isFloatingAboveWindows != true }
+        let state = PublishedState(
+            placements: placements,
+            data: data,
+            geometries: geometries,
+            minute: Self.minuteIndex(now),
+            photos: resolvedPhotos(at: now)
+        )
+        let changed = force || state != lastPublishedState
+        if changed {
+            lastPublishedState = state
+            publishCount += 1
+            model.placements = visiblePlacements
+            model.data = data
+            model.date = now
+            model.geometries = geometries
+        }
+        updateFloatingWindow(rebuild: changed, now: now)
+    }
+
+    /// Adds an Allow button to a card when its data source needs a permission the user has not
+    /// granted yet. The list is tiny (Calendars, Location), so it is recomputed on the 1 s tick
+    /// and only published when the title set changes.
+    private func refreshPermissionActions() {
+        var specs: [String: String] = [:]
+        var titles: [String: String] = [:]
+        for placement in placements {
+            guard let specID = permissionSpecID(for: placement),
+                  let spec = PermissionCatalog.spec(id: specID) else { continue }
+            let status = permissionProbe.status(for: spec)
+            guard status == .notDetermined || status == .denied else { continue }
+            specs[placement.id] = specID
+            titles[placement.id] = WijetiL10n.localized(
+                .permissionsAllowNamed, ["permission": spec.title]
+            )
+        }
+        permissionSpecsByPlacement = specs
+        if model.permissionTitles != titles {
+            model.permissionTitles = titles
+        }
+        handlePermissionTransitions()
+    }
+
+    private func permissionSpecID(for placement: NativeWidgetPlacement) -> String? {
+        switch placement.kind {
+        case .calendar:
+            return "calendars"
+        case .weather:
+            let city = placement.instance?.city?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard city.isEmpty else { return nil }
+            guard data.temperatureCelsius == nil || data.condition == nil else { return nil }
+            return "location"
+        default:
+            return nil
+        }
+    }
+
+    private func requestPermission(forPlacement placementID: String) {
+        guard let specID = permissionSpecsByPlacement[placementID],
+              let spec = PermissionCatalog.spec(id: specID) else { return }
+        requestedPermissionIDs.insert(specID)
+        permissionProbe.request(spec)
+    }
+
+    private func handlePermissionTransitions() {
+        guard !requestedPermissionIDs.isEmpty else { return }
+        for id in requestedPermissionIDs {
+            guard let spec = PermissionCatalog.spec(id: id),
+                  permissionProbe.status(for: spec) == .granted else { continue }
+            requestedPermissionIDs.remove(id)
+            switch id {
+            case "calendars":
+                NativeFeeds.shared.refreshCalendar()
+            case "location":
+                fillOpenMeteoIfNeeded()
+            default:
+                break
+            }
+        }
+    }
+
+    private func fillOpenMeteoIfNeeded() {
+        guard !dataSources.hasOpenMeteoLocation, !locationFillInFlight else { return }
+        locationFillInFlight = true
+        Task { @MainActor in
+            _ = await dataSources.useCurrentLocation()
+            locationFillInFlight = false
+        }
+    }
+
+    func updateFloatingWindow(rebuild: Bool = true, now: Date = Date()) {
         let floating = placements.filter { $0.instance?.isFloatingAboveWindows == true }
         guard !floating.isEmpty, let frame = onFloatingFrame?() else {
             floatingWindow?.close()
             floatingWindow = nil
             return
         }
-        let root = NativeWidgetCanvasView(placements: floating, data: data, date: date, geometries: geometries)
         if let window = floatingWindow, let view = window.contentView as? NSHostingView<NativeWidgetCanvasView> {
             if window.frame != frame { window.setFrame(frame, display: true) }
-            view.rootView = root
+            if rebuild {
+                view.rootView = NativeWidgetCanvasView(
+                    placements: floating, data: data, date: now, geometries: geometries
+                )
+            }
         } else {
+            let root = NativeWidgetCanvasView(
+                placements: floating, data: data, date: now, geometries: geometries
+            )
             let window = DesktopWindow(frame: frame)
             window.apply(type: .floating)
             window.alphaValue = floatingAlpha
@@ -728,29 +1024,92 @@ public final class NativeWidgetCanvasController {
         }
     }
 
+    /// Opt-in alerts only: a widget with `criticalAlertMinutes` set (default nil) gets one log line
+    /// and one local notification when RAM or disk stays in the critical band for that long.
+    private func updateCriticalAlerts(now: Date) {
+        let enabled = instances.filter {
+            $0.kind == .systemTelemetry && ($0.criticalAlertMinutes ?? 0) > 0
+        }
+        let enabledIDs = Set(enabled.map(\.id))
+        alertTrackers = alertTrackers.filter { enabledIDs.contains($0.key) }
+        guard !enabled.isEmpty else { return }
+
+        let ramLevel = TelemetryThresholds.ramLevel(data.ramUsedFraction)
+        let freeFraction: Double? = {
+            guard let free = data.diskFreeGigabytes, let total = data.diskTotalGigabytes, total > 0 else {
+                return nil
+            }
+            return min(max(free / total, 0), 1)
+        }()
+        let diskLevel = TelemetryThresholds.diskLevel(freeFraction: freeFraction)
+
+        for instance in enabled {
+            guard let minutes = instance.criticalAlertMinutes, minutes > 0 else { continue }
+            let hold = minutes * 60
+            var tracker = alertTrackers[instance.id] ?? TelemetryCriticalAlertTracker(holdDuration: hold)
+            if tracker.holdDuration != hold {
+                tracker = TelemetryCriticalAlertTracker(holdDuration: hold)
+            }
+            let fired = tracker.update(ramLevel: ramLevel, diskLevel: diskLevel, at: now)
+            alertTrackers[instance.id] = tracker
+            for metric in fired {
+                let detail: String
+                if metric == .ram {
+                    detail = "RAM usage \(TelemetryFormat.percent(data.ramUsedFraction))"
+                } else {
+                    detail = "Storage \(TelemetryFormat.percent(freeFraction)) free"
+                }
+                TelemetryAlertNotifier.post(
+                    identifier: "wijeti.telemetry.\(instance.id).\(metric.rawValue)",
+                    title: "\(metric.title) is critical",
+                    body: "\(detail) for \(Int(minutes.rounded())) min."
+                )
+            }
+        }
+    }
+
     /// Card content is drawn from the bridge block KatiKati publishes; host metrics are measured
     /// locally. A missing bridge file leaves the cards in their documented empty state.
+    ///
+    /// Defaults preserve the old one-shot preview behaviour; the live canvas passes each gate
+    /// explicitly so an idle desktop never pays for a sampler it does not display.
     public static func liveData(
         from bridge: BridgeHost,
         includeGPU: Bool = false,
+        includeTelemetry: Bool = true,
+        includeNetwork: Bool = false,
+        includeHostMetrics: Bool = true,
+        includePhoto: Bool = true,
         mediaAdapterAvailable: Bool = true
     ) -> NativeWidgetData {
         let shared: SharedData? = bridge.sharedData
+        let reading: SystemTelemetryReading?
+        if includeTelemetry {
+            reading = telemetry.read(includeGPU: includeGPU, includeTelemetry: true)
+        } else if includeGPU || includeNetwork {
+            reading = telemetry.read(
+                includeGPU: includeGPU, includeTelemetry: false, includeNetwork: includeNetwork
+            )
+        } else {
+            reading = nil
+        }
         return NativeWidgetData.from(
             shared: shared,
             nextEvent: shared?.calendarEvents.first,
-            batteryLevel: batteryLevel(),
-            cpuLoad: cpuLoad(),
-            diskFreeGigabytes: diskFreeGigabytes(),
-            telemetry: telemetry.read(includeGPU: includeGPU),
-            photo: PhotoFrameProvider.resolve(),
+            batteryLevel: includeHostMetrics ? batteryLevel() : nil,
+            cpuLoad: includeHostMetrics ? cpuLoad() : nil,
+            diskFreeGigabytes: includeHostMetrics ? diskFreeGigabytes() : nil,
+            telemetry: reading,
+            photo: includePhoto ? PhotoFrameProvider.resolve() : nil,
             mediaAdapterAvailable: mediaAdapterAvailable
         )
     }
 
-    /// One reader per process: the network rate is a delta between two calls, so a fresh provider
-    /// on every tick would never have a previous sample to subtract.
+    /// One reader per process for static previews: the network rate is a delta between two calls,
+    /// so a fresh provider on every call would never have a previous sample to subtract. The live
+    /// canvas owns its own provider instance (see `telemetryProvider`).
     private static let telemetry = SystemTelemetryProvider()
+    private static let liveCPU = CPUSampler()
 
     /// Renders the canvas as it stands, for `--snapshot-dir` and the render test.
     ///
@@ -778,17 +1137,13 @@ public final class NativeWidgetCanvasController {
         BatteryReader.levelFraction()
     }
 
+    /// Real processor time (tick deltas), not the 1-minute run-queue load average.
     private static func cpuLoad() -> Double? {
-        var load = [Double](repeating: 0, count: 1)
-        guard getloadavg(&load, 1) == 1 else { return nil }
-        return min(1, load[0] / Double(ProcessInfo.processInfo.activeProcessorCount))
+        liveCPU.utilization()
     }
 
     private static func diskFreeGigabytes() -> Double? {
-        guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()),
-              let free = attributes[.systemFreeSize] as? NSNumber
-        else { return nil }
-        return free.doubleValue / 1_073_741_824
+        SystemTelemetryProvider.diskCapacity().free
     }
 }
 
@@ -808,7 +1163,8 @@ public struct NativeWidgetPreviewView: View {
         NativeWidgetCardView(
             kind: kind,
             content: NativeWidgetModel.content(for: kind, data: data, at: date),
-            style: .style(for: kind)
+            style: .style(for: kind),
+            ramHistory: data.ramHistory
         )
         .frame(width: NativeWidgetLayout.size(for: kind).width,
                height: NativeWidgetLayout.size(for: kind).height)

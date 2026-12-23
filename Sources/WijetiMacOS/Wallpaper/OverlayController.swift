@@ -19,6 +19,10 @@ public struct OverlayHUDData: Equatable {
     public var networkUpBytesPerSecond: Double?
     /// GPU utilization, 0…1, read only while a GPU module is enabled.
     public var gpuUtilization: Double?
+    /// CPU, RAM and thermal pressure, sampled together only while one of those modules is enabled.
+    public var cpuLoad: Double?
+    public var ramUsedFraction: Double?
+    public var thermalPressure: ThermalPressure
     /// The five-state media answer, so the HUD can say "no player" instead of "nothing playing".
     public var nowPlayingState: NowPlayingState
 
@@ -26,7 +30,9 @@ public struct OverlayHUDData: Equatable {
                 trackTitle: String? = nil, artist: String? = nil, isPlaying: Bool = false,
                 batteryLevel: Double? = nil, locationCaption: String? = nil,
                 networkDownBytesPerSecond: Double? = nil, networkUpBytesPerSecond: Double? = nil,
-                gpuUtilization: Double? = nil, nowPlayingState: NowPlayingState = .idle) {
+                gpuUtilization: Double? = nil, cpuLoad: Double? = nil,
+                ramUsedFraction: Double? = nil, thermalPressure: ThermalPressure = .unknown,
+                nowPlayingState: NowPlayingState = .idle) {
         self.city = city
         self.temperatureCelsius = temperatureCelsius
         self.condition = condition
@@ -38,6 +44,9 @@ public struct OverlayHUDData: Equatable {
         self.networkDownBytesPerSecond = networkDownBytesPerSecond
         self.networkUpBytesPerSecond = networkUpBytesPerSecond
         self.gpuUtilization = gpuUtilization
+        self.cpuLoad = cpuLoad
+        self.ramUsedFraction = ramUsedFraction
+        self.thermalPressure = thermalPressure
         self.nowPlayingState = nowPlayingState
     }
 }
@@ -63,6 +72,8 @@ final class OverlayController: ObservableObject {
     private var hasLoggedGPU = false
     /// Its own counter sampler, so the HUD's interval is not consumed by the canvas' reader.
     private let networkSampler = NetworkRateSampler()
+    /// One sampler serves the CPU, RAM and thermal modules together.
+    private let systemMetrics = SystemMetricsSampler()
 
     var onStateChange: (() -> Void)?
 
@@ -151,6 +162,10 @@ final class OverlayController: ObservableObject {
             lastLoggedGPU = gpu
             NSLog("hud: gpu module reads %@", gpu.map(TelemetryFormat.percent) ?? "—")
         }
+        let wantsMetrics = layout.modules.contains { module in
+            module.isEnabled && (module.kind == .cpu || module.kind == .ram || module.kind == .thermal)
+        }
+        let metrics = wantsMetrics ? systemMetrics.sample() : nil
         data = OverlayHUDData(
             city: weather?.place,
             temperatureCelsius: weather?.temperatureCelsius,
@@ -163,6 +178,9 @@ final class OverlayController: ObservableObject {
             networkDownBytesPerSecond: rates.down,
             networkUpBytesPerSecond: rates.up,
             gpuUtilization: gpu,
+            cpuLoad: metrics?.cpuLoad,
+            ramUsedFraction: metrics?.ramUsedFraction,
+            thermalPressure: metrics?.thermalPressure ?? .unknown,
             nowPlayingState: state
         )
     }
@@ -330,6 +348,12 @@ struct OverlayModuleView: View {
                 Text(Self.gpu(data))
             case .network:
                 Text(Self.network(data))
+            case .cpu:
+                Text(Self.cpu(data))
+            case .ram:
+                Text(Self.ram(data))
+            case .thermal:
+                Text(Self.thermal(data))
             }
         }
         .font(.system(size: module.style.clampedFontSize, weight: Self.weight(module.style.weight),
@@ -394,6 +418,21 @@ struct OverlayModuleView: View {
             down: data.networkDownBytesPerSecond,
             up: data.networkUpBytesPerSecond
         )
+    }
+
+    static func cpu(_ data: OverlayHUDData) -> String {
+        guard let load = data.cpuLoad, load.isFinite else { return TelemetryPlaceholder.missing }
+        return "CPU \(TelemetryFormat.percent(load))"
+    }
+
+    static func ram(_ data: OverlayHUDData) -> String {
+        guard let used = data.ramUsedFraction, used.isFinite else { return TelemetryPlaceholder.missing }
+        return "RAM \(TelemetryFormat.percent(used))"
+    }
+
+    static func thermal(_ data: OverlayHUDData) -> String {
+        guard data.thermalPressure != .unknown else { return TelemetryPlaceholder.missing }
+        return "Thermal \(data.thermalPressure.title)"
     }
 
     static func battery(_ data: OverlayHUDData) -> String {

@@ -42,7 +42,7 @@ public final class AppKitPlatform: HostPlatform {
     public static let widgetDirectoryDefaultsKey = "WidgetDirectoryPath"
 
     public var widgetDirectory: URL {
-        if let path = UserDefaults.standard.string(forKey: Self.widgetDirectoryDefaultsKey),
+        if let path = AppDefaults.current.string(forKey: Self.widgetDirectoryDefaultsKey),
            !path.isEmpty {
             return URL(fileURLWithPath: path, isDirectory: true).canonicalPathURL
         }

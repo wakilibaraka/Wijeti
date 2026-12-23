@@ -265,7 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             widgetDirectory: options.widgetDirectory ?? platform.widgetDirectory,
             settingsDirectory: options.settingsDirectory ?? platform.preferencesDirectory,
             port: options.port,
-            loginShell: UserDefaults.standard.bool(forKey: "loginShell"),
+            loginShell: AppDefaults.current.bool(forKey: "loginShell"),
             pollInterval: options.pollInterval
         )
         self.host = host
@@ -385,6 +385,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installSignalHandler()
+
+        // A force-killed or crashed earlier instance can leave its helpers reparented to
+        // launchd. Reap only orphaned helpers of this bundle before starting new ones.
+        let reaped = HelperProcessReaper.reap(
+            serverResources: host.platform.serverResourcesDirectory,
+            adapterPath: Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl")
+        )
+        if !reaped.isEmpty {
+            NSLog("reaped %d orphaned helper process(es): %@", reaped.count,
+                  reaped.map(String.init).joined(separator: ", "))
+        }
 
         // `--restore-presets` is the headless form of the Library's Restore Bundled Widgets
         // action: it repairs whatever `--presets-dir` points at, reports the outcome and quits.
@@ -584,7 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // First launch only. The onboarding guard is the completion flag, which is only written
         // on dismiss — so at this point "onboarding is on screen" and "the flag is unset" are
         // the same question.
-        if !UserDefaults.standard.bool(forKey: OnboardingWindowController.didCompleteKey) {
+        if !AppDefaults.current.bool(forKey: OnboardingWindowController.didCompleteKey) {
             tray.pulseIcon()
         }
 
@@ -666,6 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the app exits before it. Killing the registered children here is what guarantees
         // nothing survives to hold 41416 or the preview ports 41516+.
         ChildProcessRegistry.shared.terminateAll()
+        AppDefaults.discardIsolatedSuite()
     }
 
     // MARK: - Drop self-test
@@ -1169,6 +1181,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // MARK: - Launch
 
 let options = Options(arguments: Array(CommandLine.arguments.dropFirst()))
+
+// A `--settings` run is a development or livecheck instance. Give it its own defaults suite
+// before anything reads a preference, so it cannot touch the user's real settings.
+if let settings = options.settingsDirectory {
+    let suite = AppDefaults.isolate(settingsDirectory: settings)
+    NSLog("isolated run: defaults suite %@; macOS permission resets and prompts are off", suite)
+}
 
 // `--now-playing`: print what the lock card's music fallback reads and exit. Deliberately before
 // `NSApplication` exists, so it needs no window session and cannot trip the permission probes.

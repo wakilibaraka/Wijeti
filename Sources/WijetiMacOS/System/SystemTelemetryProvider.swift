@@ -13,24 +13,37 @@ import WijetiCore
 final class SystemTelemetryProvider {
     /// The interface counters, kept per consumer so a rate is a delta rather than a lifetime total.
     private let network = NetworkRateSampler()
+    /// CPU ticks, RAM and thermal pressure share one sampler per consumer, so two displays never
+    /// steal each other's delta.
+    private let systemMetrics = SystemMetricsSampler()
 
     /// Every local read for one tick.
     ///
     /// `includeGPU` is the idle-cost switch: the IOKit GPU query runs only when a GPU card or HUD
     /// module is actually on screen, so a desktop without one never touches the driver.
-    func read(now: Date = Date(), includeGPU: Bool = false) -> SystemTelemetryReading {
-        let disk = Self.diskCapacity()
-        let rates = network.rates(now: now)
+    /// `includeTelemetry` gates the expensive full read (process list, disk lookup, SMC fan, RAM,
+    /// CPU, thermal); `includeNetwork` lets a Network Speed card read counters without paying for
+    /// the rest.
+    func read(
+        now: Date = Date(),
+        includeGPU: Bool = false,
+        includeTelemetry: Bool = true,
+        includeNetwork: Bool = true
+    ) -> SystemTelemetryReading {
+        let readsNetwork = includeTelemetry || includeNetwork
+        let rates: (down: Double?, up: Double?) = readsNetwork ? network.rates(now: now) : (nil, nil)
+        let metrics = includeTelemetry ? systemMetrics.sample() : nil
+        let disk: (free: Double?, total: Double?) = includeTelemetry ? Self.diskCapacity() : (nil, nil)
         return SystemTelemetryReading(
-            cpuLoad: Self.cpuLoad(),
-            ramUsedFraction: Self.ramUsedFraction(),
-            topMemoryApps: Self.topMemoryApps(),
+            cpuLoad: metrics?.cpuLoad,
+            ramUsedFraction: metrics?.ramUsedFraction,
+            topMemoryApps: includeTelemetry ? Self.topMemoryApps() : [],
             diskFreeGigabytes: disk.free,
             diskTotalGigabytes: disk.total,
             networkDownBytesPerSecond: rates.down,
             networkUpBytesPerSecond: rates.up,
-            thermalPressure: ThermalPressure(ProcessInfo.processInfo.thermalState),
-            fanRPM: FanSpeedReader.shared.currentRPM(),
+            thermalPressure: metrics?.thermalPressure ?? .unknown,
+            fanRPM: includeTelemetry ? FanSpeedReader.shared.currentRPM() : nil,
             gpuUtilization: includeGPU ? Self.gpuUtilization() : nil
         )
     }
@@ -42,15 +55,9 @@ final class SystemTelemetryProvider {
 
     // MARK: - CPU / RAM
 
-    private static func cpuLoad() -> Double? {
-        var load = [Double](repeating: 0, count: 1)
-        guard getloadavg(&load, 1) == 1 else { return nil }
-        return min(1, load[0] / Double(ProcessInfo.processInfo.activeProcessorCount))
-    }
-
     /// Active + wired + compressed pages over physical memory — what Activity Monitor calls
     /// "Memory Used", rather than free-page arithmetic that reads low on a healthy Mac.
-    private static func ramUsedFraction() -> Double? {
+    nonisolated static func ramUsedFraction() -> Double? {
         let host = mach_host_self()
         defer { mach_port_deallocate(mach_task_self_, host) }
         var pageSize: vm_size_t = 0
@@ -105,16 +112,121 @@ final class SystemTelemetryProvider {
 
     // MARK: - Storage
 
-    private static func diskCapacity() -> (free: Double?, total: Double?) {
-        guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
-        else { return (nil, nil) }
-        func gigabytes(_ key: FileAttributeKey) -> Double? {
-            guard let value = attributes[key] as? NSNumber else { return nil }
-            return value.doubleValue / 1_073_741_824
-        }
-        return (gigabytes(.systemFreeSize), gigabytes(.systemSize))
+    private static let bytesPerGigabyte = 1_073_741_824.0
+
+    /// Free space as Finder counts it: `volumeAvailableCapacityForImportantUsage` includes
+    /// purgeable space the system can reclaim. `.systemFreeSize` stays as the fallback.
+    nonisolated static func diskCapacity(
+        for url: URL = URL(fileURLWithPath: NSHomeDirectory()),
+        fileManager: FileManager = .default
+    ) -> (free: Double?, total: Double?) {
+        let values = try? url.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey,
+        ])
+        let attributes = try? fileManager.attributesOfFileSystem(forPath: url.path)
+        let freeSize = (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
+        let totalSize = (attributes?[.systemSize] as? NSNumber)?.int64Value
+        return capacity(
+            importantAvailable: values?.volumeAvailableCapacityForImportantUsage,
+            freeSize: freeSize,
+            total: values?.volumeTotalCapacity.map(Int64.init) ?? totalSize
+        )
     }
 
+    /// Pure selection rule, pinned by the disk threshold test: important-usage availability wins
+    /// whenever the volume reports it, otherwise the plain free-size attribute is used.
+    nonisolated static func capacity(
+        importantAvailable: Int64?, freeSize: Int64?, total: Int64?
+    ) -> (free: Double?, total: Double?) {
+        let freeBytes = importantAvailable ?? freeSize
+        return (
+            freeBytes.map { Double(max(0, $0)) / bytesPerGigabyte },
+            total.map { Double(max(0, $0)) / bytesPerGigabyte }
+        )
+    }
+
+}
+
+// MARK: - CPU ticks
+
+/// Cumulative processor ticks, summed across cores. The pure evaluate split below turns two
+/// samples into a utilization fraction; `host_processor_info` is the only syscall here.
+struct CPUTicks: Equatable, Sendable {
+    var user: UInt64
+    var system: UInt64
+    var idle: UInt64
+    var nice: UInt64
+
+    var total: UInt64 { user + system + idle + nice }
+    var busy: UInt64 { user + system + nice }
+}
+
+/// Processor-time sampler, like `NetworkRateSampler`: each consumer keeps its own baseline.
+final class CPUSampler {
+    private var last: CPUTicks?
+
+    /// A 0…1 fraction of processor time spent busy since the previous sample. `nil` on the first
+    /// sample, when no time has elapsed, or when the counters wrapped.
+    func utilization() -> Double? {
+        guard let current = Self.ticks() else { return nil }
+        return evaluate(current: current)
+    }
+
+    func evaluate(current: CPUTicks) -> Double? {
+        defer { last = current }
+        guard let previous = last else { return nil }
+        return Self.evaluate(previous: previous, current: current)
+    }
+
+    static func evaluate(previous: CPUTicks, current: CPUTicks) -> Double? {
+        guard current.total > previous.total, current.busy >= previous.busy else { return nil }
+        let totalDelta = current.total - previous.total
+        let busyDelta = current.busy - previous.busy
+        guard totalDelta > 0 else { return nil }
+        return min(max(Double(busyDelta) / Double(totalDelta), 0), 1)
+    }
+
+    static func ticks() -> CPUTicks? {
+        var cpuCount: natural_t = 0
+        var info: processor_info_array_t?
+        var infoCount: mach_msg_type_number_t = 0
+        let status = host_processor_info(
+            mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &infoCount
+        )
+        guard status == KERN_SUCCESS, let info, cpuCount > 0 else { return nil }
+        defer {
+            let size = vm_size_t(infoCount) * vm_size_t(MemoryLayout<integer_t>.stride)
+            vm_deallocate(mach_task_self_, vm_address_t(bitPattern: info), size)
+        }
+        let states = Int(CPU_STATE_MAX)
+        var user: UInt64 = 0
+        var system: UInt64 = 0
+        var idle: UInt64 = 0
+        var nice: UInt64 = 0
+        for cpu in 0..<Int(cpuCount) {
+            let base = cpu * states
+            guard base + states <= Int(infoCount) else { break }
+            user += UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_USER)]))
+            system += UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_SYSTEM)]))
+            idle += UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_IDLE)]))
+            nice += UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_NICE)]))
+        }
+        return CPUTicks(user: user, system: system, idle: idle, nice: nice)
+    }
+}
+
+/// One sampler for CPU, RAM and thermal pressure. The desktop card and the HUD each own one, and
+/// a HUD that has none of those modules never calls it.
+final class SystemMetricsSampler {
+    private let cpu = CPUSampler()
+
+    func sample() -> (cpuLoad: Double?, ramUsedFraction: Double?, thermalPressure: ThermalPressure) {
+        (
+            cpu.utilization(),
+            SystemTelemetryProvider.ramUsedFraction(),
+            ThermalPressure(ProcessInfo.processInfo.thermalState)
+        )
+    }
 }
 
 /// A bytes-per-second delta between two reads of the interface counters.

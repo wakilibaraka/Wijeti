@@ -124,7 +124,12 @@ extension SnapGen {
 
         // Mirror the app's own switch: the GPU card is the only reason to read the driver.
         let live = NativeWidgetCanvasController.liveData(
-            from: bridge, includeGPU: NativeWidgetKind.requestsGPU(kinds)
+            from: bridge,
+            includeGPU: NativeWidgetKind.requestsGPU(kinds),
+            includeTelemetry: NativeWidgetKind.requestsTelemetry(kinds),
+            includeNetwork: NativeWidgetKind.requestsNetworkRate(kinds),
+            includeHostMetrics: true,
+            includePhoto: true
         )
         let hosting = NSHostingView(rootView: NativeWidgetCanvasView(
             placements: placements,

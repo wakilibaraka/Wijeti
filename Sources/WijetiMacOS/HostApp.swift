@@ -321,7 +321,7 @@ public final class HostApp {
                 settings.animate = imported.wallpaperAnimate
             }
         }
-        UserDefaults.standard.set(imported.musicWallpaperEnabled, forKey: MusicWallpaperController.enabledKey)
+        AppDefaults.current.set(imported.musicWallpaperEnabled, forKey: MusicWallpaperController.enabledKey)
         if imported.lockScreenEnabled {
             lockScreen.update { settings in
                 settings.enabled = true
@@ -402,7 +402,7 @@ public final class HostApp {
         widgetDirectory = url
         flags.widgetDirectory = url
         _ = try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        UserDefaults.standard.set(url.path, forKey: AppKitPlatform.widgetDirectoryDefaultsKey)
+        AppDefaults.current.set(url.path, forKey: AppKitPlatform.widgetDirectoryDefaultsKey)
         onStatus?("Widget folder is now \(url.lastPathComponent) — restarting server")
         supervisor.restart()
     }
@@ -690,7 +690,7 @@ public final class HostApp {
         guard enabled != loginShell else { return }
         loginShell = enabled
         flags.loginShell = enabled
-        UserDefaults.standard.set(enabled, forKey: "loginShell")
+        AppDefaults.current.set(enabled, forKey: "loginShell")
         onStatus?("Login shell \(enabled ? "on" : "off") — restarting server")
         supervisor.restart()
     }

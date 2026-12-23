@@ -34,7 +34,8 @@ Pick the build that matches your Mac from the
 | Apple Silicon (M1 and later) | `Wijeti-<version>-arm64.dmg` |
 | Intel | `Wijeti-<version>-x86_64.dmg` |
 
-Requires macOS 15 or later. Updates arrive automatically (Settings → General → Updates).
+Requires macOS 15 or later. Updates arrive automatically; use **Check for Updates…** in the
+menu-bar menu to check now.
 
 ## Features
 
@@ -92,8 +93,9 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
   Disk, …) with live status and one-click prompts. Pressing **Allow** next to an app under
   Automation is what makes Wijeti appear in System Settings → Privacy & Security → Automation.
 - **Menu bar.** Health indicator (Active / Reloading / Stopped), Add Widgets, Refresh, Reload,
-  Preferences, Check for Updates.
-- **Settings.** General, Widgets, Permissions, Advanced (engine health, restart, developer mode).
+  Settings, Check for Updates.
+- **Settings.** Menu Bar appearance (style, artwork, temperature unit) and Permissions &
+  Readiness, with all 25 permission statuses and the Open-Meteo data-source fields.
 - **AppleScript.** `refresh`, `reload`, `count widgets`, and `every widget` with properties.
 
 ### Dynamic wallpapers
@@ -116,10 +118,6 @@ Requires macOS 15 or later. Updates arrive automatically (Settings → General �
 | Library (list view) | Onboarding |
 | --- | --- |
 | <img src="docs/screenshots/library-list.png" alt="Library list view"> | <img src="docs/screenshots/onboarding.png" alt="Onboarding"> |
-
-| Settings | Permissions | Advanced |
-| --- | --- | --- |
-| <img src="docs/screenshots/settings-general.png" alt="Settings"> | <img src="docs/screenshots/settings-permissions.png" alt="Permissions"> | <img src="docs/screenshots/settings-advanced.png" alt="Advanced"> |
 
 ## Writing a widget
 
@@ -191,6 +189,12 @@ check (`Scripts/check_local_app_bundles.swift`). It keeps one signed copy each o
 KatiKati in `/Applications` and moves inactive duplicates to the Trash. A duplicate signed with a
 different certificate, and any running copy, is left in place and reported. Set `KATIKATI_REPO`
 if the KatiKati checkout is not at `~/Desktop/KatiKati` or beside this repository. The check does not change app data, settings, or macOS permissions.
+The script compiles the checker once and caches the binary, and it removes its staging folder
+(including the previous app copy) after a verified install.
+
+For an isolated packaged check, run `Scripts/livecheck.sh [path-to-WijetiApp]`. It imports a
+`.wijeti` theme with a widget, verifies that a `--settings` run leaves the real preferences
+alone, and proves helper cleanup on quit and orphan reaping at launch.
 
 `build-app.sh` ad-hoc signs by default and keeps `com.apple.security.cs.disable-library-validation`
 (without it the bundled Node aborts loading `fsevents.node` with a Team-ID mismatch). Set
@@ -212,7 +216,7 @@ no longer verify updates.
 ## Troubleshooting
 
 - Blocked on first open → [INSTALL.md](INSTALL.md).
-- A widget does nothing → Settings → Permissions; Automation needs **Allow** per app.
+- A widget does nothing → **Settings → Permissions & Readiness**; Automation needs **Allow** per app.
 - Logs (home folder already shortened to `~`):
   `log show --last 30m --predicate 'process == "WijetiApp"' --style compact`
 

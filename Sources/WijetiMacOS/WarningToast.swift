@@ -27,9 +27,11 @@ public final class WarningToastPresenter {
         symbol: String = "rectangle.on.rectangle",
         seconds: TimeInterval = 6,
         autoArrangeTitle: String? = nil,
+        undoTitle: String? = nil,
         dismissTitle: String = "×",
         muteTitle: String? = nil,
         onAutoArrange: (@MainActor () -> Void)? = nil,
+        onUndo: (@MainActor () -> Void)? = nil,
         onMute: (@MainActor () -> Void)? = nil
     ) {
         Task { @MainActor in
@@ -38,9 +40,11 @@ public final class WarningToastPresenter {
                 symbol: symbol,
                 seconds: seconds,
                 autoArrangeTitle: autoArrangeTitle,
+                undoTitle: undoTitle,
                 dismissTitle: dismissTitle,
                 muteTitle: muteTitle,
                 onAutoArrange: onAutoArrange,
+                onUndo: onUndo,
                 onMute: onMute
             )
         }
@@ -51,9 +55,11 @@ public final class WarningToastPresenter {
         symbol: String,
         seconds: TimeInterval,
         autoArrangeTitle: String?,
+        undoTitle: String?,
         dismissTitle: String,
         muteTitle: String?,
         onAutoArrange: (@MainActor () -> Void)?,
+        onUndo: (@MainActor () -> Void)?,
         onMute: (@MainActor () -> Void)?
     ) {
         closePanel()
@@ -73,6 +79,15 @@ public final class WarningToastPresenter {
 
         if let autoArrangeTitle, let onAutoArrange {
             let button = makeButton(autoArrangeTitle, emphasized: true, handler: onAutoArrange)
+            views.append(button)
+        }
+        if let undoTitle, let onUndo {
+            let button = makeButton(undoTitle, emphasized: true) { [weak self] in
+                onUndo()
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.closePanel() }
+                }
+            }
             views.append(button)
         }
         if let muteTitle, let onMute {

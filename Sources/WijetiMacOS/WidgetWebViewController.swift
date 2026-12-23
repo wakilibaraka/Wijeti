@@ -573,7 +573,7 @@ final class WidgetWebViewController: NSObject, WKScriptMessageHandler, WKNavigat
 /// Developer mode makes every widget web view inspectable (Safari → Develop → this Mac).
 enum DeveloperMode {
     static let defaultsKey = "developerMode"
-    static var isEnabled: Bool { UserDefaults.standard.bool(forKey: defaultsKey) }
+    static var isEnabled: Bool { AppDefaults.current.bool(forKey: defaultsKey) }
 }
 
 /// A widget page that also accepts AppKit drag sessions.

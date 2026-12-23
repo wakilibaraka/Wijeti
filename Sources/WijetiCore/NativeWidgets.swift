@@ -50,6 +50,23 @@ extension NativeWidgetKind {
     public static func requestsGPU(_ kinds: [NativeWidgetKind]) -> Bool {
         kinds.contains(where: \.samplesGPU)
     }
+
+    /// True for the card that needs the full host telemetry read (process list, disk, fan,
+    /// memory, thermal pressure, network and CPU deltas).
+    public var samplesTelemetry: Bool { self == .systemTelemetry }
+
+    /// Whether any of these kinds needs the full telemetry read this tick.
+    public static func requestsTelemetry(_ kinds: [NativeWidgetKind]) -> Bool {
+        kinds.contains(where: \.samplesTelemetry)
+    }
+
+    /// True for the card that needs live network throughput.
+    public var samplesNetworkRate: Bool { self == .networkSpeed || self == .systemTelemetry }
+
+    /// Whether any of these kinds needs an interface-counter read this tick.
+    public static func requestsNetworkRate(_ kinds: [NativeWidgetKind]) -> Bool {
+        kinds.contains(where: \.samplesNetworkRate)
+    }
 }
 
 /// Which preset id renders natively.
@@ -273,6 +290,8 @@ public struct NativeWidgetData: Equatable, Sendable {
     /// False when the bundled media adapter is missing, which is what turns "nothing playing"
     /// into "the adapter is not there" instead of a card that lies.
     public var mediaAdapterAvailable: Bool
+    /// One RAM reading per minute, oldest first, for the telemetry card's sparkline and peak.
+    public var ramHistory: [Double]
 
     public init(
         cityName: String? = nil,
@@ -303,7 +322,8 @@ public struct NativeWidgetData: Equatable, Sendable {
         thermalPressure: ThermalPressure = .unknown,
         fanRPM: Double? = nil,
         gpuUtilization: Double? = nil,
-        mediaAdapterAvailable: Bool = true
+        mediaAdapterAvailable: Bool = true,
+        ramHistory: [Double] = []
     ) {
         self.cityName = cityName
         self.temperatureCelsius = temperatureCelsius
@@ -334,6 +354,7 @@ public struct NativeWidgetData: Equatable, Sendable {
         self.fanRPM = fanRPM
         self.gpuUtilization = gpuUtilization
         self.mediaAdapterAvailable = mediaAdapterAvailable
+        self.ramHistory = ramHistory
     }
 
     /// The ambient block KatiKati publishes, plus what the host can measure locally.
@@ -345,7 +366,8 @@ public struct NativeWidgetData: Equatable, Sendable {
         diskFreeGigabytes: Double? = nil,
         telemetry: SystemTelemetryReading? = nil,
         photo: (path: String, caption: String)? = nil,
-        mediaAdapterAvailable: Bool = true
+        mediaAdapterAvailable: Bool = true,
+        ramHistory: [Double] = []
     ) -> NativeWidgetData {
         NativeWidgetData(
             cityName: shared?.weather?.place,
@@ -370,7 +392,8 @@ public struct NativeWidgetData: Equatable, Sendable {
             thermalPressure: telemetry?.thermalPressure ?? .unknown,
             fanRPM: telemetry?.fanRPM,
             gpuUtilization: telemetry?.gpuUtilization,
-            mediaAdapterAvailable: mediaAdapterAvailable
+            mediaAdapterAvailable: mediaAdapterAvailable,
+            ramHistory: ramHistory
         )
     }
 }

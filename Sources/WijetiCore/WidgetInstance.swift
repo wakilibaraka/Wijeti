@@ -25,6 +25,10 @@ public struct WidgetInstance: Identifiable, Codable, Equatable, Sendable {
     public var city: String? = nil
     public var photoSource: String? = nil
     public var refreshInterval: Double? = nil
+    /// Rows shown on a System Telemetry card. `nil` means every row this Mac can fill.
+    public var telemetryRows: [TelemetryRow]? = nil
+    /// Opt-in critical alert, in minutes. `nil` is off (the default).
+    public var criticalAlertMinutes: Double? = nil
 
     public init(kind: NativeWidgetKind, sourceWidgetID: String) {
         id = "native:" + sourceWidgetID

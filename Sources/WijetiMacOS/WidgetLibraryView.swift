@@ -16,7 +16,7 @@ struct WidgetLibraryView: View {
     private static let cardRadius = AppMetrics.smallRadius
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("library.viewMode") private var viewMode = "grid"
+    @AppStorage("library.viewMode", store: AppDefaults.current) private var viewMode = "grid"
 
     @State private var contentWidth: CGFloat = 1360
     @State private var sidebarOpen = true

@@ -1,4 +1,5 @@
 import Foundation
+import WijetiCore
 
 /// Reads the Open-Meteo current temperature for the menu bar's weather glance.
 ///
@@ -36,7 +37,7 @@ final class MenuBarWeatherProvider {
     var onUpdate: (() -> Void)?
 
     init(
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults = AppDefaults.current,
         now: @escaping () -> Date = Date.init,
         fetch: @escaping (URL, @escaping @Sendable (Data?) -> Void) -> Void = { url, completion in
             URLSession.shared.dataTask(with: url) { data, _, _ in

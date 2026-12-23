@@ -56,6 +56,12 @@ public enum OverlayModuleKind: String, Codable, CaseIterable, Sendable {
     case gpu
     /// Live download/upload throughput.
     case network
+    /// CPU utilization, from the same sampler as the desktop telemetry card.
+    case cpu
+    /// Memory in use, from the same sampler as the desktop telemetry card.
+    case ram
+    /// macOS thermal pressure.
+    case thermal
 
     public var title: String {
         switch self {
@@ -68,6 +74,9 @@ public enum OverlayModuleKind: String, Codable, CaseIterable, Sendable {
         case .customText: return "Custom Text"
         case .gpu: return "GPU"
         case .network: return "Network"
+        case .cpu: return "CPU"
+        case .ram: return "RAM"
+        case .thermal: return "Thermal"
         }
     }
 
@@ -82,6 +91,9 @@ public enum OverlayModuleKind: String, Codable, CaseIterable, Sendable {
         case .customText: return "textformat"
         case .gpu: return "speedometer"
         case .network: return "arrow.up.arrow.down"
+        case .cpu: return "cpu"
+        case .ram: return "memorychip"
+        case .thermal: return "thermometer.medium"
         }
     }
 }

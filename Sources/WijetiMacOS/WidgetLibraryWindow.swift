@@ -665,7 +665,7 @@ public final class WidgetLibraryModel: ObservableObject {
     /// A remembered path that no longer resolves is ignored rather than trusted, so a folder
     /// deleted since last launch cannot leave the window permanently empty.
     private static func rememberedLibraryDirectory() -> URL? {
-        guard let path = UserDefaults.standard.string(forKey: libraryPathDefaultsKey),
+        guard let path = AppDefaults.current.string(forKey: libraryPathDefaultsKey),
               !path.isEmpty else { return nil }
         let url = URL(fileURLWithPath: path).canonicalPathURL
         let catalog = url.appendingPathComponent("Catalog.json")
@@ -690,7 +690,7 @@ public final class WidgetLibraryModel: ObservableObject {
     public func setLibraryDirectory(_ url: URL) {
         let canonical = url.canonicalPathURL
         libraryDirectory = canonical
-        UserDefaults.standard.set(canonical.path, forKey: Self.libraryPathDefaultsKey)
+        AppDefaults.current.set(canonical.path, forKey: Self.libraryPathDefaultsKey)
         catalogProblem = nil
         selectedPreset = nil
         loadCatalog()
@@ -705,7 +705,7 @@ public final class WidgetLibraryModel: ObservableObject {
 
     /// Forgets the chosen folder and goes back to the library that ships with the app.
     public func useBundledLibraryDirectory() {
-        UserDefaults.standard.removeObject(forKey: Self.libraryPathDefaultsKey)
+        AppDefaults.current.removeObject(forKey: Self.libraryPathDefaultsKey)
         setLibraryDirectory(presetsDirectory)
     }
 
@@ -1729,6 +1729,7 @@ public final class WidgetLibraryModel: ObservableObject {
                         self.status = ([self.status] + themeMessages)
                             .filter { !$0.isEmpty }
                             .joined(separator: " · ")
+                        self.reload()
                     }
                 }
             } catch {
@@ -1763,16 +1764,32 @@ public final class WidgetLibraryModel: ObservableObject {
                     .map { root.appendingPathComponent($0) }
                     .filter { FileManager.default.fileExists(atPath: $0.path) }
                 let result = try importer.importWidgets(at: folders)
-                for id in result.installed { host.updateSettings(id) { $0.hidden = false } }
                 for scene in manifest.scenes { try scenePresetStore.saveCustom(scene) }
-                scenePresets = scenePresetStore.allPresets()
+                let installedIDs = result.installed
+                let skippedCount = result.skipped.count
+                // File work happens off the main thread, but HostApp state and SwiftUI's
+                // published scene list must change on it; mutating them on a background queue
+                // crashed the app during a theme import with widgets.
+                let apply: () -> Void = { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        for id in installedIDs { self.host.updateSettings(id) { $0.hidden = false } }
+                        self.scenePresets = self.scenePresetStore.allPresets()
+                        self.reload()
+                    }
+                }
+                if Thread.isMainThread {
+                    apply()
+                } else {
+                    DispatchQueue.main.sync(execute: apply)
+                }
 
                 messages.append(
                     "Imported “\(manifest.name)” — \(manifest.scenes.count) scene(s), \(result.installed.count) widget(s)"
                 )
                 NSLog("theme: imported %@ (%d scenes, %d widgets, %d skipped)",
                       manifest.name, manifest.scenes.count, result.installed.count,
-                      result.skipped.count)
+                      skippedCount)
             } catch {
                 messages.append("Theme \(url.lastPathComponent): \(error.localizedDescription)")
                 NSLog("theme: %@ failed — %@", url.lastPathComponent, error.localizedDescription)

@@ -236,4 +236,119 @@ final class NativeWidgetExtensionTests: XCTestCase {
         }
         XCTAssertEqual(diskLevel, .critical, "2% free is past the 5% line")
     }
+
+    // MARK: - Per-instance telemetry rows
+
+    func testUnavailableRowsStayHiddenByDefault() {
+        let available = TelemetryRow.availableRows(
+            hasRAM: true, hasTopApps: false, hasCPU: true, hasDisk: true,
+            hasNetwork: false, hasThermal: false, hasFan: false
+        )
+        XCTAssertEqual(
+            TelemetryRow.visibleRows(configured: nil, available: available),
+            [.ram, .cpu, .disk],
+            "a fanless Mac must not carry a permanent fan row"
+        )
+    }
+
+    func testConfiguredRowsCanHideFurtherButNeverReviveUnavailableOnes() {
+        let available: Set<TelemetryRow> = [.ram, .cpu, .disk, .network]
+        XCTAssertEqual(
+            TelemetryRow.visibleRows(configured: [.cpu, .fan, .ram], available: available),
+            [.ram, .cpu],
+            "order follows the card, and an unavailable fan is dropped even when requested"
+        )
+        XCTAssertEqual(TelemetryRow.visibleRows(configured: [], available: available), [])
+    }
+
+    func testTelemetryRowsRoundTripOnTheInstanceWithoutANewStore() throws {
+        var instance = WidgetInstance(kind: .systemTelemetry, sourceWidgetID: "SystemTelemetry.widget")
+        instance.telemetryRows = [.ram, .cpu, .disk]
+        instance.criticalAlertMinutes = 10
+        let decoded = try JSONDecoder().decode(WidgetInstance.self, from: JSONEncoder().encode(instance))
+        XCTAssertEqual(decoded.telemetryRows, [.ram, .cpu, .disk])
+        XCTAssertEqual(decoded.criticalAlertMinutes, 10)
+        var legacy = WidgetInstance(kind: .systemTelemetry, sourceWidgetID: "SystemTelemetry.widget")
+        legacy.telemetryRows = nil
+        let legacyDecoded = try JSONDecoder().decode(WidgetInstance.self, from: JSONEncoder().encode(legacy))
+        XCTAssertNil(legacyDecoded.telemetryRows, "nil means all available rows")
+        XCTAssertNil(legacyDecoded.criticalAlertMinutes, "alert is off by default")
+    }
+
+    // MARK: - Short history
+
+    func testMinuteHistoryWrapsAndReplacesTheSameMinute() {
+        var history = TelemetryMinuteHistory(capacity: 3)
+        let minute: TimeInterval = 60
+        history.record(0.2, at: Date(timeIntervalSince1970: 1 * minute + 5))
+        history.record(0.9, at: Date(timeIntervalSince1970: 1 * minute + 40))
+        XCTAssertEqual(history.count, 1, "two samples in one minute are one point")
+        XCTAssertEqual(history.peak ?? -1, 0.9, accuracy: 0.0001)
+        history.record(0.3, at: Date(timeIntervalSince1970: 2 * minute))
+        history.record(0.4, at: Date(timeIntervalSince1970: 3 * minute))
+        history.record(0.5, at: Date(timeIntervalSince1970: 4 * minute))
+        XCTAssertEqual(history.count, 3)
+        XCTAssertEqual(history.values, [0.3, 0.4, 0.5], "the oldest minute is overwritten")
+        XCTAssertEqual(history.peak ?? -1, 0.5, accuracy: 0.0001)
+    }
+
+    func testHistoryStreakCountsOnlyConsecutiveMinutesAboveThreshold() {
+        var history = TelemetryMinuteHistory(capacity: 60)
+        let minute: TimeInterval = 60
+        history.record(0.90, at: Date(timeIntervalSince1970: 1 * minute))
+        history.record(0.92, at: Date(timeIntervalSince1970: 2 * minute))
+        // Skip minute 3: the streak breaks even though the next sample is high again.
+        history.record(0.91, at: Date(timeIntervalSince1970: 4 * minute))
+        history.record(0.93, at: Date(timeIntervalSince1970: 5 * minute))
+        XCTAssertEqual(history.highStreak(atOrAbove: TelemetryThresholds.ramWarning), 2)
+        XCTAssertEqual(history.minutes(atOrAbove: TelemetryThresholds.ramWarning), 4)
+        let caption = TelemetryHistorySummary.caption(history: [0.80, 0.90, 0.92]) ?? ""
+        XCTAssertEqual(caption, "High for 2 min · peak 92%")
+        XCTAssertEqual(TelemetryHistorySummary.caption(history: [0.70, 0.94]), "Peak 94% this hour")
+        XCTAssertNil(TelemetryHistorySummary.caption(history: [0.94]))
+    }
+
+    // MARK: - Opt-in critical alert timing
+
+    func testCriticalAlertFiresOnceAfterTheHoldDurationAndResetsOnRecovery() {
+        var tracker = TelemetryCriticalAlertTracker(holdDuration: 300)
+        let start = Date(timeIntervalSince1970: 1_000)
+        XCTAssertEqual(tracker.update(ramLevel: .critical, diskLevel: .normal, at: start), [])
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .normal, at: start.addingTimeInterval(299)), []
+        )
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .normal, at: start.addingTimeInterval(300)), [.ram]
+        )
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .normal, at: start.addingTimeInterval(420)), [],
+            "the alert fires once, not every tick"
+        )
+        XCTAssertEqual(
+            tracker.update(ramLevel: .warning, diskLevel: .normal, at: start.addingTimeInterval(480)), []
+        )
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .normal, at: start.addingTimeInterval(600)), []
+        )
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .normal, at: start.addingTimeInterval(900)), [.ram],
+            "a fresh critical period fires again after the hold"
+        )
+    }
+
+    func testCriticalAlertWatchesRAMAndDiskIndependently() {
+        var tracker = TelemetryCriticalAlertTracker(holdDuration: 60)
+        let start = Date(timeIntervalSince1970: 500)
+        _ = tracker.update(ramLevel: .critical, diskLevel: .normal, at: start)
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .critical, at: start.addingTimeInterval(30)), [],
+            "disk starts its own clock"
+        )
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .critical, at: start.addingTimeInterval(60)), [.ram]
+        )
+        XCTAssertEqual(
+            tracker.update(ramLevel: .critical, diskLevel: .critical, at: start.addingTimeInterval(90)), [.disk]
+        )
+    }
 }

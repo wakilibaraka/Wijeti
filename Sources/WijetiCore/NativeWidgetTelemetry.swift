@@ -225,3 +225,223 @@ public enum TelemetryFormat {
 public enum TelemetryPlaceholder {
     public static let missing = "—"
 }
+
+// MARK: - Per-instance telemetry rows
+
+/// One row of the System Telemetry card. Stored on `WidgetInstance`, so duplicates keep their
+/// own row choice without a new store.
+public enum TelemetryRow: String, Codable, CaseIterable, Sendable {
+    case ram
+    case topApps
+    case cpu
+    case disk
+    case network
+    case thermal
+    case fan
+
+    public var title: String {
+        switch self {
+        case .ram: return "RAM"
+        case .topApps: return "Top apps"
+        case .cpu: return "CPU"
+        case .disk: return "Storage"
+        case .network: return "Network"
+        case .thermal: return "Thermal"
+        case .fan: return "Fan"
+        }
+    }
+
+    /// Rows that have a value on this Mac. A missing fan or an empty app list cannot be filled,
+    /// so it is hidden instead of printing a permanent dash.
+    public static func availableRows(
+        hasRAM: Bool, hasTopApps: Bool, hasCPU: Bool, hasDisk: Bool,
+        hasNetwork: Bool, hasThermal: Bool, hasFan: Bool
+    ) -> Set<TelemetryRow> {
+        var rows: Set<TelemetryRow> = []
+        if hasRAM { rows.insert(.ram) }
+        if hasTopApps { rows.insert(.topApps) }
+        if hasCPU { rows.insert(.cpu) }
+        if hasDisk { rows.insert(.disk) }
+        if hasNetwork { rows.insert(.network) }
+        if hasThermal { rows.insert(.thermal) }
+        if hasFan { rows.insert(.fan) }
+        return rows
+    }
+
+    /// The rows to draw, in card order. `nil` means "every row that can be filled"; a configured
+    /// list can hide rows further but can never bring back an unavailable one.
+    public static func visibleRows(
+        configured: [TelemetryRow]?, available: Set<TelemetryRow>
+    ) -> [TelemetryRow] {
+        let requested = Set(configured ?? TelemetryRow.allCases)
+        return TelemetryRow.allCases.filter { requested.contains($0) && available.contains($0) }
+    }
+}
+
+// MARK: - Short history
+
+/// A small ring buffer of one reading per minute for the telemetry card's sparkline and peak.
+///
+/// Kept in Core with no clock or screen dependency: tests feed synthetic minutes and assert the
+/// wrap, peak and "high for N min" streak directly.
+public struct TelemetryMinuteHistory: Equatable, Sendable {
+    public struct Sample: Equatable, Sendable {
+        public var minute: Int
+        public var value: Double
+
+        public init(minute: Int, value: Double) {
+            self.minute = minute
+            self.value = value
+        }
+    }
+
+    public let capacity: Int
+    private var storage: [Sample] = []
+    private var start = 0
+    private var storedCount = 0
+
+    public init(capacity: Int = 60) {
+        self.capacity = max(1, capacity)
+        storage.reserveCapacity(self.capacity)
+    }
+
+    public var count: Int { storedCount }
+
+    /// Oldest first.
+    public var samples: [Sample] {
+        (0..<storedCount).map { storage[(start + $0) % storage.count] }
+    }
+
+    public var values: [Double] { samples.map(\.value) }
+
+    /// Records a reading. A second reading in the same minute replaces that minute's value; a
+    /// non-finite value is ignored. Clock rollback does not disturb the ordered buffer.
+    public mutating func record(_ value: Double?, at date: Date) {
+        guard let value, value.isFinite else { return }
+        let clamped = min(max(value, 0), 1)
+        let minute = Int(floor(date.timeIntervalSince1970 / 60))
+        if let index = lastIndex {
+            if storage[index].minute == minute {
+                storage[index].value = clamped
+                return
+            }
+            if minute < storage[index].minute { return }
+        }
+        let sample = Sample(minute: minute, value: clamped)
+        if storedCount < capacity {
+            storage.append(sample)
+            storedCount += 1
+        } else {
+            storage[start] = sample
+            start = (start + 1) % capacity
+        }
+    }
+
+    private var lastIndex: Int? {
+        guard storedCount > 0 else { return nil }
+        return (start + storedCount - 1) % storage.count
+    }
+
+    public var peak: Double? {
+        samples.map(\.value).max()
+    }
+
+    /// Consecutive most-recent minutes at or above `threshold`. Missing minutes break the streak.
+    public func highStreak(atOrAbove threshold: Double) -> Int {
+        let items = samples
+        guard let last = items.last else { return 0 }
+        var expected = last.minute
+        var streak = 0
+        for item in items.reversed() {
+            guard item.minute == expected, item.value >= threshold else { break }
+            streak += 1
+            expected -= 1
+        }
+        return streak
+    }
+
+    public func minutes(atOrAbove threshold: Double) -> Int {
+        samples.filter { $0.value >= threshold }.count
+    }
+}
+
+/// Caption shared by the telemetry card and its tests.
+public enum TelemetryHistorySummary {
+    public static func trailingHighMinutes(_ values: [Double], atOrAbove threshold: Double) -> Int {
+        var minutes = 0
+        for value in values.reversed() {
+            guard value >= threshold else { break }
+            minutes += 1
+        }
+        return minutes
+    }
+
+    /// `nil` until there are at least two minute samples to draw a trend from.
+    public static func caption(history: [Double]) -> String? {
+        let recent = Array(history.suffix(60))
+        guard recent.count >= 2, let peak = recent.max() else { return nil }
+        let high = trailingHighMinutes(recent, atOrAbove: TelemetryThresholds.ramWarning)
+        if high >= 2 {
+            return "High for \(high) min · peak \(TelemetryFormat.percent(peak))"
+        }
+        return "Peak \(TelemetryFormat.percent(peak)) this hour"
+    }
+}
+
+// MARK: - Opt-in critical alert timing
+
+/// The metrics the opt-in alert watches. Duration logic lives here, next to the thresholds.
+public enum TelemetryAlertMetric: String, Codable, CaseIterable, Sendable {
+    case ram
+    case disk
+
+    public var title: String {
+        switch self {
+        case .ram: return "RAM"
+        case .disk: return "Storage"
+        }
+    }
+}
+
+/// Fires once when a metric has stayed in the critical band for `holdDuration`, then stays quiet
+/// until the metric leaves critical and crosses again.
+public struct TelemetryCriticalAlertTracker: Equatable, Sendable {
+    public var holdDuration: TimeInterval
+    private var criticalSince: [TelemetryAlertMetric: Date] = [:]
+    private var fired: Set<TelemetryAlertMetric> = []
+
+    public init(holdDuration: TimeInterval) {
+        self.holdDuration = max(0, holdDuration)
+    }
+
+    @discardableResult
+    public mutating func update(
+        ramLevel: WidgetStressLevel, diskLevel: WidgetStressLevel, at date: Date
+    ) -> [TelemetryAlertMetric] {
+        update(levels: [.ram: ramLevel, .disk: diskLevel], at: date)
+    }
+
+    @discardableResult
+    public mutating func update(
+        levels: [TelemetryAlertMetric: WidgetStressLevel], at date: Date
+    ) -> [TelemetryAlertMetric] {
+        var newlyFired: [TelemetryAlertMetric] = []
+        for metric in TelemetryAlertMetric.allCases {
+            guard levels[metric] == .critical else {
+                criticalSince[metric] = nil
+                fired.remove(metric)
+                continue
+            }
+            guard !fired.contains(metric) else { continue }
+            if let since = criticalSince[metric] {
+                if date.timeIntervalSince(since) >= holdDuration {
+                    fired.insert(metric)
+                    newlyFired.append(metric)
+                }
+            } else {
+                criticalSince[metric] = date
+            }
+        }
+        return newlyFired
+    }
+}

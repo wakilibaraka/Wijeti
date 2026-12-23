@@ -4,6 +4,7 @@ import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import WijetiCore
 
 /// Album-Art desktop wallpaper: paints a blurred, fitted copy of the current track's artwork over
 /// the desktop while enabled. The weather wallpaper engine owns the capture/restore lease, so this
@@ -43,7 +44,7 @@ final class MusicWallpaperController {
 
     private func apply() {
         guard let wallpaper else { return }
-        guard UserDefaults.standard.bool(forKey: Self.enabledKey),
+        guard AppDefaults.current.bool(forKey: Self.enabledKey),
               let track = NativeFeeds.shared.richTrack(),
               let data = track.artworkData, !data.isEmpty,
               let title = track.snapshot.title, !title.isEmpty else {

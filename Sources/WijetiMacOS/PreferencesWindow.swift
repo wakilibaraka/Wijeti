@@ -12,6 +12,9 @@ public final class PreferencesModel: ObservableObject {
     }
 
     @Published public var rows: [WidgetRow] = []
+    /// Permission id → installed widget titles that are known to need it.
+    @Published public var permissionUsage: [String: [String]] = [:]
+    private var permissionUsageSignature: String?
     @Published public var widgetDirectory: String = ""
     @Published public var loginShell: Bool = false
     @Published public var launchAtLogin: Bool = LoginItem.isEnabled
@@ -78,7 +81,7 @@ public final class PreferencesModel: ObservableObject {
 
     public init(
         host: HostApp,
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults = AppDefaults.current,
         warn: @escaping (String) -> Void = { WarningToastPresenter.show($0) }
     ) {
         self.host = host
@@ -92,6 +95,11 @@ public final class PreferencesModel: ObservableObject {
     public func reload() {
         rows = host.widgetIDs.map { id in
             WidgetRow(id: id, hidden: host.settings(for: id).hidden)
+        }
+        let usageSignature = Self.permissionUsageSignature(host: host)
+        if usageSignature != permissionUsageSignature {
+            permissionUsageSignature = usageSignature
+            permissionUsage = Self.loadPermissionUsage(host: host)
         }
         widgetDirectory = host.widgetDirectoryURL.path
         loginShell = host.loginShell
@@ -112,9 +120,35 @@ public final class PreferencesModel: ObservableObject {
         }
     }
 
+    private static func permissionUsageSignature(host: HostApp) -> String {
+        host.widgetIDs.map { id in
+            let descriptor = host.state.widgets[id]
+            return "\(id)|\(descriptor?.filePath ?? "")|\(descriptor?.mtime ?? "")"
+        }.joined(separator: "\n")
+    }
+
+    private static func loadPermissionUsage(host: HostApp) -> [String: [String]] {
+        let candidates = host.widgetIDs.map { id -> WidgetPermissionCandidate in
+            let filePath = host.state.widgets[id]?.filePath
+            let kind = NativeWidgetRouting.kind(for: id, filePath: filePath)
+            var source: String?
+            if kind == nil, let filePath,
+               let text = try? String(contentsOfFile: filePath, encoding: .utf8) {
+                source = String(text.prefix(250_000))
+            }
+            return WidgetPermissionCandidate(
+                id: id,
+                title: WidgetTitleFormatter.displayTitle(id: id, filePath: filePath),
+                nativeKind: kind,
+                source: source
+            )
+        }
+        return WidgetPermissionUsage.usedBy(candidates)
+    }
+
     public func setDeveloperMode(_ enabled: Bool) {
         developerMode = enabled
-        UserDefaults.standard.set(enabled, forKey: DeveloperMode.defaultsKey)
+        AppDefaults.current.set(enabled, forKey: DeveloperMode.defaultsKey)
         host.coordinator.setInspectable(enabled)
     }
 
@@ -197,7 +231,7 @@ public final class PreferencesModel: ObservableObject {
 }
 
 struct WidgetSettingsView: View {
-    @AppStorage(InlineWidgetKind.sharingKey) private var sharesInlineWidgets = false
+    @AppStorage(InlineWidgetKind.sharingKey, store: AppDefaults.current) private var sharesInlineWidgets = false
     @ObservedObject var model: PreferencesModel
     @ObservedObject var probe: PermissionProbe
     @ObservedObject var sources: DataSourceSettings
@@ -332,7 +366,7 @@ struct WidgetSettingsView: View {
 
     private var pageContent: some View {
         Group {
-            PermissionsView(probe: probe, sources: sources)
+            PermissionsView(probe: probe, sources: sources, permissionUsage: model.permissionUsage)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
