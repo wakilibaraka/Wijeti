@@ -263,6 +263,8 @@ enum WijetiLocalizedStrings {
         case desktopWarningAutoArrange = "Auto-Arrange"
         case desktopWarningUndo = "Undo"
         case desktopArrangeDone = "Widgets arranged."
+        case desktopArrangeUnresolvedSingle = "{count} widget could not fit cleanly ({names})."
+        case desktopArrangeUnresolvedPlural = "{count} widgets could not fit cleanly ({names})."
         case desktopWarningDismiss = "Dismiss"
         case desktopWarningMute = "Mute for this session"
         case desktopWarningOverlapSingle = "{count} widget pair overlaps ({names})."

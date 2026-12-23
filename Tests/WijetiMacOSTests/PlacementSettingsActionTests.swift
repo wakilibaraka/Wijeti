@@ -279,4 +279,25 @@ final class PlacementSettingsActionTests: XCTestCase {
         XCTAssertTrue(copy.contains("2 widgets"))
         XCTAssertTrue(copy.contains("Auto-Arrange"), "the copy names the action that corrects it")
     }
+
+    func testArrangeToastNamesCardsThatCannotFit() {
+        let one = ScreenCoordinator.arrangeToastMessage(
+            changed: true,
+            unresolved: ["calendar"],
+            names: ["calendar": "Liquid Glass Calendar"]
+        )
+        XCTAssertEqual(
+            one,
+            "Widgets arranged. 1 widget could not fit cleanly (Liquid Glass Calendar)."
+        )
+        let two = ScreenCoordinator.arrangeToastMessage(
+            changed: true,
+            unresolved: ["weather", "photo"],
+            names: ["weather": "Weather", "photo": "Photo Frame"]
+        )
+        XCTAssertEqual(
+            two,
+            "Widgets arranged. 2 widgets could not fit cleanly (Weather, Photo Frame)."
+        )
+    }
 }

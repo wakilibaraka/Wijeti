@@ -155,14 +155,17 @@ final class VideoWallpaperController {
     /// Manual pause from the pane. A manual pause also clears the "play anyway" override,
     /// so the guards get their say again on resume.
     func toggleManualPause() {
-        if isPaused {
-            isPaused = false
-            overrideActive = false
-        } else {
-            isPaused = true
-        }
+        setManualPaused(!isPaused)
+    }
+
+    /// Sets the manual pause to a known state, so a repeated automation command never flips it.
+    func setManualPaused(_ paused: Bool) {
+        guard isPaused != paused else { return }
+        isPaused = paused
+        if !paused { overrideActive = false }
         AppDefaults.current.set(overrideActive, forKey: Self.overrideKey)
         applyPlaybackState(animated: false)
+        NSLog("video wallpaper: manual pause %@", paused ? "on" : "off")
         notifyChange()
     }
 

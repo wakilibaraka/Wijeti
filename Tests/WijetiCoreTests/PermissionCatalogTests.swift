@@ -69,20 +69,21 @@ final class PermissionCatalogTests: XCTestCase {
         XCTAssertEqual(usage["location"], ["Weather"])
         XCTAssertEqual(usage["calendars"], ["Liquid Glass Calendar"])
         XCTAssertEqual(usage["filesFolders"], ["Photo Frame"])
-        XCTAssertEqual(usage["automation.com.apple.Music"], ["Now Playing"])
-        XCTAssertEqual(usage["automation.com.spotify.client"], ["Now Playing"])
+        XCTAssertNil(usage["automation.com.apple.Music"])
+        XCTAssertNil(usage["automation.com.spotify.client"])
     }
 
     func testPermissionUsageScansImportedWidgetSource() {
         let usage = WidgetPermissionUsage.usedBy([
             WidgetPermissionCandidate(
                 id: "custom", title: "Desk Notes",
-                source: "EKEventStore(); tell application \"Music\""
+                source: "EKEventStore(); tell application \"Music\"; Application(\"Spotify\")"
             ),
             WidgetPermissionCandidate(id: "plain", title: "Clock", source: "return <div/>"),
         ])
         XCTAssertEqual(usage["calendars"], ["Desk Notes"])
         XCTAssertEqual(usage["automation.com.apple.Music"], ["Desk Notes"])
+        XCTAssertEqual(usage["automation.com.spotify.client"], ["Desk Notes"])
         XCTAssertNil(usage["location"])
     }
 }

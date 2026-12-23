@@ -90,7 +90,10 @@ public final class AutomationSettingsModel: ObservableObject {
             ("wijeti://scene/\(scene)", "wijeti://scene/\(scene)"),
             ("wijeti://calm/on", "wijeti://calm/on"),
             ("wijeti://playback/pause", "wijeti://playback/pause"),
+            ("wijeti://playback/resume", "wijeti://playback/resume"),
             ("wijeti://playback/next", "wijeti://playback/next"),
+            ("wijeti://refresh", "wijeti://refresh"),
+            ("wijeti://lock/on", "wijeti://lock/on"),
         ]
     }
 

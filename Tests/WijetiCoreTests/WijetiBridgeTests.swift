@@ -299,6 +299,12 @@ final class WijetiBridgeTests: XCTestCase {
             .library(category: nil),
             .addWidget(id: "DigitalClock.widget"),
             .wallpaperFolder(path: "/Users/me/Pictures/Wallpapers"),
+            .refresh,
+            .reload,
+            .lockAll(true),
+            .lockAll(false),
+            .interactive(true),
+            .layout(false),
         ]
         for action in actions {
             XCTAssertEqual(WijetiURLRouter.action(from: WijetiURLRouter.url(for: action)), action,
@@ -306,6 +312,9 @@ final class WijetiBridgeTests: XCTestCase {
         }
         XCTAssertNil(WijetiURLRouter.action(from: URL(string: "https://example.com/library")!))
         XCTAssertNil(WijetiURLRouter.action(from: URL(string: "wijeti://nonsense")!))
+        XCTAssertNil(WijetiURLRouter.action(from: URL(string: "wijeti://lock/maybe")!))
+        XCTAssertNil(WijetiURLRouter.action(from: URL(string: "wijeti://interactive/maybe")!))
+        XCTAssertNil(WijetiURLRouter.action(from: URL(string: "wijeti://layout/maybe")!))
     }
 }
 

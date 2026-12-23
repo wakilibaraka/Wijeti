@@ -159,6 +159,8 @@
 "permissionsUsedBy" = "使用しているウィジェット: {names}";
 "desktopWarningUndo" = "元に戻す";
 "desktopArrangeDone" = "ウィジェットを整列しました。";
+"desktopArrangeUnresolvedSingle" = "{count} 個のウィジェットをきれいに配置できませんでした（{names}）。";
+"desktopArrangeUnresolvedPlural" = "{count} 個のウィジェットをきれいに配置できませんでした（{names}）。";
 "permissionsAutomation" = "自動化";
 "permissionsCamera" = "カメラ";
 "permissionsContacts" = "連絡先";

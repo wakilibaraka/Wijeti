@@ -159,6 +159,8 @@
 "permissionsUsedBy" = "Utilisé par : {names}";
 "desktopWarningUndo" = "Annuler";
 "desktopArrangeDone" = "Widgets disposés.";
+"desktopArrangeUnresolvedSingle" = "{count} widget n’a pas pu être placé proprement ({names}).";
+"desktopArrangeUnresolvedPlural" = "{count} widgets n’ont pas pu être placés proprement ({names}).";
 "permissionsAutomation" = "Automatisation";
 "permissionsCamera" = "Caméra";
 "permissionsContacts" = "Contacts";

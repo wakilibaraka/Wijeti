@@ -168,12 +168,15 @@ public final class WidgetLibraryWindow: NSWindowController, NSWindowDelegate {
 
     /// Selects a preset in the library, which starts/updates the preview for it.
     @MainActor
-    public func selectPreset(id: String) {
+    @discardableResult
+    public func selectPreset(id: String) -> Bool {
         guard let preset = model.catalog.presets.first(where: { $0.id == id }) else {
-            NSLog("verify: unknown preset %@", id)
-            return
+            NSLog("library: unknown preset %@", id)
+            return false
         }
         model.select(preset)
+        NSLog("library: selected preset %@", id)
+        return true
     }
 
     /// Asks the preview page what it has rendered:

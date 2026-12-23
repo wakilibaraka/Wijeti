@@ -796,6 +796,16 @@ public enum WijetiAction: Equatable, Sendable {
     case calm(Bool)
     /// Pause, resume, or step the live video wallpaper (`wijeti://playback/<command>`).
     case playback(PlaybackCommand)
+    /// Re-run every widget's command (`wijeti://refresh`).
+    case refresh
+    /// Reload every widget from disk (`wijeti://reload`).
+    case reload
+    /// Lock or unlock every widget (`wijeti://lock/on`, `wijeti://lock/off`).
+    case lockAll(Bool)
+    /// Let widgets receive clicks or stay click-through (`wijeti://interactive/on|off`).
+    case interactive(Bool)
+    /// Open or close Edit Desktop Layout (`wijeti://layout/on|off`).
+    case layout(Bool)
 }
 
 public enum PlaybackCommand: String, Codable, Equatable, Sendable {
@@ -834,6 +844,19 @@ public enum WijetiURLRouter {
         case .playback(let command):
             components.host = "playback"
             components.path = "/" + command.rawValue
+        case .refresh:
+            components.host = "refresh"
+        case .reload:
+            components.host = "reload"
+        case .lockAll(let enabled):
+            components.host = "lock"
+            components.path = "/" + (enabled ? "on" : "off")
+        case .interactive(let enabled):
+            components.host = "interactive"
+            components.path = "/" + (enabled ? "on" : "off")
+        case .layout(let enabled):
+            components.host = "layout"
+            components.path = "/" + (enabled ? "on" : "off")
         }
         // `URL` cannot be force-unwrapped here: the pieces are constants plus escaped query values.
         return components.url ?? URL(string: "\(scheme)://library")!
@@ -846,6 +869,14 @@ public enum WijetiURLRouter {
         func query(_ name: String) -> String? {
             components?.queryItems?.first { $0.name == name }?.value
         }
+        func flag() -> Bool? {
+            let value = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            switch value {
+            case "on", "true", "1", "": return true
+            case "off", "false", "0": return false
+            default: return nil
+            }
+        }
         switch destination {
         case "library": return .library(category: query("category"))
         case "add-widget": return query("id").map { WijetiAction.addWidget(id: $0) }
@@ -853,14 +884,12 @@ public enum WijetiURLRouter {
         case "scene":
             let id = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             return id.isEmpty ? nil : .scene(id: id)
-        case "calm":
-            let value = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
-            switch value {
-            case "on", "true", "1": return .calm(true)
-            case "off", "false", "0": return .calm(false)
-            case "": return .calm(true)
-            default: return nil
-            }
+        case "calm": return flag().map(WijetiAction.calm)
+        case "lock": return flag().map(WijetiAction.lockAll)
+        case "interactive": return flag().map(WijetiAction.interactive)
+        case "layout": return flag().map(WijetiAction.layout)
+        case "refresh": return .refresh
+        case "reload": return .reload
         case "playback":
             let value = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
             return PlaybackCommand(rawValue: value).map { WijetiAction.playback($0) }

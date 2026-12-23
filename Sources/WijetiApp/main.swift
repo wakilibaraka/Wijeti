@@ -742,10 +742,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.library.model.selectedSection = .allWidgets
                 }
             },
-            addWidget: { [weak self] _ in
+            addWidget: { [weak self] id in
                 guard let self else { return }
                 self.library.show()
-                self.library.openAddWidgetSheet()
+                if id.isEmpty || !self.library.selectPreset(id: id) {
+                    self.library.openAddWidgetSheet()
+                }
             },
             openWallpaperFolder: { [weak self] path in
                 guard let self else { return }
@@ -765,11 +767,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             playback: { [weak self] command in
                 guard let self else { return }
                 switch command {
-                case .pause, .resume: self.host.toggleWallpaperPause()
+                case .pause: self.host.setWallpaperPaused(true)
+                case .resume: self.host.setWallpaperPaused(false)
                 case .next: self.host.nextWallpaperVideo()
                 case .previous: self.host.previousWallpaperVideo()
                 }
-            }
+            },
+            refreshWidgets: { [weak self] in self?.host.refreshWidgets() },
+            reloadWidgets: { [weak self] in self?.host.reloadWidgets() },
+            setWidgetsLocked: { [weak self] locked in self?.host.setWidgetsLocked(locked) },
+            setWidgetsInteractive: { [weak self] enabled in self?.host.setWidgetsInteractive(enabled) },
+            setLayoutEditing: { [weak self] enabled in self?.host.setEditingLayout(enabled) }
         )
     }
 

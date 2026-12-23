@@ -15,12 +15,9 @@ public struct NativeWidgetCardView: View {
     let isBorderless: Bool
     let telemetryRows: [TelemetryRow]?
     let ramHistory: [Double]
-    let permissionActionTitle: String?
-    let onPermissionRequest: (() -> Void)?
 
     public init(kind: NativeWidgetKind, content: NativeWidgetContent, style: NativeWidgetStyle, fontChoice: String? = nil, isBorderless: Bool = false,
-                telemetryRows: [TelemetryRow]? = nil, ramHistory: [Double] = [],
-                permissionActionTitle: String? = nil, onPermissionRequest: (() -> Void)? = nil) {
+                telemetryRows: [TelemetryRow]? = nil, ramHistory: [Double] = []) {
         self.kind = kind
         self.content = content
         self.style = style
@@ -28,8 +25,6 @@ public struct NativeWidgetCardView: View {
         self.isBorderless = isBorderless
         self.telemetryRows = telemetryRows
         self.ramHistory = ramHistory
-        self.permissionActionTitle = permissionActionTitle
-        self.onPermissionRequest = onPermissionRequest
     }
 
     private func font(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
@@ -68,22 +63,6 @@ public struct NativeWidgetCardView: View {
             .overlay(
                 shape.strokeBorder(accent.opacity(isBorderless ? 0 : (fillsCard ? 0.12 : 0.22)), lineWidth: 1)
             )
-            .overlay(alignment: .bottomTrailing) {
-                if let permissionActionTitle, let onPermissionRequest {
-                    Button(action: onPermissionRequest) {
-                        Text(permissionActionTitle)
-                            .font(font(size: 9, weight: .semibold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(accent.opacity(0.9)))
-                            .foregroundStyle(style.isDark ? Color.black.opacity(0.85) : Color.white)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(6)
-                    .accessibilityLabel(permissionActionTitle)
-                }
-            }
     }
 
     @ViewBuilder
@@ -529,9 +508,6 @@ public final class NativeWidgetCanvasModel: ObservableObject {
     @Published var data: NativeWidgetData
     @Published var date: Date
     @Published var geometries: [String: WidgetGeometry]
-    /// Placement id → "Allow Calendars" (or similar) for cards missing a permission.
-    @Published var permissionTitles: [String: String] = [:]
-    var onPermissionRequest: ((String) -> Void)?
 
     public init(placements: [NativeWidgetPlacement] = [], data: NativeWidgetData = NativeWidgetData(),
                 date: Date = Date(), geometries: [String: WidgetGeometry] = [:]) {
@@ -619,11 +595,7 @@ public struct NativeWidgetCanvasView: View {
                                      fontChoice: instance?.style?.font,
                                      isBorderless: instance?.style?.surface == .borderless,
                                      telemetryRows: instance?.telemetryRows,
-                                     ramHistory: data.ramHistory,
-                                     permissionActionTitle: model.permissionTitles[placement.id],
-                                     onPermissionRequest: model.permissionTitles[placement.id] == nil ? nil : {
-                                         model.onPermissionRequest?(placement.id)
-                                     })
+                                     ramHistory: data.ramHistory)
             }
         }
     }
@@ -696,6 +668,9 @@ public final class NativeWidgetCanvasController {
     private let permissionProbe: PermissionProbe
     private let dataSources = DataSourceSettings()
     private var permissionSpecsByPlacement: [String: String] = [:]
+    private var permissionTitles: [String: String] = [:]
+    private var permissionPanels: [String: NSPanel] = [:]
+    private var permissionTargets: [String: PermissionButtonTarget] = [:]
     private var requestedPermissionIDs: Set<String> = []
     private var didRefreshPermissions = false
     private var locationFillInFlight = false
@@ -761,9 +736,11 @@ public final class NativeWidgetCanvasController {
         hosting = NSHostingView(rootView: NativeWidgetCanvasView(model: model))
         hosting.autoresizingMask = [.width, .height]
         view = hosting
-        model.onPermissionRequest = { [weak self] placementID in
-            self?.requestPermission(forPlacement: placementID)
-        }
+    }
+
+    /// Called by the coordinator after the controller's view is attached to its window.
+    func refreshPermissionOverlays() {
+        syncPermissionButtons()
     }
 
     public func present(
@@ -843,6 +820,7 @@ public final class NativeWidgetCanvasController {
     public func setGeometries(_ geometries: [String: WidgetGeometry]) {
         self.geometries = geometries
         refresh(force: false, now: Date())
+        syncPermissionButtons()
     }
 
     /// Samples only what the cards on this canvas need. Without a System Telemetry card the full
@@ -944,10 +922,92 @@ public final class NativeWidgetCanvasController {
             )
         }
         permissionSpecsByPlacement = specs
-        if model.permissionTitles != titles {
-            model.permissionTitles = titles
+        if permissionTitles != titles {
+            permissionTitles = titles
         }
+        syncPermissionButtons()
         handlePermissionTransitions()
+    }
+
+    /// Keep one small click-through-safe panel per Allow button. The canvas window stays
+    /// `ignoresMouseEvents`, so only the button area takes clicks.
+    private func syncPermissionButtons() {
+        guard let canvasWindow = view.window else {
+            closePermissionPanels()
+            return
+        }
+        for id in Array(permissionPanels.keys) where permissionTitles[id] == nil {
+            closePermissionPanel(for: id)
+        }
+        let visiblePlacements = placements.filter { $0.instance?.isFloatingAboveWindows != true }
+        for (id, title) in permissionTitles {
+            guard let placement = visiblePlacements.first(where: { $0.id == id }) else {
+                closePermissionPanel(for: id)
+                continue
+            }
+            let cardFrame = frames[id] ?? CGRect(
+                x: placement.x, y: placement.y,
+                width: placement.width, height: placement.height
+            )
+            let panel: NSPanel
+            if let existing = permissionPanels[id] {
+                panel = existing
+            } else {
+                let created = PermissionOverlayPanel.make()
+                permissionPanels[id] = created
+                panel = created
+            }
+            let button: NSButton
+            if let existing = panel.contentView as? NSButton {
+                button = existing
+                button.title = title
+            } else {
+                let created = NSButton(title: title, target: nil, action: nil)
+                created.bezelStyle = .rounded
+                created.controlSize = .small
+                created.font = .systemFont(ofSize: 10, weight: .semibold)
+                created.setContentHuggingPriority(.required, for: .horizontal)
+                created.autoresizingMask = [.width, .height]
+                panel.contentView = created
+                button = created
+            }
+            let target = PermissionButtonTarget { [weak self] in
+                self?.requestPermission(forPlacement: id)
+            }
+            permissionTargets[id] = target
+            button.target = target
+            button.action = #selector(PermissionButtonTarget.fire)
+            let size = button.fittingSize
+            guard size.width > 1, size.height > 1 else { continue }
+            let scale = CGFloat(geometries[id]?.contentScale ?? 1)
+            let frame = PermissionButtonPlacement.panelFrame(
+                cardFrame: cardFrame,
+                scale: scale,
+                buttonSize: size,
+                canvasHeight: view.bounds.height,
+                windowFrame: canvasWindow.frame
+            )
+            panel.level = canvasWindow.level
+            panel.alphaValue = canvasWindow.alphaValue
+            if panel.frame != frame {
+                panel.setFrame(frame, display: true)
+            }
+            if !panel.isVisible {
+                panel.orderFrontRegardless()
+            }
+            panel.order(.above, relativeTo: canvasWindow.windowNumber)
+        }
+    }
+
+    private func closePermissionPanel(for id: String) {
+        permissionPanels.removeValue(forKey: id)?.close()
+        permissionTargets.removeValue(forKey: id)
+    }
+
+    private func closePermissionPanels() {
+        for panel in permissionPanels.values { panel.close() }
+        permissionPanels.removeAll()
+        permissionTargets.removeAll()
     }
 
     private func permissionSpecID(for placement: NativeWidgetPlacement) -> String? {
@@ -1127,6 +1187,7 @@ public final class NativeWidgetCanvasController {
     }
 
     public func stop() {
+        closePermissionPanels()
         floatingWindow?.close()
         floatingWindow = nil
         timer?.invalidate()
@@ -1144,6 +1205,66 @@ public final class NativeWidgetCanvasController {
 
     private static func diskFreeGigabytes() -> Double? {
         SystemTelemetryProvider.diskCapacity().free
+    }
+}
+
+/// Retains the closure behind an NSButton target, like the warning toast does.
+final class PermissionButtonTarget: NSObject {
+    let handler: @MainActor () -> Void
+
+    init(handler: @escaping @MainActor () -> Void) {
+        self.handler = handler
+    }
+
+    @objc func fire() {
+        MainActor.assumeIsolated { handler() }
+    }
+}
+
+/// A tiny non-activating panel for one Allow button. Its window accepts mouse events, while the
+/// full-screen canvas behind it stays click-through.
+@MainActor
+enum PermissionOverlayPanel {
+    static func make() -> NSPanel {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.level = .normal
+        return panel
+    }
+}
+
+/// Converts a canvas-local top-left card rectangle into a Cocoa screen rectangle for the
+/// button panel, anchored to the card's bottom-right corner.
+enum PermissionButtonPlacement {
+    static func panelFrame(
+        cardFrame: CGRect,
+        scale: CGFloat,
+        buttonSize: CGSize,
+        canvasHeight: CGFloat,
+        windowFrame: CGRect,
+        inset: CGFloat = 6
+    ) -> CGRect {
+        let width = cardFrame.width * scale
+        let height = cardFrame.height * scale
+        let localX = cardFrame.minX + width - buttonSize.width - inset
+        let localY = cardFrame.minY + height - buttonSize.height - inset
+        return CGRect(
+            x: windowFrame.minX + localX,
+            y: windowFrame.minY + canvasHeight - localY - buttonSize.height,
+            width: buttonSize.width,
+            height: buttonSize.height
+        )
     }
 }
 

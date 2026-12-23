@@ -128,8 +128,14 @@ final class ThemeBundleTests: XCTestCase {
             .calm(true),
             .calm(false),
             .playback(.pause),
+            .playback(.resume),
             .playback(.next),
             .playback(.previous),
+            .refresh,
+            .reload,
+            .lockAll(true),
+            .interactive(true),
+            .layout(true),
         ] {
             let url = WijetiURLRouter.url(for: action)
             XCTAssertEqual(WijetiURLRouter.action(from: url), action, "for \(url)")

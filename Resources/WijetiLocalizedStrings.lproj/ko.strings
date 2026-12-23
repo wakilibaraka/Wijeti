@@ -159,6 +159,8 @@
 "permissionsUsedBy" = "사용하는 위젯: {names}";
 "desktopWarningUndo" = "실행 취소";
 "desktopArrangeDone" = "위젯을 정렬했습니다.";
+"desktopArrangeUnresolvedSingle" = "위젯 {count}개를 깔끔하게 배치하지 못했습니다({names}).";
+"desktopArrangeUnresolvedPlural" = "위젯 {count}개를 깔끔하게 배치하지 못했습니다({names}).";
 "permissionsAutomation" = "자동화";
 "permissionsCamera" = "카메라";
 "permissionsContacts" = "연락처";

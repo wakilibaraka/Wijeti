@@ -15,6 +15,11 @@ public struct URLActionHandler {
     public var applyScene: (_ presetID: String) -> Void
     public var setCalmDesktop: (_ enabled: Bool) -> Void
     public var playback: (_ command: PlaybackCommand) -> Void
+    public var refreshWidgets: () -> Void
+    public var reloadWidgets: () -> Void
+    public var setWidgetsLocked: (_ locked: Bool) -> Void
+    public var setWidgetsInteractive: (_ enabled: Bool) -> Void
+    public var setLayoutEditing: (_ enabled: Bool) -> Void
 
     public init(
         openLibrary: @escaping (_ category: String?) -> Void,
@@ -22,7 +27,12 @@ public struct URLActionHandler {
         openWallpaperFolder: @escaping (_ path: String?) -> Void,
         applyScene: @escaping (_ presetID: String) -> Void,
         setCalmDesktop: @escaping (_ enabled: Bool) -> Void,
-        playback: @escaping (_ command: PlaybackCommand) -> Void
+        playback: @escaping (_ command: PlaybackCommand) -> Void,
+        refreshWidgets: @escaping () -> Void = {},
+        reloadWidgets: @escaping () -> Void = {},
+        setWidgetsLocked: @escaping (_ locked: Bool) -> Void = { _ in },
+        setWidgetsInteractive: @escaping (_ enabled: Bool) -> Void = { _ in },
+        setLayoutEditing: @escaping (_ enabled: Bool) -> Void = { _ in }
     ) {
         self.openLibrary = openLibrary
         self.addWidget = addWidget
@@ -30,6 +40,11 @@ public struct URLActionHandler {
         self.applyScene = applyScene
         self.setCalmDesktop = setCalmDesktop
         self.playback = playback
+        self.refreshWidgets = refreshWidgets
+        self.reloadWidgets = reloadWidgets
+        self.setWidgetsLocked = setWidgetsLocked
+        self.setWidgetsInteractive = setWidgetsInteractive
+        self.setLayoutEditing = setLayoutEditing
     }
 
     /// Returns whether the URL named a supported action; an unknown host is logged, never guessed.
@@ -52,6 +67,16 @@ public struct URLActionHandler {
             setCalmDesktop(enabled)
         case .playback(let command):
             playback(command)
+        case .refresh:
+            refreshWidgets()
+        case .reload:
+            reloadWidgets()
+        case .lockAll(let locked):
+            setWidgetsLocked(locked)
+        case .interactive(let enabled):
+            setWidgetsInteractive(enabled)
+        case .layout(let enabled):
+            setLayoutEditing(enabled)
         }
         NSLog("url: %@ → %@", url.absoluteString, String(describing: action))
         return true

@@ -66,7 +66,8 @@ public enum WidgetPermissionUsage {
         case .photo:
             return ["filesFolders"]
         case .nowPlaying, .lyrics:
-            return ["automation.com.apple.Music", "automation.com.spotify.client"]
+            // These use the MediaRemote feed, not AppleScript Automation.
+            return []
         default:
             return []
         }

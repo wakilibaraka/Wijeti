@@ -430,6 +430,9 @@ public final class HostApp {
     public func toggleWallpaperPause() {
         MainActor.assumeIsolated { videoWallpaper.toggleManualPause() }
     }
+    public func setWallpaperPaused(_ paused: Bool) {
+        MainActor.assumeIsolated { videoWallpaper.setManualPaused(paused) }
+    }
     public func nextWallpaperVideo() {
         MainActor.assumeIsolated { videoWallpaper.next() }
     }
@@ -489,6 +492,7 @@ public final class HostApp {
         preferences.save()
         NotificationCenter.default.post(name: MenuBarPreferences.didChangeNotification, object: nil)
         MainActor.assumeIsolated { coordinator.setWidgetsInteractive(enabled) }
+        NSLog("widgets: interactive %@", enabled ? "on" : "off")
     }
 
     /// Persists Calm Desktop and applies it to every widget surface.
@@ -749,17 +753,20 @@ public final class HostApp {
     public func refreshWidgets(ids: [String]? = nil) {
         let targets = ids ?? widgetIDs
         guard !targets.isEmpty else {
+            NSLog("widgets: nothing to refresh")
             onStatus?("No widgets to refresh")
             return
         }
         for id in targets {
             socket.send(["type": "WIDGET_WANTS_REFRESH", "payload": id])
         }
+        NSLog("widgets: refreshed %d", targets.count)
         onStatus?("Refreshed \(targets.count) widget(s)")
     }
 
     public func reloadWidgets() {
         coordinator.reloadAll()
+        NSLog("widgets: reloaded")
         onStatus?("Reloaded widgets")
     }
 
@@ -800,6 +807,16 @@ public final class HostApp {
     @MainActor
     public func toggleLockAllWidgets() {
         coordinator.setAllWidgetsLocked(!coordinator.allWidgetsLocked)
+    }
+
+    @MainActor
+    public func setWidgetsLocked(_ locked: Bool) {
+        coordinator.setAllWidgetsLocked(locked)
+    }
+
+    @MainActor
+    public func setEditingLayout(_ enabled: Bool) {
+        coordinator.setEditingLayout(enabled)
     }
 
     @MainActor

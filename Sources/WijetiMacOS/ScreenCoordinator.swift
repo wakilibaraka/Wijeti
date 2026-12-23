@@ -71,6 +71,10 @@ public final class ScreenCoordinator {
     private let layoutStore: WidgetLayoutStore
     /// One-step undo for the last Auto-Arrange pass.
     private var arrangeUndo: WidgetArrangementUndo?
+    private struct ArrangeOutcome {
+        var changed: Bool
+        var unresolved: [String]
+    }
     private var editors: [String: WidgetLayoutEditorController] = [:]
     private var editorHUD: WidgetLayoutEditorHUDController?
     private var appActivationObserver: NSObjectProtocol?
@@ -421,6 +425,7 @@ public final class ScreenCoordinator {
                     window.contentView = controller.view
                     window.ignoresMouseEvents = !areWidgetsInteractive
                     window.orderFrontRegardless()
+                    controller.refreshPermissionOverlays()
                     wanted[key] = (window, controller)
                     NSLog("native: mounted layer %@ work=%dx%d window=%dx%d %@ canvas=%@", key,
                           Int(area.width), Int(area.height),
@@ -611,7 +616,10 @@ public final class ScreenCoordinator {
         guard !changedScreens.isEmpty else { return }
         NSLog("layout: widget set changed on screen(s) %@ — arranging",
               changedScreens.map(String.init).joined(separator: ","))
-        solveLayouts()
+        let outcome = solveLayouts()
+        if !outcome.unresolved.isEmpty {
+            showArrangeToast(outcome)
+        }
     }
 
     /// Every visible widget on one display: native kinds plus web ids. Sorted so the same set
@@ -659,19 +667,68 @@ public final class ScreenCoordinator {
         captureWebFrames { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let changed = self.solveLayouts()
+                let outcome = self.solveLayouts()
                 self.warnAboutOverlaps()
-                guard changed else { return }
-                WarningToastPresenter.show(
-                    WijetiL10n.localized(.desktopArrangeDone),
-                    symbol: "rectangle.3.group",
-                    seconds: 8,
-                    undoTitle: WijetiL10n.localized(.desktopWarningUndo),
-                    dismissTitle: WijetiL10n.localized(.desktopWarningDismiss),
-                    onUndo: { [weak self] in self?.undoAutoArrange() }
-                )
+                if outcome.changed || !outcome.unresolved.isEmpty {
+                    self.showArrangeToast(outcome)
+                }
             }
         }
+    }
+
+    @MainActor
+    private func showArrangeToast(_ outcome: ArrangeOutcome) {
+        let names = Dictionary(
+            outcome.unresolved.map { id in
+                (id, WidgetTitleFormatter.displayTitle(id: id, filePath: lastState?.widgets[id]?.filePath))
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let message = Self.arrangeToastMessage(
+            changed: outcome.changed, unresolved: outcome.unresolved, names: names
+        )
+        let symbol = outcome.unresolved.isEmpty ? "rectangle.3.group" : "exclamationmark.triangle"
+        if outcome.changed {
+            WarningToastPresenter.show(
+                message,
+                symbol: symbol,
+                seconds: 8,
+                undoTitle: WijetiL10n.localized(.desktopWarningUndo),
+                dismissTitle: WijetiL10n.localized(.desktopWarningDismiss),
+                onUndo: { [weak self] in self?.undoAutoArrange() }
+            )
+        } else {
+            WarningToastPresenter.show(
+                message,
+                symbol: symbol,
+                seconds: 8,
+                dismissTitle: WijetiL10n.localized(.desktopWarningDismiss)
+            )
+        }
+    }
+
+    /// The completion toast copy. A card the solver could not place cleanly is named, because
+    /// leaving it where it was otherwise looks like a bug until the screen is known to be full.
+    static func arrangeToastMessage(
+        changed: Bool,
+        unresolved: [String],
+        names: [String: String] = [:]
+    ) -> String {
+        var parts: [String] = []
+        if changed {
+            parts.append(WijetiL10n.localized(.desktopArrangeDone))
+        }
+        if !unresolved.isEmpty {
+            let count = unresolved.count
+            let key: WijetiLocalizedStrings.Key = count == 1
+                ? .desktopArrangeUnresolvedSingle
+                : .desktopArrangeUnresolvedPlural
+            let listed = unresolved.prefix(2)
+                .map { names[$0] ?? WidgetTitleFormatter.displayTitle(id: $0) }
+                .joined(separator: ", ")
+            parts.append(WijetiL10n.localized(key, ["count": "\(count)", "names": listed]))
+        }
+        return parts.joined(separator: " ")
     }
 
     /// Restores the frames captured before the last solve. One step only.
@@ -699,12 +756,12 @@ public final class ScreenCoordinator {
     ///
     /// Native cards pick the geometry up through `setGeometries`; web cards through the same
     /// stored-geometry path the layout editor uses. Locked widgets and widgets that already fit
-    /// keep their frames. Returns true when at least one frame was changed.
-    @discardableResult
+    /// keep their frames. The outcome reports changed frames and any cards left unresolved.
     @MainActor
-    private func solveLayouts() -> Bool {
-        guard let state = lastState else { return false }
+    private func solveLayouts() -> ArrangeOutcome {
+        guard let state = lastState else { return ArrangeOutcome(changed: false, unresolved: []) }
         var undoEntries: [WidgetArrangementUndo.Entry] = []
+        var unresolvedWidgets: [String] = []
         for (index, screen) in NSScreen.screens.enumerated() {
             let area = workArea(for: screen)
             let local = CGRect(origin: .zero, size: area.size)
@@ -782,6 +839,9 @@ public final class ScreenCoordinator {
                 NSLog("layout: %d widget(s) could not fit cleanly on screen %d (%@)",
                       solution.unresolved.count, index + 1,
                       solution.unresolved.joined(separator: ", "))
+                for id in solution.unresolved where !unresolvedWidgets.contains(id) {
+                    unresolvedWidgets.append(id)
+                }
             }
             for layer in WidgetLayer.allCases {
                 let key = "\(index + 1)-\(layer.rawValue)"
@@ -796,7 +856,7 @@ public final class ScreenCoordinator {
         }
         lastWebGeometrySignature = ""
         applyStoredWebGeometries()
-        return !undoEntries.isEmpty
+        return ArrangeOutcome(changed: !undoEntries.isEmpty, unresolved: unresolvedWidgets)
     }
 
     /// Points out overlapping widgets, once per shape of overlap.

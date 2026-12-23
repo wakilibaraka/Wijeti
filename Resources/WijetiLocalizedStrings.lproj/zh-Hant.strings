@@ -159,6 +159,8 @@
 "permissionsUsedBy" = "使用此權限的小工具：{names}";
 "desktopWarningUndo" = "復原";
 "desktopArrangeDone" = "已排列小工具。";
+"desktopArrangeUnresolvedSingle" = "{count} 個小工具無法整齊放置（{names}）。";
+"desktopArrangeUnresolvedPlural" = "{count} 個小工具無法整齊放置（{names}）。";
 "permissionsAutomation" = "Automation";
 "permissionsCamera" = "Camera";
 "permissionsContacts" = "Contacts";

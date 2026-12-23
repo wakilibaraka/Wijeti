@@ -172,6 +172,23 @@ runs one drag through the same path and writes what moved, both for captures and
 
 Geometry (frame, anchor, scale, lock, z-order) is saved per display and restored on the next launch.
 
+## Automation links
+
+For Shortcuts, Raycast, cron and shell scripts, `open "wijeti://…"` routes to the same actions as
+the app's own controls:
+
+| URL | Action |
+| --- | --- |
+| `wijeti://library` | Open the Widget Library (add `?category=Weather` to filter) |
+| `wijeti://add-widget?id=<preset-id>` | Open the library on that preset |
+| `wijeti://scene/<id>` | Switch to a saved scene preset |
+| `wijeti://calm/on` or `/off` | Turn Calm Desktop on or off |
+| `wijeti://playback/pause`, `/resume`, `/next`, `/previous` | Control the live video wallpaper |
+| `wijeti://refresh`, `wijeti://reload` | Re-run widget commands or reload widgets from disk |
+| `wijeti://lock/on` or `/off` | Lock or unlock every widget |
+| `wijeti://interactive/on` or `/off` | Let widgets accept clicks or stay click-through |
+| `wijeti://layout/on` or `/off` | Open or close Edit Desktop Layout |
+
 ## Build from source
 
 Requires macOS 15+ (Sequoia), Xcode 16+ (`xcode-select --switch /Applications/Xcode.app`), and

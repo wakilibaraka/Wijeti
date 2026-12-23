@@ -159,6 +159,8 @@
 "permissionsUsedBy" = "使用此权限的小组件：{names}";
 "desktopWarningUndo" = "撤销";
 "desktopArrangeDone" = "已排列小组件。";
+"desktopArrangeUnresolvedSingle" = "{count} 个小组件无法整齐放置（{names}）。";
+"desktopArrangeUnresolvedPlural" = "{count} 个小组件无法整齐放置（{names}）。";
 "permissionsAutomation" = "自动化";
 "permissionsCamera" = "相机";
 "permissionsContacts" = "通讯录";

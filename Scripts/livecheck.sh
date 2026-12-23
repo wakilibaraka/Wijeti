@@ -189,6 +189,47 @@ check '[[ "$ORPHANS_ALIVE" == "0" ]]' "orphaned helpers are cleaned up at launch
 stop_app "$PID"
 PID=""
 
+# Power-user URL actions: drive every new action through the packaged app's real handler,
+# reusing the theme widget so refresh and reload have a target.
+echo "--- power-user URL actions ---"
+mkdir -p "$ROOT/url-settings"
+URL_PORT=$((PORT + 3))
+URLS="wijeti://playback/pause,wijeti://playback/pause,wijeti://playback/resume,wijeti://playback/resume,wijeti://add-widget?id=DigitalClock.widget,wijeti://layout/on,wijeti://layout/off,wijeti://interactive/on,wijeti://interactive/off,wijeti://lock/on,wijeti://lock/off,wijeti://refresh,wijeti://reload"
+"$APP" --settings "$ROOT/url-settings" --widgets "$ROOT/widgets" --port "$URL_PORT" \
+  -OnboardingDidComplete YES --url-sequence "$URLS" --url-interval 2 >"$ROOT/urls.log" 2>&1 &
+PID=$!
+for _ in $(seq 1 40); do
+  grep -q "url: sequence 13/13 .* (handled)" "$ROOT/urls.log" && break
+  kill -0 "$PID" 2>/dev/null || break
+  sleep 1
+done
+URL_KIDS="$(descendants "$PID" | tr '\n' ' ')"
+grep -E "url: sequence|video wallpaper: manual pause|library: selected preset|layout editor:|widgets: interactive|widgets: refreshed|widgets: reloaded" "$ROOT/urls.log" | head -40
+check '[[ "$(grep -c "url: sequence .* (handled)" "$ROOT/urls.log")" == "13" ]]' "all 13 URL actions are handled"
+check '[[ "$(grep -c "video wallpaper: manual pause on" "$ROOT/urls.log")" == "1" ]]' "repeated pause stays paused"
+check '[[ "$(grep -c "video wallpaper: manual pause off" "$ROOT/urls.log")" == "1" ]]' "repeated resume stays resumed"
+check 'grep -q "library: selected preset DigitalClock.widget" "$ROOT/urls.log"' "add-widget selects the named preset"
+check 'grep -q "layout editor: on" "$ROOT/urls.log"' "layout/on opens the editor"
+check 'grep -q "layout editor: off" "$ROOT/urls.log"' "layout/off closes the editor"
+check 'grep -q "widgets: interactive on" "$ROOT/urls.log"' "interactive/on enables clicks"
+check 'grep -q "widgets: interactive off" "$ROOT/urls.log"' "interactive/off restores click-through"
+check 'grep -q "layout editor: all widgets locked" "$ROOT/urls.log"' "lock/on locks every widget"
+check 'grep -q "layout editor: all widgets unlocked" "$ROOT/urls.log"' "lock/off unlocks every widget"
+check 'grep -q "widgets: refreshed [1-9]" "$ROOT/urls.log"' "refresh re-runs widget commands"
+check 'grep -q "widgets: reloaded" "$ROOT/urls.log"' "reload reloads widgets from disk"
+URL_SUITE="$(sed -n 's/.*isolated run: defaults suite \([^;]*\);.*/\1/p' "$ROOT/urls.log" | head -1)"
+stop_app "$PID"
+PID=""
+sleep 0.5
+URL_LEFTOVER=0
+for kid in $URL_KIDS; do
+  if kill -0 "$kid" 2>/dev/null; then URL_LEFTOVER=1; fi
+done
+check '[[ "$URL_LEFTOVER" == "0" ]]' "no helper process left after URL action run"
+if [ -n "$URL_SUITE" ]; then
+  check '[[ ! -e "$HOME/Library/Preferences/$URL_SUITE.plist" ]]' "URL action run leaves no isolated defaults suite"
+fi
+
 if [ "$FAIL" -eq 0 ]; then
   echo "RESULT: PASS"
 else
